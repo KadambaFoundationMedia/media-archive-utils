@@ -7,7 +7,13 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+### Changed
+- The random check is gone from every tool (Kirtan splitter, Class discoverer, Content discoverer) and from the Settings page: a result the tool is sure about is no longer sent to review at random.
+- Baserow title is now `SB 3.6.6 - <title>` (the type, then the Content discoverer's title; the same as the ID3 Title). A kirtan split off a class gets `Jaya-radha-madhava - Class on SB 3.6.6` instead of only the mantra.
+
 ### Fixed
+- Content discoverer: its title now reaches an existing Baserow row whose title only says the type (`SB 3.6.6 class`, `SB 1.19.31 with Radha Madhava`); before, the row kept the old title because tools only fill empty fields. A title that says more is never replaced.
+- Renamer: `with Radha Madhava` in a source name (the kirtan sung before the class) is no longer part of the Baserow title.
 - Pipeline: a step no longer starts on a file while the Renamer is still queued or running for it. After a split the next step (loudness, then the Class discoverer) opened the old file name and failed with "No such file or directory".
 - Renamer: ID3 tags can be written to .wma files again (the removal of an old field failed with "pop expected at most 1 argument"), and the result no longer says "tags written" when they could not be written.
 

@@ -36,6 +36,7 @@ def tree(settings):
         "Sample files/Srimad Bhagavatam 2015/R09_0001.MP3",
         "KKS DUBEN 2008 MP3/Lekce/R09_0001.MP3",
         "Oslo 2011/Lecture/R09_0003.MP3",
+        "Oslo 2011/KKS_S.B. 1.19.31(with Radha Madhava)_Oslo_29.8.11.WMA",
     ]
     for name in names:
         path = root / name
@@ -401,3 +402,8 @@ def test_class_folder_gives_the_class_category_and_what(propose):
 def test_a_verse_in_the_filename_beats_the_class_folder(propose):
     p = propose("KKS DUBEN 2008 MP3/06 KKS SB 3.1.25.mp3")
     assert p.category == "Srimad-bhagavatam" and p.what == "SB-3-1-25"
+
+
+def test_combination_phrase_is_not_a_title(propose):
+    p = propose("Oslo 2011/KKS_S.B. 1.19.31(with Radha Madhava)_Oslo_29.8.11.WMA")
+    assert p.title == "SB 1.19.31"

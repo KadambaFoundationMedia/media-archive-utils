@@ -1063,10 +1063,9 @@ def test_speech_only_option_autosaves_on_the_settings_page(client):
 def test_settings_page_options_autosave(client):
     page = client.get("/settings")
     assert page.status_code == 200
-    assert "Random check rate" in page.text and "Transcription workers" in page.text
-    ok = client.post("/settings/option/spot_check_rate", data={"value": "0.1"})
+    assert "Random check rate" not in page.text and "Transcription workers" in page.text
+    ok = client.post("/settings/option/operator_name", data={"value": "Edwin Test"})
     assert "saved" in ok.text
-    assert 'value="0.1"' in client.get("/settings").text
     bad = client.post("/settings/option/vedabase_delay_s", data={"value": "3"})
     assert "At least 10" in bad.text
     assert "Recorder file name prefixes" in page.text

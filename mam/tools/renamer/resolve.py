@@ -19,6 +19,7 @@ from mam.tools.renamer.dates import DateMatch, DateValue, find_dates
 from mam.tools.renamer.knowledge import MediaRow, Place, Reference, norm_key
 from mam.tools.renamer.naming import build_name, format_where
 from mam.tools.renamer.parse import DEFAULT_RECORDER_PREFIXES, NameParser, ParsedName
+from mam.tools.renamer.titles import build_title, strip_combination
 
 log = logging.getLogger(__name__)
 
@@ -693,11 +694,17 @@ class Resolver:
         langs = ["English"] + name.languages + [lang for f in ctx.folders for lang in f.languages]
         return list(dict.fromkeys(langs))
 
-    @staticmethod
-    def _title(name: ParsedName, ctx: Context, path: Path) -> str:
+    def _title(self, name: ParsedName, ctx: Context, path: Path) -> str:
         if name.what_words:
-            words = " ".join(name.what_words)
-            return f"{name.verse.readable} {words}" if name.verse else words
+            words = name.what_words
+            # `SB 1.19.31 with Radha Madhava` names the kirtan sung before the class, not a title
+            stripped = strip_combination("-".join(words), self.ref.matcher)
+            if stripped is not None:
+                words = [w for w in stripped.split("-") if w]
+            if words or not name.verse:
+                return build_title(name.verse.readable if name.verse else None, words) or (
+                    path.stem
+                )
         if name.verse:
             return name.verse.readable
         for folder in ctx.folders:

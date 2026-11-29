@@ -38,6 +38,7 @@ from mam.tools.renamer.knowledge import (
 from mam.tools.renamer.naming import build_name, format_where
 from mam.tools.renamer.resolve import Proposal, Resolver
 from mam.tools.renamer.tags import apply_tags
+from mam.tools.renamer.titles import is_generic_title, title_from_what
 
 log = logging.getLogger(__name__)
 TOOL = "renamer"
@@ -162,6 +163,9 @@ def write_baserow(
                 # The file location always follows the file; a person's own save (live) also
                 # replaces the other values they set. Tools only fill empty fields.
                 overwrite=LOCATION_FIELDS | (PERSON_FIELDS if live else frozenset()),
+                # A title that only says the type ("SB 3.6.6 class") is completed with the
+                # content discoverer's title; a title that says more is a person's.
+                replaceable={"title": lambda old: is_generic_title(old, ref.matcher)},
             )
             action = "update"
         else:
@@ -285,6 +289,8 @@ def apply_tool_evidence(proposal: Proposal, evidence: dict[str, Any], ref: Refer
             verse = find_verse(value)
             if verse and verse.numbers:
                 proposal.verse_tag = verse.tag
+    if evidence.get("what") and not evidence.get("title"):
+        proposal.title = title_from_what(evidence["what"]) or proposal.title
     if evidence:
         source = evidence.get("source", "another tool")
         proposal.notes.append(

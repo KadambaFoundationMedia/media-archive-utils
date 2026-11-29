@@ -4,13 +4,12 @@ Decisions (Edwin, 2026-11-24, see SPEC.md section 4):
 - The Claude API writes the text (pluggable provider, results cached by input and prompt version).
 - Existing themes or descriptions in Baserow are never overwritten: a difference goes to review.
 - The first N results (Settings: content_review_first, default 0 = never) go to review, then
-  it works alone, with the 5% random check.
+  it works alone.
 """
 
 from __future__ import annotations
 
 import logging
-import random
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -86,11 +85,14 @@ def plan_name(
     return new, f"The title is added to the filename: {new}."
 
 
+from mam.tools.renamer.titles import build_title  # noqa: E402
+
+
 def evidence_for(new_what: str, verse: VerseRef | None, title: str) -> dict[str, Any]:
     spaced = " ".join(filename_words(title).split("-"))
     return {
         "what": new_what,
-        "title": f"{verse.readable} {spaced}".strip() if verse else spaced,
+        "title": build_title(verse.readable if verse else None, spaced),
         "source": TOOL,
     }
 
@@ -371,13 +373,6 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
     if content.problems:
         reasons.extend(content.problems)
     spot = False
-    if not reasons and random.random() < settings.spot_check_rate:
-        spot = True
-        reasons.append(
-            "Random check, nothing is wrong: "
-            f"{settings.spot_check_rate:.0%} of the sure results are shown to you anyway. "
-            "Nothing has been written."
-        )
     meta = dict(record.meta or {})
     meta["content_discoverer"] = {**data, "run_at": datetime.now(UTC).isoformat()}
     record.meta = meta

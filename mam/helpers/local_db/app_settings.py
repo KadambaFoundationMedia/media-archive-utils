@@ -321,15 +321,6 @@ OPTIONS: tuple[Option, ...] = (
         "Kirtan splitter",
         "Several files at once. Off: in the worker threads.",
     ),
-    Option(
-        "spot_check_rate",
-        "float",
-        "Random check rate",
-        "Review",
-        "Share of sure decisions that are shown for review anyway (0 = off, 0.05 = 1 in 20).",
-        0,
-        1,
-    ),
     Option("operator_name", "text", "Operator name", "General", "Recorded on approvals and saves."),
     Option(
         "autoscale_workers",

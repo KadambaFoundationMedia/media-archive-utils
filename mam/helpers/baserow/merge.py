@@ -8,6 +8,7 @@ Conflicts (a different non-empty value) are returned so they can be proposed on 
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -34,6 +35,13 @@ class MergeResult:
     conflicts: dict[str, tuple[Any, Any]] = field(default_factory=dict)  # field -> (current, new)
 
 
+def _may_replace(name: str, old: Any, overwrite: Any, replaceable: Any) -> bool:
+    if name in overwrite:
+        return True
+    check = (replaceable or {}).get(name)
+    return bool(check and check(old))
+
+
 def merge_update(
     current: dict[str, Any],
     proposed: dict[str, Any],
@@ -42,9 +50,12 @@ def merge_update(
     tool: str,
     today: date | None = None,
     overwrite: set[str] | frozenset = frozenset(),
+    replaceable: Mapping[str, Callable[[Any], bool]] | None = None,
 ) -> MergeResult:
     """`overwrite`: fields whose new value replaces the old one, e.g. the file location (it
-    follows the file) or everything a person saved themselves."""
+    follows the file) or everything a person saved themselves. `replaceable`: fields whose old
+    value is replaced only when the function says it is a placeholder (a title that only says
+    the type)."""
     result = MergeResult()
     stamp = (today or date.today()).isoformat()
     for name, new in proposed.items():
@@ -71,7 +82,9 @@ def merge_update(
             merged = old_list + [v for v in new if v not in old_list]
             if merged != old_list:
                 result.payload[name] = merged
-        elif is_empty(old) or str(old) != str(new) and name in overwrite:
+        elif is_empty(old) or (
+            str(old) != str(new) and _may_replace(name, old, overwrite, replaceable)
+        ):
             result.payload[name] = new
         elif str(old) != str(new):
             result.conflicts[name] = (old, new)

@@ -80,3 +80,11 @@ The speaker, Kadamba Kanana Swami, speaks multiple languages; English, Dutch, Ge
 Two options in the Renamer block of the Settings page (decided 2026-11-21; details in SPEC.md, "Renamer options"):
 - **Move files instead of copying** (off by default): the original is moved to processed-files after a verified copy, so most of the 15 TB archive can be processed automatically without keeping two copies.
 - **Add postfix to processed filenames** (empty by default): when a file is copied, the original left behind is renamed with the postfix (for example `_processed`) so it can be recognised as done. The new copy keeps its clean name. Not used when moving.
+
+
+## Baserow title (decided 2026-11-29)
+- The Baserow `title` is the type, then the content discoverer's title, separated by ` - `: `SB 3.6.6 - Why we need institution and culture`. Until a title exists it is the type alone (`SB 3.6.6`). Same format as the ID3 Title.
+- A "with Radha Madhava" phrase in the source name (`S.B. 1.19.31(with Radha Madhava)`) names the kirtan sung before the class, not a title. The filename WHAT keeps it until the Kirtan splitter has split the file, but the title never contains it (`SB 1.19.31`).
+- When evidence brings a new `what` without a `title`, the title is rebuilt from that WHAT.
+- A tool only fills an empty `title`, with one exception: a title that says only the type (`SB 3.6.6`, `SB 3.6.6 class`, `SB 1.19.31 with Radha Madhava`) is replaced by the fuller title, so the content discoverer's title reaches rows that were made before it ran. A title that says more is a person's and is left alone; the difference is kept as a conflict.
+- A kirtan split off a class by the Kirtan splitter gets the title `<mantra> - Class on <verse>` (`Jaya-radha-madhava - Class on SB 3.6.6`), because the mantra alone would be the same title on every kirtan. Without a verse the title is the mantra.

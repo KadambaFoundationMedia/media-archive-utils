@@ -161,3 +161,16 @@ def test_merge_appends_only_new_note_lines():
     )
     assert result.payload["notes"].endswith("\n[2026-10-18 renamer] Renamer: a.mp3 -> y.mp3")
     assert result.payload["notes"].count("Home program at Uddhava") == 1
+
+
+def test_a_replaceable_field_is_replaced_only_when_the_check_says_so():
+    from mam.helpers.baserow.merge import merge_update
+
+    def generic(old):
+        return str(old).endswith("class")
+
+    kw = {"multi_select_fields": set(), "tool": "t", "replaceable": {"title": generic}}
+    done = merge_update({"title": "SB 3.6.6 class"}, {"title": "SB 3.6.6 - Culture"}, **kw)
+    assert done.payload == {"title": "SB 3.6.6 - Culture"}
+    kept = merge_update({"title": "My own title"}, {"title": "SB 3.6.6 - Culture"}, **kw)
+    assert kept.payload == {} and "title" in kept.conflicts

@@ -26,7 +26,14 @@ _JOINERS = {"with", "and", "plus"}
 
 
 def without_combination(what: str | None, matcher: Any) -> str | None:
-    """The WHAT without a "with <kirtan>" phrase, or None when it has none.
+    """The WHAT without a "with <kirtan>" phrase, or None when it has none (or nothing is
+    left of it)."""
+    return strip_combination(what, matcher) or None
+
+
+def strip_combination(what: str | None, matcher: Any) -> str | None:
+    """The WHAT without a "with <kirtan>" phrase ("" when nothing else is left), or None when
+    it has no such phrase.
 
     `matcher` is the Baserow `CategoryMatcher`: the words after with/and/plus must be a term
     of a kirtan category (Kirtan, Jaya-Radha-Madhava, ...) and nothing else."""
@@ -44,8 +51,7 @@ def without_combination(what: str | None, matcher: Any) -> str | None:
                 and hit.category.kind == "kirtan"
                 and hit.score == len([t for t in re.split(r"[\s\-_,/]+", phrase) if t])
             ):
-                cleaned = "-".join(parts[:i] + parts[end:])
-                return cleaned or None
+                return "-".join(parts[:i] + parts[end:])
     return None
 
 
