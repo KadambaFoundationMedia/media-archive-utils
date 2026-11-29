@@ -394,7 +394,12 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
         return ToolOutcome("review", f"{summary} (needs a review)", data)
 
     # Sure: write the themes and description; a different value already in Baserow is a conflict.
-    baserow = write_content(record, values, settings, dry_run=False)
+    replace = (
+        frozenset({"themes", "media_description"})
+        if settings.content_overwrite_baserow
+        else frozenset()
+    )
+    baserow = write_content(record, values, settings, dry_run=False, overwrite=replace)
     data["baserow"] = baserow
     if baserow["conflicts"]:
         shown = ", ".join(baserow["conflicts"])
