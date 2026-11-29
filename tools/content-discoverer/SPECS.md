@@ -65,3 +65,5 @@ The title should summarise the main point of the class. It should be enticing an
 - The first 20 results are reviewed on the file page, then the tool works alone. A different existing value in Baserow always goes to review.
 - Only a class with a verse gets the title in its filename. A recording without a verse keeps its name.
 - The footer is `docs/references/youtube-footer.txt` (`{year}` or `<current year>` is the current year).
+
+- **Overwrite existing Baserow values** (Settings, on by default; decided 2026-11-29): themes and description replace what Baserow has, only while the Baserow writes switch is on, with no review for it. Off: a different existing value goes to review.

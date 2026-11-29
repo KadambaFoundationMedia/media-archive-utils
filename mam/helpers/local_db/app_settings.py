@@ -272,6 +272,13 @@ OPTIONS: tuple[Option, ...] = (
         100000,
     ),
     Option(
+        "content_overwrite_baserow",
+        "bool",
+        "Overwrite existing Baserow values",
+        "Content discoverer",
+        "On: themes and description replace what Baserow has (only while Baserow writes is on).",
+    ),
+    Option(
         "content_broad_themes",
         "text",
         "Broad themes (never used)",

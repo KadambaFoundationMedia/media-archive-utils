@@ -581,3 +581,23 @@ def test_baserow_write_does_not_hold_the_callers_database_lock(prepared, monkeyp
         s.flush()  # the page's save() has already written: this session holds the lock
         write_content(record, {"themes": "x"}, get_settings(), dry_run=True)
     assert seen.get("logged")
+
+
+@pytest.mark.parametrize(("setting", "replaced"), [("true", True), ("false", False)])
+def test_overwrite_setting_decides_whether_baserow_values_are_replaced(
+    prepared, monkeypatch, setting, replaced
+):
+    """Decided 2026-11-29: "Overwrite existing Baserow values" (default on)."""
+    monkeypatch.setenv("CONTENT_OVERWRITE_BASEROW", setting)
+    get_settings.cache_clear()
+    seen = {}
+
+    def fake_write(record, values, settings, *, dry_run, live=False, overwrite=frozenset()):
+        seen["overwrite"] = set(overwrite)
+        return {"action": "update", "row_id": 1, "dry_run": False, "conflicts": {}}
+
+    monkeypatch.setattr(content, "write_content", fake_write)
+    rid, _ = prepared()
+    outcome = run(rid)
+    assert outcome.state == "done"
+    assert seen["overwrite"] == ({"themes", "media_description"} if replaced else set())
