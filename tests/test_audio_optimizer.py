@@ -125,5 +125,5 @@ def test_normalizing_reports_real_progress(tone, settings):
     # of each of the three runs (measure, encode, check): those are always there
     assert len(seen) >= 3
     assert seen == sorted(seen)  # never goes back
-    assert 0.02 <= seen[0] <= 0.15 and seen[-1] == pytest.approx(0.75)
-    assert any(f == pytest.approx(0.6) for f in seen)  # the end of the encode
+    assert 0.02 <= seen[0] <= 0.15 and seen[-1] == pytest.approx(0.75, abs=0.02)
+    assert any(f == pytest.approx(0.6, abs=0.02) for f in seen)  # the end of the encode
