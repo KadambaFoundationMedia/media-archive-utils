@@ -542,3 +542,42 @@ def test_the_title_rename_keeps_the_content_discoverer_status(prepared):
 def test_footer_accepts_current_year_as_the_spec_writes_it(tmp_path):
     out = youtube_description("x", tmp_path / "none", date(2031, 1, 1), "© <current year> X")
     assert out.endswith("© 2031 X")
+
+
+def test_baserow_write_does_not_hold_the_callers_database_lock(prepared, monkeypatch):
+    """A page Save changed the record and then wrote to Baserow, whose log uses its own session:
+    that was 'database is locked' (2026-11-29). write_content releases the caller's session."""
+    from mam.tools.content_discoverer.tool import write_content
+
+    rid, _ = prepared()
+    seen = {}
+
+    class Client:
+        media_table = 1
+
+        def __init__(self, settings=None):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def update_row(self, *a, **k):
+            with session_scope() as other:  # like BaserowClient._log
+                other.add(
+                    m.BaserowWriteLog(table_id=1, row_id=5, action="update", tool="t", dry_run=True)
+                )
+            seen["logged"] = True
+            return type("R", (), {"row_id": 5, "dry_run": True, "conflicts": {}})()
+
+    monkeypatch.setattr("mam.helpers.baserow.BaserowClient", Client)
+    with session_scope() as s:
+        s.connection().exec_driver_sql("PRAGMA busy_timeout=200")
+        record = s.get(m.MediaFile, rid)
+        record.baserow_row_id = 5
+        record.meta = {**(record.meta or {}), "touched": True}  # a pending change in this session
+        s.flush()  # the page's save() has already written: this session holds the lock
+        write_content(record, {"themes": "x"}, get_settings(), dry_run=True)
+    assert seen.get("logged")

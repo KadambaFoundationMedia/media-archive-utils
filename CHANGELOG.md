@@ -12,6 +12,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 - Baserow title is now `SB 3.6.6 - <title>` (the type, then the Content discoverer's title; the same as the ID3 Title). A kirtan split off a class gets `Jaya-radha-madhava - Class on SB 3.6.6` instead of only the mantra.
 
 ### Fixed
+- File page: Save no longer fails with "database is locked" (500) when the Content discoverer's themes or description were edited. The Baserow write was made while the page's own database session still held a write lock, so its log entry could not be stored.
 - Content discoverer: a topic that is left out (more than 2 words, too broad, more than 5 topics) no longer sends the file to review; it is noted with the results. The prompt now tells the model never to join two subjects with "and" in one topic (`content-4`).
 - Content discoverer: its title now reaches an existing Baserow row whose title only says the type (`SB 3.6.6 class`, `SB 1.19.31 with Radha Madhava`); before, the row kept the old title because tools only fill empty fields. A title that says more is never replaced.
 - Renamer: `with Radha Madhava` in a source name (the kirtan sung before the class) is no longer part of the Baserow title.
