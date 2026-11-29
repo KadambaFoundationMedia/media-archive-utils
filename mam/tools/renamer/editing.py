@@ -235,10 +235,30 @@ def remember_place_country(
     return {"action": "update" if row else "create", "row_id": result.row_id, **values}
 
 
+def _with_new_evidence(
+    confirmed: dict[str, Any] | None, proposal: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """The confirmed values, but where they have no WHAT and a later run found one (another
+    tool's evidence), the later WHAT, filename, category, tag and title: otherwise approving a
+    review would rename the file back to the older name (seen on 2008-01-04-2, 2026-11-29)."""
+    if not confirmed or not proposal:
+        return confirmed or proposal
+    if confirmed.get("what") or not proposal.get("what"):
+        return confirmed
+    merged = dict(confirmed)
+    for key in ("what", "category", "verse_tag", "title", "languages"):
+        if proposal.get(key):
+            merged[key] = proposal[key]
+    name = proposal.get("new_name")
+    if name:
+        merged["final_name"] = merged["new_name"] = name
+    return merged
+
+
 def initial_values(record: m.MediaFile) -> dict[str, Any]:
     """Form values: the confirmed values, else the last Renamer proposal, else the filename."""
     meta = record.meta or {}
-    source = meta.get("confirmed") or meta.get("proposal")
+    source = _with_new_evidence(meta.get("confirmed"), meta.get("proposal"))
     ref = get_reference()
     if not source and record.original_path:
         from mam.tools.renamer.tool import resolver

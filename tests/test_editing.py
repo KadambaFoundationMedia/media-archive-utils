@@ -424,3 +424,26 @@ def test_place_is_a_list_of_baserow_places(client, imported, reference):
         in page
     )
     assert "is not a place in Baserow" in page and "is-invalid" in page
+
+
+def test_review_form_takes_the_later_what_over_older_confirmed_values():
+    from mam.tools.renamer.editing import _with_new_evidence
+
+    confirmed = {
+        "what": None,
+        "title": "2008-01-04-2",
+        "final_name": "2008-01-04_KKS_Stockholm-se.mp3",
+    }
+    proposal = {
+        "what": "BG-2-51-Swollen-ego",
+        "title": "BG 2.51 - Swollen ego",
+        "category": "Bhagavad-gita",
+        "verse_tag": "2.51",
+        "new_name": "2008-01-04_KKS_BG-2-51-Swollen-ego_Stockholm-se.mp3",
+    }
+    out = _with_new_evidence(confirmed, proposal)
+    assert out["title"] == "BG 2.51 - Swollen ego" and out["category"] == "Bhagavad-gita"
+    assert out["final_name"] == proposal["new_name"]
+    # a confirmed WHAT is a person's: it stays
+    kept = _with_new_evidence({**confirmed, "what": "BG-2-1"}, proposal)
+    assert kept["what"] == "BG-2-1" and kept["title"] == "2008-01-04-2"
