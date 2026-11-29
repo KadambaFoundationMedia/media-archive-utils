@@ -277,6 +277,7 @@ Decided by Edwin on 2026-11-24. Built in `mam/tools/content_discoverer/`; in the
   - See the evidence for each field and pick from conflicting candidates. Each item says where it was found: the filename, a folder name, the embedded ID3 tags (with the tag text), other files in the folder, the Baserow media table, the travel schedule or a naming rule.
   - Link the file to an existing Baserow row (dedupe) or create a new row, and edit its Baserow fields.
   - When the Baserow writes switch is off the page says so, and after approving or saving the message says the Baserow row was logged but not written.
+  - **A decision is made once (decided 2026-11-29):** the decision buttons (Approve, Reject result, Exclude file, and the splitter's and content discoverer's) are disabled as soon as one is clicked and stay disabled until a field of the form is changed.
   - Buttons: Edit/Save, Approve, **Reject result** (discards the output, reverts through the history and re-queues with a note), **Exclude file** (stops all processing; a copy already made in processed-files is moved to the Trash after a warning).
 - **Settings page:**
   - **Layout (decided 2026-11-24):** two columns. Left: Filters, then one block per tool in the pipeline order of CONTRACTS.md (Renamer, Kirtan splitter, Class discoverer, Content discoverer, later Class trimmer). Right: Review, General, Advanced, Current settings, Reset.
