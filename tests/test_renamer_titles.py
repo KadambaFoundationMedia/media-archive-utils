@@ -88,3 +88,15 @@ def test_a_placeholder_title_is_not_a_confirmed_value(reference):
         proposal2, {"title": "My own title", "by": "maced"}, evidence, reference.matcher
     )
     assert proposal2.title == "My own title" and proposal2.flags
+
+
+def test_a_title_that_only_lacks_the_separator_is_corrected():
+    from mam.tools.renamer.titles import differs_only_in_separator as same
+
+    new = "SB 3.6.6 - Why we need institution and culture"
+    assert same("SB 3.6.6 Why we need institution and culture", new)
+    assert same("SB 3.6.6: Why we need institution and culture", new)
+    assert not same(new, new)
+    assert not same("SB 3.6.6 My own words", new)
+    assert not same("SB 3.6.6", new)
+    assert not same("anything", None)

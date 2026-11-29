@@ -79,6 +79,18 @@ def is_placeholder_title(old: Any, original_path: str | None, matcher: Any) -> b
     return is_generic_title(old, matcher) or is_stem_title(old, original_path)
 
 
+def differs_only_in_separator(old: Any, new: Any) -> bool:
+    """`SB 3.6.6 Why we need culture` and `SB 3.6.6 - Why we need culture`: the same words with
+    another (or no) separator. Such an old title is a spelling of ours, so it is corrected."""
+    if not isinstance(old, str) or not isinstance(new, str) or old.strip() == new.strip():
+        return False
+
+    def words(text: str) -> list[str]:
+        return [w for w in re.split(r"[\s\-_,:;/]+", text.lower()) if w]
+
+    return bool(words(new)) and words(old) == words(new)
+
+
 def is_stem_title(old: Any, original_path: str | None) -> bool:
     """The title is the original file's name without extension (the Renamer's fallback while
     the name has no WHAT): nobody chose it, even when a person approved the form it was in."""

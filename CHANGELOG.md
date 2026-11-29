@@ -8,6 +8,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 ## [Unreleased]
 
 ### Changed
+- A Baserow title that has the right words but no separator (`SB 3.6.6 Why we need culture`) is corrected to `SB 3.6.6 - Why we need culture` when the Renamer writes the row.
 - The random check is gone from every tool (Kirtan splitter, Class discoverer, Content discoverer) and from the Settings page: a result the tool is sure about is no longer sent to review at random.
 - Baserow title is now `SB 3.6.6 - <title>` (the type, then the Content discoverer's title; the same as the ID3 Title). A kirtan split off a class gets `Jaya-radha-madhava - Class on SB 3.6.6` instead of only the mantra.
 

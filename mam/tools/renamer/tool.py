@@ -38,7 +38,12 @@ from mam.tools.renamer.knowledge import (
 from mam.tools.renamer.naming import build_name, format_where
 from mam.tools.renamer.resolve import Proposal, Resolver
 from mam.tools.renamer.tags import apply_tags
-from mam.tools.renamer.titles import is_placeholder_title, is_stem_title, title_from_what
+from mam.tools.renamer.titles import (
+    differs_only_in_separator,
+    is_placeholder_title,
+    is_stem_title,
+    title_from_what,
+)
 
 log = logging.getLogger(__name__)
 TOOL = "renamer"
@@ -164,10 +169,12 @@ def write_baserow(
                 # replaces the other values they set. Tools only fill empty fields.
                 overwrite=LOCATION_FIELDS | (PERSON_FIELDS if live else frozenset()),
                 # A title that only says the type ("SB 3.6.6 class") is completed with the
-                # content discoverer's title; a title that says more is a person's.
+                # content discoverer's title; a title that says more is a person's. The same words
+                # with another separator (`SB 3.6.6 Title`) are only corrected.
                 replaceable={
-                    "title": lambda old: is_placeholder_title(
-                        old, proposal.get("original_path"), ref.matcher
+                    "title": lambda old: (
+                        is_placeholder_title(old, proposal.get("original_path"), ref.matcher)
+                        or differs_only_in_separator(old, values.get("title"))
                     )
                 },
             )
