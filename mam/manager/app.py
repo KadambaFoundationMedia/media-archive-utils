@@ -653,6 +653,34 @@ def create_app(start_queue: bool = True) -> FastAPI:
         ]
         return render(request, "_resources.html", bars=shown)
 
+    @app.get("/nav/usage", response_class=HTMLResponse)
+    def nav_usage(request: Request):
+        """Euros and tokens spent on the Claude API so far (the header; see _api_usage.html)."""
+        from mam.config import get_settings
+        from mam.helpers.llm.usage import usage_total
+        from mam.helpers.local_db.app_settings import tuned
+
+        settings = tuned(get_settings())
+        with session_scope() as s:
+            total = usage_total(s, (settings.llm_price_in, settings.llm_price_out))
+        tokens = total["input_tokens"] + total["output_tokens"]
+        compact = (
+            f"{tokens / 1e6:.2f}M"
+            if tokens >= 1e6
+            else f"{tokens / 1e3:.1f}k"
+            if tokens >= 1e3
+            else str(tokens)
+        )
+        return render(
+            request,
+            "_api_usage.html",
+            euros=f"{total['cost_usd'] * settings.llm_usd_to_eur:,.2f}",
+            usd=f"{total['cost_usd']:,.2f}",
+            tokens=compact,
+            tokens_in=f"{total['input_tokens']:,}",
+            tokens_out=f"{total['output_tokens']:,}",
+        )
+
     @app.get("/nav/badges", response_class=HTMLResponse)
     def nav_badges(request: Request):
         """Navbar counts, swapped out of band while jobs run (see _nav_badges.html)."""

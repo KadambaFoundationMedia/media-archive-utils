@@ -41,6 +41,8 @@
       </ul>
       <div class="navbar-text me-2 py-1 d-flex align-items-center" id="nav-resources"
            hx-get="/nav/resources" hx-trigger="load, every 3s" hx-swap="innerHTML"></div>
+      <div class="navbar-text me-3 py-1 small" id="nav-usage"
+           hx-get="/nav/usage" hx-trigger="load, every 10s" hx-swap="innerHTML"></div>
       <div class="navbar-text me-3 py-1">{% with switch_id='nav' %}{% include "_baserow_switch.html" %}{% endwith %}</div>
       <button class="btn btn-sm btn-outline-secondary" type="button" id="theme-toggle" aria-label="Toggle dark mode">
         <i class="fa-solid fa-circle-half-stroke"></i>

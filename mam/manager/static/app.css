@@ -286,3 +286,4 @@
 }
 #flash-live .btn-close { top: 50%; transform: translateY(-50%); } /* level with the Stop icon */
 .btn-stop:hover, .btn-stop:focus-visible { color: var(--bs-danger-text-emphasis, var(--bs-danger)); transform: scale(1.12); }
+.mam-usage { white-space: nowrap; font-variant-numeric: tabular-nums; }

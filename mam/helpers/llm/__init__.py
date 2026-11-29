@@ -45,6 +45,17 @@ def store_reply(
 ) -> None:
     key = cache_key(reply.provider, reply.model, prompt_version, system, user)
     if session.get(m.LlmCache, key) is None:
+        from mam.config import get_settings
+        from mam.helpers.llm.usage import add_usage
+        from mam.helpers.local_db.app_settings import tuned
+
+        prices = tuned(get_settings())
+        add_usage(
+            session,
+            reply.input_tokens,
+            reply.output_tokens,
+            (prices.llm_price_in, prices.llm_price_out),
+        )
         session.add(
             m.LlmCache(
                 key=key,
