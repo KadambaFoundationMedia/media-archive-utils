@@ -1202,10 +1202,11 @@ def test_stop_during_the_gain_encode_leaves_no_temporary_file(tmp_path, monkeypa
         def meets_target(self):
             return False
 
-    monkeypatch.setattr(gain_mod, "measure", lambda path: Before())
+    monkeypatch.setattr(gain_mod, "measure", lambda path, on_time=None: Before())
+    monkeypatch.setattr(gain_mod, "_measuring", lambda path: None)
     monkeypatch.setattr(gain_mod, "media_kind", lambda path: "audio")
 
-    def stopped(src, tmp, dry_run):
+    def stopped(src, tmp, dry_run, before=None):
         tmp.write_bytes(b"partial")  # a first pass was written, the next was stopped
         raise JobCancelled("stop")
 
