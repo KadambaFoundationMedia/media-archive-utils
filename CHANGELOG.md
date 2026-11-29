@@ -8,6 +8,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 ## [Unreleased]
 
 ### Changed
+- Review page: Approve, Reject result and Exclude file are disabled once clicked and stay disabled until a field is changed, so a second click no longer asks the server to decide a review that is already decided.
 - Class discoverer: the loudness step shows real progress (measuring, adjusting, checking) from ffmpeg's own progress instead of staying at 2% and then jumping to 100%. The recording is also measured once, not twice.
 - Content discoverer: descriptions no longer all begin "During a class on ..., recorded on ... in ...". The class, date and place are still always in the description, but the opening and the wording vary (prompt `content-5`).
 - A Baserow title that has the right words but no separator (`SB 3.6.6 Why we need culture`) is corrected to `SB 3.6.6 - Why we need culture` when the Renamer writes the row.
