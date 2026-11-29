@@ -35,7 +35,7 @@ from mam.tools.renamer.knowledge import (
 from mam.tools.renamer.naming import build_name, format_where, problems
 from mam.tools.renamer.parse import parser_from_settings
 from mam.tools.renamer.tags import apply_tags
-from mam.tools.renamer.titles import build_title
+from mam.tools.renamer.titles import build_title, is_stem_title, title_from_what
 
 log = logging.getLogger(__name__)
 
@@ -273,6 +273,8 @@ def initial_values(record: m.MediaFile) -> dict[str, Any]:
     )
     derived = parse_filename(filename, ref)
     title = source.get("title") or derived["title"]
+    if source.get("what") and is_stem_title(title, record.original_path):
+        title = title_from_what(source["what"]) or title  # the file stem is no title
     # A title the Renamer suggested may follow the filename; a title someone saved may not.
     auto_title = derived["title"] if meta.get("confirmed") else title
     return {

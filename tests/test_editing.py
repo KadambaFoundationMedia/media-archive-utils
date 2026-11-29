@@ -447,3 +447,18 @@ def test_review_form_takes_the_later_what_over_older_confirmed_values():
     # a confirmed WHAT is a person's: it stays
     kept = _with_new_evidence({**confirmed, "what": "BG-2-1"}, proposal)
     assert kept["what"] == "BG-2-1" and kept["title"] == "2008-01-04-2"
+
+
+def test_review_form_replaces_a_stem_title_by_one_from_the_what(settings, reference):
+    from mam.helpers.local_db import models as m
+    from mam.tools.renamer.editing import initial_values
+
+    record = m.MediaFile(original_path="/x/trimming-samples/2008-01-04-2.mp3")
+    record.meta = {
+        "proposal": {
+            "what": "BG-2-51-The-swollen-ego-and-the-eternal-self",
+            "title": "2008-01-04-2",
+            "new_name": "2008-01-04_KKS_BG-2-51-The-swollen-ego-and-the-eternal-self.mp3",
+        }
+    }
+    assert initial_values(record)["title"] == "BG 2.51 - The swollen ego and the eternal self"
