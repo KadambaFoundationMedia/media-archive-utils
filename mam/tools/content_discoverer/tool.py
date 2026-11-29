@@ -207,9 +207,16 @@ def write_content(
     """Fill the media row's themes, description and youtube_desc. Everything follows the "Baserow
     writes" switch (decided 2026-11-25), approvals included; `live` forces a write. Only
     empty fields are filled; a field in `overwrite` was chosen by a person."""
+    from sqlalchemy.orm import object_session
+
     from mam.helpers.baserow import BaserowClient
     from mam.helpers.local_db.app_settings import baserow_writes_enabled
 
+    # The Baserow write log is written through its own session: release the caller's pending
+    # changes first, or SQLite answers "database is locked" (seen on a file page Save, 2026-11-29).
+    caller = object_session(record)
+    if caller is not None:
+        caller.commit()
     row_id = record.baserow_row_id
     if not row_id:
         return {
