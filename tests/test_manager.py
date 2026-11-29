@@ -1369,6 +1369,27 @@ def test_the_banner_activity_shows_progress_and_stops_asking_when_idle(client, s
     assert "hx-get" not in idle and "Class discoverer" not in idle
 
 
+def test_the_status_banner_is_on_every_page_while_jobs_run(client, archive):
+    """Edwin: after an approval the banner showed, then a click on Files lost it for good."""
+    _queue_renamer(client)
+    job_id = JobQueue().claim("io")
+    with session_scope() as s:
+        s.get(m.Job, job_id).step = "Copying and renaming the file"
+    for page in ("/", "/jobs", "/reviews", "/settings", "/import"):
+        text = client.get(page).text  # a plain visit: no ?msg=...&live=1
+        assert 'id="status-banner"' in text, page
+        assert "Renamer: copying and renaming the file" in text, page
+        assert "Stop processing" in text, page
+    assert "Renamer: copying and renaming the file" in client.get("/nav/status").text
+    with session_scope() as s:
+        s.execute(update(m.Job).values(state="done"))
+    idle = client.get("/").text
+    assert (
+        'id="status-banner"' in idle
+        and "alert-info" not in idle.split('id="status-banner"')[1][:400]
+    )
+
+
 def test_the_live_banner_centres_its_stop_icon_with_the_text(client, archive):
     _queue_renamer(client)
     page = client.get("/", params={"msg": "x", "live": "1"}).text

@@ -274,8 +274,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
         context["code_changed"] = stale.code_changed()
         with session_scope() as session:
             context.setdefault("counts", queries.counts(session))
-            if request.query_params.get("live"):
-                context.setdefault("activity", queries.activity(session))
+            context.setdefault("activity", queries.activity(session))
             if "rows" in context:
                 context["running"] = queries.active_jobs(session)
         if "rows" in context and "active" not in context:
@@ -696,6 +695,13 @@ def create_app(start_queue: bool = True) -> FastAPI:
         with session_scope() as session:
             data = queries.activity(session)
         return render(request, "_activity.html", activity=data)
+
+    @app.get("/nav/status", response_class=HTMLResponse)
+    def nav_status(request: Request):
+        """The status banner shown on every page (see _status_banner.html)."""
+        with session_scope() as session:
+            data = queries.activity(session)
+        return render(request, "_status_banner.html", activity=data)
 
     @app.get("/jobs/rows", response_class=HTMLResponse)
     def jobs_rows(request: Request):
