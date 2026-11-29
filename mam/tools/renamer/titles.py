@@ -70,3 +70,19 @@ def is_generic_title(old: Any, matcher: Any) -> bool:
     if stripped is not None:
         words = [w for w in stripped.split("-") if w]
     return all(w.lower() in _FILLER for w in words)
+
+
+def is_placeholder_title(old: Any, original_path: str | None, matcher: Any) -> bool:
+    """A title nobody wrote: empty, only the type (`is_generic_title`), or the original file's
+    name without extension, which the Renamer uses while the name has no WHAT
+    (`2008-01-04-2`). Such a title is never treated as a person's choice (decided 2026-11-29)."""
+    return is_generic_title(old, matcher) or is_stem_title(old, original_path)
+
+
+def is_stem_title(old: Any, original_path: str | None) -> bool:
+    """The title is the original file's name without extension (the Renamer's fallback while
+    the name has no WHAT): nobody chose it, even when a person approved the form it was in."""
+    if not original_path or not isinstance(old, str):
+        return False
+    stem = original_path.replace("\\", "/").rsplit("/", 1)[-1].rpartition(".")[0]
+    return bool(stem) and old.strip() == stem

@@ -43,3 +43,48 @@ def test_kirtan_title_says_which_class():
 )
 def test_generic_titles(reference, old, generic):
     assert is_generic_title(old, reference.matcher) is generic
+
+
+def test_the_filename_stem_is_a_placeholder_title(reference):
+    from mam.tools.renamer.titles import is_placeholder_title
+
+    path = "/x/trimming-samples/2008-01-04-2.mp3"
+    assert is_placeholder_title("2008-01-04-2", path, reference.matcher)
+    assert is_placeholder_title("BG 2.51", path, reference.matcher)
+    assert not is_placeholder_title("BG 2.51 - The swollen ego", path, reference.matcher)
+    assert not is_placeholder_title("My own title", path, reference.matcher)
+
+
+def _proposal():
+    from mam.tools.renamer.resolve import Proposal
+
+    return Proposal(
+        original_path="/x/2008-01-04-2.mp3", ext="mp3", when="2008-01-04", what=None,
+        place=None, place_name=None, cc=None, where="", category=None, verse_tag=None,
+        title="2008-01-04-2", languages=["English"], new_name="2008-01-04_KKS.mp3",
+    )  # fmt: skip
+
+
+def test_a_placeholder_title_is_not_a_confirmed_value(reference):
+    """Edwin's 2008-01-04-2: the stem used as a title was stored as confirmed by his Mac's
+    name, so the content discoverer's title was flagged instead of used."""
+    from mam.tools.renamer.tool import apply_tool_evidence, merge_confirmed
+
+    proposal = _proposal()
+    evidence = {
+        "what": "BG-2-51-The-swollen-ego",
+        "title": "BG 2.51 - The swollen ego",
+        "source": "content-discoverer",
+    }
+    apply_tool_evidence(proposal, evidence, reference)
+    confirmed = {"title": "2008-01-04-2", "when": "2008-01-04", "by": "maced"}
+    enriched = merge_confirmed(proposal, confirmed, evidence, reference.matcher)
+    assert proposal.title == "BG 2.51 - The swollen ego"
+    assert "title" in enriched and not proposal.flags
+    # a title a person really wrote still wins
+    proposal2 = _proposal()
+    apply_tool_evidence(proposal2, evidence, reference)
+    merge_confirmed(
+        proposal2, {"title": "My own title", "by": "maced"}, evidence, reference.matcher
+    )
+    assert proposal2.title == "My own title" and proposal2.flags

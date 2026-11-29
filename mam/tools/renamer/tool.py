@@ -38,7 +38,7 @@ from mam.tools.renamer.knowledge import (
 from mam.tools.renamer.naming import build_name, format_where
 from mam.tools.renamer.resolve import Proposal, Resolver
 from mam.tools.renamer.tags import apply_tags
-from mam.tools.renamer.titles import is_generic_title, title_from_what
+from mam.tools.renamer.titles import is_placeholder_title, is_stem_title, title_from_what
 
 log = logging.getLogger(__name__)
 TOOL = "renamer"
@@ -165,7 +165,11 @@ def write_baserow(
                 overwrite=LOCATION_FIELDS | (PERSON_FIELDS if live else frozenset()),
                 # A title that only says the type ("SB 3.6.6 class") is completed with the
                 # content discoverer's title; a title that says more is a person's.
-                replaceable={"title": lambda old: is_generic_title(old, ref.matcher)},
+                replaceable={
+                    "title": lambda old: is_placeholder_title(
+                        old, proposal.get("original_path"), ref.matcher
+                    )
+                },
             )
             action = "update"
         else:
@@ -329,7 +333,10 @@ def apply_recording_kind(proposal: Proposal, record: m.MediaFile, ref: Reference
 
 
 def merge_confirmed(
-    proposal: Proposal, confirmed: dict[str, Any], evidence: dict[str, Any]
+    proposal: Proposal,
+    confirmed: dict[str, Any],
+    evidence: dict[str, Any],
+    matcher: Any = None,
 ) -> list[str]:
     """Keep what a person confirmed; fill only what is still missing.
 
@@ -342,6 +349,8 @@ def merge_confirmed(
     conflicts: list[str] = []
     for field_name in MERGED_FIELDS:
         kept, found = confirmed.get(field_name), getattr(proposal, field_name)
+        if field_name == "title" and is_stem_title(kept, proposal.original_path):
+            kept = None  # the filename stem the Renamer used as a title is nobody's decision
         if _empty(field_name, kept):
             if not _empty(field_name, found):
                 enriched.append(field_name)
@@ -419,7 +428,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     apply_tool_evidence(proposal, evidence, res.ref)
     enriched: list[str] = []
     if confirmed:
-        enriched = merge_confirmed(proposal, confirmed, evidence)
+        enriched = merge_confirmed(proposal, confirmed, evidence, res.ref.matcher)
         if not enriched and not proposal.flags:
             unchanged = confirmed.get("final_name")
             if unchanged and record.current_name == unchanged:
