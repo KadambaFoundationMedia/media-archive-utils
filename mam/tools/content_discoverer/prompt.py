@@ -10,6 +10,7 @@ from typing import Any
 from mam.helpers.transcriber import Transcript
 
 PROMPT_VERSION = "content-5"
+SHORTEN_VERSION = "shorten-1"
 
 SYSTEM = """\
 You describe recordings of Kadamba Kanana Swami, an ISKCON guru, for the Kadamba Foundation's \
@@ -57,6 +58,13 @@ mention that it was machine transcribed. Refer to the speaker as Kadamba Kanana 
 Spell Sanskrit and Bengali names and terms exactly as in the list of glossary spellings you \
 are given, and in the same way as the transcript spells them; never add or drop letters such as \
 "h" ("Caitanya", not "Chaitanya").\
+"""
+
+SHORTEN_SYSTEM = """\
+You shorten the title of a recording of Kadamba Kanana Swami. Keep its main point and its \
+spelling of names. The new title has 2 to 5 words, in sentence case (capital letters only for \
+names), no verse numbers, no quotation marks, no colon, and is correct English. Return only \
+the new title.\
 """
 
 SCRIPTURES = {

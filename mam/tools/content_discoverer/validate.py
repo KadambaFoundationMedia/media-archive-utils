@@ -83,6 +83,12 @@ def filename_words(title: str) -> str:
     return "-".join(words)
 
 
+def title_fits(raw: object) -> bool:
+    """The title is short enough for a filename (at most 7 words and 48 characters)."""
+    title = re.sub(r"\s+", " ", str(raw or "")).strip().strip("\"'“”")
+    return len(title.split()) <= MAX_TITLE_WORDS and len(filename_words(title)) <= MAX_TITLE_CHARS
+
+
 def check_title(raw: object, problems: list[str]) -> tuple[str, str]:
     title = re.sub(r"\s+", " ", str(raw or "")).strip().strip("\"'“”")
     if not title:
