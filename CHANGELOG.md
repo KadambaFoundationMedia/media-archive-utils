@@ -11,6 +11,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 - Header: the total euros and tokens spent on the Claude API by the Content discoverer (all time, every page). The Settings page has a new option, Euros per US dollar, for the conversion.
 
 ### Changed
+- Status banner: it is now on every page while a job is queued or running (it used to exist only on the page that was opened right after an action, and was gone after the first click on a menu link). It also appears by itself when work is queued from elsewhere.
 - Content discoverer: a title that is too long for a filename (more than 7 words) is shortened by asking the model once more, instead of sending the file to review.
 - Review page: Approve, Reject result and Exclude file are disabled once clicked and stay disabled until a field is changed, so a second click no longer asks the server to decide a review that is already decided.
 - Class discoverer: the loudness step shows real progress (measuring, adjusting, checking) from ffmpeg's own progress instead of staying at 2% and then jumping to 100%. The recording is also measured once, not twice.
