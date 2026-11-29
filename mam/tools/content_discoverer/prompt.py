@@ -9,7 +9,7 @@ from typing import Any
 
 from mam.helpers.transcriber import Transcript
 
-PROMPT_VERSION = "content-3"
+PROMPT_VERSION = "content-4"
 
 SYSTEM = """\
 You describe recordings of Kadamba Kanana Swami, an ISKCON guru, for the Kadamba Foundation's \
@@ -30,7 +30,9 @@ real time. Fewer, true topics are better than many: a long list dilutes the poin
 themes. Every topic must be a subject of the teaching that your description also covers, never \
 a word that is only mentioned in passing. Each topic is at most 2 words, a natural noun phrase \
 in correct English word order ("Humble Inquiry", "Kali Yuga", "Spiritual Authority"; never a \
-reversed order such as "Preaching Art" for the art of preaching). Not too general: never use \
+reversed order such as "Preaching Art" for the art of preaching). Never join two subjects with \
+"and" or "or" in one topic ("Institution and Culture" is wrong): give them as two separate \
+topics, or keep only the one that gets most time. Not too general: never use \
 a theme from the list of broad themes you are given.
 
 "title": a short title that names the main point of the recording as it is actually spoken. \
