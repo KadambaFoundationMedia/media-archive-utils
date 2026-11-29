@@ -7,6 +7,9 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+### Added
+- Header: the total euros and tokens spent on the Claude API by the Content discoverer (all time, every page). The Settings page has a new option, Euros per US dollar, for the conversion.
+
 ### Changed
 - Content discoverer: a title that is too long for a filename (more than 7 words) is shortened by asking the model once more, instead of sending the file to review.
 - Review page: Approve, Reject result and Exclude file are disabled once clicked and stay disabled until a field is changed, so a second click no longer asks the server to decide a review that is already decided.

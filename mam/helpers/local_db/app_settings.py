@@ -313,6 +313,15 @@ OPTIONS: tuple[Option, ...] = (
         1000,
     ),
     Option(
+        "llm_usd_to_eur",
+        "float",
+        "Euros per US dollar",
+        "Content discoverer",
+        "Only used for the euro total of the Claude API calls in the header.",
+        0,
+        10,
+    ),
+    Option(
         "analysis_early_stop",
         "bool",
         "Stop listening once the class is found",
