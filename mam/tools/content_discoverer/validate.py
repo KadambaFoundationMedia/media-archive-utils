@@ -20,7 +20,8 @@ class Content:
     title: str  # as written, for people
     title_words: str  # for the filename: Dont-waste-time
     description: str
-    problems: list[str] = field(default_factory=list)  # repaired or dropped, shown on review
+    problems: list[str] = field(default_factory=list)  # needs a person: shown on review
+    dropped: list[str] = field(default_factory=list)  # topics left out; no review (2026-11-29)
 
 
 def clean_topic(raw: object) -> str:
@@ -39,8 +40,14 @@ def _fold(text: str) -> str:
 
 
 def check_topics(
-    raw: object, problems: list[str], broad: frozenset[str] = frozenset()
+    raw: object,
+    problems: list[str],
+    broad: frozenset[str] = frozenset(),
+    dropped: list[str] | None = None,
 ) -> list[str]:
+    """The usable topics. A topic that is left out (too long, too broad, too many) is written to
+    `dropped` and needs no review; without `dropped` it is a problem (a person's edit)."""
+    left_out = problems if dropped is None else dropped
     if not isinstance(raw, list):
         problems.append("The model gave no list of topics")
         return []
@@ -50,17 +57,17 @@ def check_topics(
         if not topic:
             continue
         if len(topic.split()) > MAX_TOPIC_WORDS:
-            problems.append(
+            left_out.append(
                 f"Topic '{topic}' has more than {MAX_TOPIC_WORDS} words and was dropped"
             )
             continue
         if _fold(topic) in broad:
-            problems.append(f"Topic '{topic}' is on the broad themes list and was dropped")
+            left_out.append(f"Topic '{topic}' is on the broad themes list and was dropped")
             continue
         if topic.lower() not in {t.lower() for t in topics}:
             topics.append(topic)
     if len(topics) > MAX_TOPICS:
-        problems.append(f"{len(topics)} topics were given; the first {MAX_TOPICS} are kept")
+        left_out.append(f"{len(topics)} topics were given; the first {MAX_TOPICS} are kept")
         topics = topics[:MAX_TOPICS]
     return topics
 
@@ -119,14 +126,15 @@ def check(
     data: dict, broad: frozenset[str] = frozenset(), facts: dict[str, str] | None = None
 ) -> Content:
     problems: list[str] = []
-    topics = check_topics(data.get("topics"), problems, broad)
+    dropped: list[str] = []
+    topics = check_topics(data.get("topics"), problems, broad, dropped)
     if not topics:
         problems.append("No usable topic")
     title, words = check_title(data.get("title"), problems)
     description = check_description(data.get("description"), problems)
     if description and facts:
         check_facts(description, facts, problems)
-    return Content(topics, title, words, description, problems)
+    return Content(topics, title, words, description, problems, dropped)
 
 
 def footer(path: Path, today: date | None = None, custom: str = "") -> str:

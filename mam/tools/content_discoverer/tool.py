@@ -341,6 +341,7 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
         "new_what": new_what,
         "name_note": name_note,
         "problems": content.problems,
+        "dropped_topics": content.dropped,
         "usage": usage,
         "took_s": round(time.monotonic() - started, 1),
         "prompt_version": P.PROMPT_VERSION,
@@ -355,6 +356,8 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
             )
         )
     summary = f"Themes: {', '.join(content.topics)}. Title: {content.title}. {name_note}{cost}"
+    if content.dropped:
+        summary += f" Left out: {'; '.join(content.dropped)}."
     if ctx.dry_run:
         data["baserow"] = {"action": "none", "dry_run": True}
         return ToolOutcome("info", f"Would: {summary}", data)

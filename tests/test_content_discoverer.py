@@ -40,8 +40,9 @@ def test_check_keeps_good_content():
 def test_topics_over_two_words_or_five_are_dropped():
     c = check({**GOOD, "topics": ["a b c", "One", "Two", "Three", "Four", "Five", "Six", "one"]})
     assert c.topics == ["One", "Two", "Three", "Four", "Five"]
-    assert any("more than 2 words" in p for p in c.problems)
-    assert any("first 5" in p for p in c.problems)
+    assert any("more than 2 words" in p for p in c.dropped)
+    assert any("first 5" in p for p in c.dropped)
+    assert not c.problems  # a dropped topic is no reason for a review (decided 2026-11-29)
 
 
 def test_long_title_is_cut_for_the_filename():
@@ -328,7 +329,7 @@ def test_broad_themes_are_dropped():
     broad = broad_set("Krishna Consciousness, Devotion")
     c = check({**GOOD, "topics": ["krishna-consciousness", "Humble Inquiry"]}, broad)
     assert c.topics == ["Humble Inquiry"]
-    assert any("broad themes" in p for p in c.problems)
+    assert any("broad themes" in p for p in c.dropped) and not c.problems
 
 
 def test_description_must_name_place_and_year():
