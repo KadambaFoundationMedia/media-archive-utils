@@ -16,6 +16,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 - The CPU and copy workers scale automatically with the computer's load (Settings: "Scale CPU and copy workers automatically", on by default): one more worker while there is spare CPU and memory and jobs wait, one fewer when it is busy. The worker counts are the maximum.
 
 ### Changed
+- The Stop icon in the live message about queued work now sits on the left, right next to the spinner, instead of at the far right.
 - The live message about queued work says which tool is doing what while it runs, for example `Kirtan splitter: listening to the recording (music or speech)` or `Renamer: copying and renaming the file`, with the file's name and how many jobs wait. The Renamer now reports its steps, and the Stop and close icons are level with the text.
 - Nothing is written to Baserow while the Baserow writes switch is off: this now also holds for saves and approvals on the file page (Renamer, Content discoverer, and adding a place to place_country). They are only logged and the values are kept in the local database. Before, a person's save or approval wrote live and could replace existing values.
 - Content discoverer: "Results checked first" is 0 by default, so no result is forced into review (a reset started the count again).

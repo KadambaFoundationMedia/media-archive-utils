@@ -1185,7 +1185,7 @@ def test_the_stop_icon_is_only_in_the_live_message_and_next_to_files(client, arc
     assert 'id="nav-stop"' not in client.get("/").text
     assert 'hx-post="/jobs/cancel"' not in client.get("/").text
     page = client.get("/", params={"msg": "Renamer: 1 file(s) queued", "live": 1}).text
-    assert 'class="flash-stop ms-2" hidden' in page  # no job is running: the icon is hidden
+    assert 'class="flash-stop flex-shrink-0" hidden' in page  # no job is running: the icon is hidden
 
 
 def test_stop_during_the_gain_encode_leaves_no_temporary_file(tmp_path, monkeypatch):
