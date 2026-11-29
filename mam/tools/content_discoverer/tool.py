@@ -35,6 +35,7 @@ from mam.tools.content_discoverer.validate import (
     broad_set,
     check,
     filename_words,
+    title_fits,
     usable,
     youtube_description,
 )
@@ -142,6 +143,21 @@ def cost_usd(settings: Settings, usage: dict[str, Any]) -> float | None:
     )
 
 
+def shorten_title(session: Session, provider: Any, title: str, usage: dict[str, Any]) -> str:
+    """Ask the model for a shorter version of a title that does not fit a filename (cached). The
+    original is kept when the answer is no better: it then goes to review as before."""
+    cached = cached_reply(session, provider, P.SHORTEN_VERSION, P.SHORTEN_SYSTEM, title)
+    reply = cached or provider.complete(P.SHORTEN_SYSTEM, title, max_tokens=100)
+    short = reply.text.strip().splitlines()[0].strip().strip("\"'“”") if reply.text.strip() else ""
+    if not short or not title_fits(short):
+        return title
+    if cached is None:
+        store_reply(session, P.SHORTEN_VERSION, P.SHORTEN_SYSTEM, title, reply)
+        session.commit()
+    usage["shortened_from"] = title
+    return short
+
+
 def ask(
     session: Session,
     settings: Settings,
@@ -166,7 +182,11 @@ def ask(
         else:
             reply = provider.complete(system, user, max_tokens=4000)
         try:
-            content = check(fix_content(P.parse_reply(reply.text), glossary), broad, check_facts)
+            data = fix_content(P.parse_reply(reply.text), glossary)
+            if data.get("title") and not title_fits(data["title"]):
+                # Too long for a filename: the model shortens it, no review for that
+                data["title"] = shorten_title(session, provider, str(data["title"]), usage)
+            content = check(data, broad, check_facts)
         except ValueError as exc:
             last_problem = str(exc)
             log.warning("Content answer %s not usable: %s", attempt, exc)

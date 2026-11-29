@@ -178,6 +178,26 @@ def test_a_bad_answer_is_retried_once(prepared):
     assert run(rid).state == "done" and len(provider.calls) == 2
 
 
+def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared):
+    long = {**GOOD, "title": "The swollen ego and the cloud over Krishna"}
+    rid, provider = prepared(answers=(json.dumps(long), "Cloud over Krishna"))
+    out = run(rid)
+    assert out.state == "done", out.summary
+    assert len(provider.calls) == 2 and "swollen ego" in provider.calls[1]
+    with session_scope() as s:
+        assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Cloud over Krishna"
+        job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
+        assert job.params["evidence"]["what"].endswith("Cloud-over-Krishna")
+
+
+def test_a_title_that_stays_too_long_still_goes_to_review(prepared):
+    long = {**GOOD, "title": "The swollen ego and the cloud over Krishna"}
+    rid, _ = prepared(
+        answers=(json.dumps(long), "Still the swollen ego and the cloud over Krishna")
+    )
+    assert run(rid).state == "review"
+
+
 def test_two_bad_answers_fail_the_job(prepared):
     rid, _ = prepared(answers=("nope", "still nope"))
     with pytest.raises(LLMError):
