@@ -9,12 +9,14 @@ from __future__ import annotations
 import logging
 import os
 import re
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from mam.errors import MamError
 from mam.helpers.audio_optimizer.ffmpeg import AudioInfo, binary, keep_id3_comment, probe, run
 from mam.helpers.file_organizer.organizer import assert_writable
+from mam.helpers.progress import report
 
 log = logging.getLogger(__name__)
 
@@ -89,7 +91,26 @@ def _gain_filter(gain_db: float, ceiling_db: float, sample_rate: int, linear: bo
     )
 
 
-def _encode(src: Path, dst: Path, audio_filter: str, enc_args: list[str]) -> None:
+STEP = "Measuring and adjusting the loudness"
+
+
+def progress_stage(duration: float, low: float, high: float) -> Callable[[float], None]:
+    """A progress callback that maps the seconds ffmpeg has done onto `low`..`high` of the job."""
+
+    def on_time(done: float) -> None:
+        share = min(1.0, done / duration) if duration > 0 else 0.0
+        report(STEP, low + (high - low) * share)
+
+    return on_time
+
+
+def _encode(
+    src: Path,
+    dst: Path,
+    audio_filter: str,
+    enc_args: list[str],
+    on_time: Callable[[float], None] | None = None,
+) -> None:
     tmp = dst.with_name(f".{dst.stem}.part{dst.suffix}")
     try:
         run(
@@ -109,7 +130,8 @@ def _encode(src: Path, dst: Path, audio_filter: str, enc_args: list[str]) -> Non
                 audio_filter,
                 *enc_args,
                 str(tmp),
-            ]
+            ],
+            on_time=on_time,
         )
         keep_id3_comment(src, tmp)
         os.replace(tmp, dst)
@@ -117,7 +139,7 @@ def _encode(src: Path, dst: Path, audio_filter: str, enc_args: list[str]) -> Non
         tmp.unlink(missing_ok=True)
 
 
-def measure(path: Path) -> Loudness:
+def measure(path: Path, on_time: Callable[[float], None] | None = None) -> Loudness:
     """Integrated loudness, true peak and loudness range (ffmpeg ebur128, ~4x faster than
     a loudnorm analysis pass with identical results)."""
     proc = run(
@@ -134,7 +156,8 @@ def measure(path: Path) -> Loudness:
             "-f",
             "null",
             "-",
-        ]
+        ],
+        on_time=on_time,
     )
     summary = proc.stderr[proc.stderr.rfind("Summary:") :]
 
@@ -169,17 +192,22 @@ def normalize_whole(
     target_i: float = TARGET_I,
     target_tp: float = TARGET_TP,
     dry_run: bool = True,
+    before: Loudness | None = None,
 ) -> NormalizeResult:
     """Normalize to the speech target, re-encoded once at the source format.
 
     Uses a pure linear gain when the true peak allows it. Otherwise (`mode="dynamic"`) the gain
     is followed by an oversampled peak limiter, with one corrective pass if limiting cost
-    loudness. Callers should surface dynamic results for review.
+    loudness. Callers should surface dynamic results for review. `before` is the measurement of
+    `src` when the caller has it already (it is not measured twice). While it runs the job
+    reports real progress: measure 2-15%, encode 15-60%, check 60-75%, and a corrective pass
+    75-90% with its check to 98%.
     """
     info = probe(src)
     encoder, enc_args = encoder_args(info)
     aim_tp = target_tp - (0 if info.codec in LOSSLESS else ENCODER_HEADROOM_DB)
-    before = measure(src)
+    if before is None:
+        before = measure(src, progress_stage(info.duration, 0.02, 0.15))
     gain = round(target_i - before.integrated, 2)
     linear = before.true_peak + gain <= aim_tp
     mode = "linear" if linear else "dynamic"
@@ -189,9 +217,17 @@ def normalize_whole(
 
     assert_writable(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    for _ in range(MAX_PASSES):
-        _encode(src, dst, _gain_filter(gain, aim_tp, info.sample_rate, linear), enc_args)
-        result.after = measure(dst)
+    bounds = [(0.15, 0.60, 0.75), (0.75, 0.90, 0.98)]
+    for number in range(MAX_PASSES):
+        start, mid, end = bounds[number]
+        _encode(
+            src,
+            dst,
+            _gain_filter(gain, aim_tp, info.sample_rate, linear),
+            enc_args,
+            progress_stage(info.duration, start, mid),
+        )
+        result.after = measure(dst, progress_stage(info.duration, mid, end))
         deficit = target_i - result.after.integrated
         if linear or abs(deficit) <= CORRECTION_LU:
             break

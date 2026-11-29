@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,7 +23,16 @@ def binary(name: str) -> str:
     return path
 
 
-def run(args: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
+def run(
+    args: list[str],
+    *,
+    check: bool = True,
+    on_time: Callable[[float], None] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run ffmpeg/ffprobe. With `on_time`, ffmpeg's `-progress` is read while it runs and the
+    callback gets the seconds of media processed so far (for live progress)."""
+    if on_time is not None:
+        args = [args[0], "-progress", "pipe:1", *args[1:]]
     popen = subprocess.Popen(
         args,
         stdout=subprocess.PIPE,
@@ -31,7 +42,23 @@ def run(args: list[str], *, check: bool = True) -> subprocess.CompletedProcess[s
         errors="replace",
     )
     with killable(popen.kill):  # the Stop button ends the program at once
-        out, err = popen.communicate()
+        if on_time is None:
+            out, err = popen.communicate()
+        else:
+            err_lines: list[str] = []
+            reader = threading.Thread(
+                target=lambda: err_lines.extend(popen.stderr),
+                daemon=True,  # type: ignore[arg-type]
+            )
+            reader.start()
+            assert popen.stdout is not None
+            for line in popen.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.lstrip("-").isdigit():
+                    on_time(max(0, int(value)) / 1_000_000)
+            popen.wait()
+            reader.join()
+            out, err = "", "".join(err_lines)
     proc = subprocess.CompletedProcess(args, popen.returncode, out, err)
     if check and proc.returncode != 0:
         raise MamError(

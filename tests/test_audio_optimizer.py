@@ -111,3 +111,17 @@ def test_normalize_handles_an_ac3_track(settings):
     out = settings.media_processed_files_path / "a.ac3"
     result = normalize_whole(src, out, dry_run=False)
     assert result.qa_passed and probe(out).codec == "ac3"
+
+
+def test_normalizing_reports_real_progress(tone, settings):
+    """The loudness step used to sit at 2% and jump to 100%: now every ffmpeg run reports."""
+    from mam.helpers.progress import reporting
+
+    seen: list[float] = []
+    dst = settings.media_processed_files_path / "louder.mp3"
+    with reporting(lambda step, fraction: seen.append(fraction)):
+        normalize_whole(tone, dst, dry_run=False)
+    assert len(seen) > 3
+    assert seen == sorted(seen)  # never goes back
+    assert 0.02 <= seen[0] < 0.2 and 0.7 <= seen[-1] <= 0.98
+    assert len({round(f, 1) for f in seen}) > 3  # it moves through the range
