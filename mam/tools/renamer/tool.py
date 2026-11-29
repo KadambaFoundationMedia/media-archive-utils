@@ -552,7 +552,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
         )
     for warning in placed.warnings:
         summary += f"; {warning}"
-    if tagged["tags"]:
+    if tagged["tags"] and (ctx.dry_run or tagged["written"]):
         summary += "; tags " + ("would be written" if ctx.dry_run else "written")
     if tagged["warning"]:
         summary += f"; {tagged['warning']}"

@@ -192,6 +192,12 @@ def _write_m4a(path: Path, tags: dict[str, str]) -> None:
     audio.save()
 
 
+def _drop_asf(tags: Any, name: str) -> None:
+    """Remove a WMA field. ASFTags is a list: its pop() takes an index, not a name."""
+    if name in tags:
+        del tags[name]
+
+
 def _write_wma(path: Path, tags: dict[str, str]) -> None:
     from mutagen.asf import ASF
 
@@ -213,9 +219,9 @@ def _write_wma(path: Path, tags: dict[str, str]) -> None:
         if key in tags:
             audio.tags[atom] = [tags[key]]
         else:
-            audio.tags.pop(atom, None)
+            _drop_asf(audio.tags, atom)
     for atom in ("WM/TrackNumber", "WM/Track"):
-        audio.tags.pop(atom, None)
+        _drop_asf(audio.tags, atom)
     audio.save()
 
 

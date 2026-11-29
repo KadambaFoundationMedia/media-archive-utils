@@ -207,3 +207,20 @@ def test_ffmpeg_step_keeps_standard_comment(tmp_path):
     out = ID3(dst)
     assert out.getall("COMM")[0].text == ["2012-01-02, Simhachalam, India"]
     assert not out.getall("TXXX:comment")
+
+
+def test_wma_tags(settings):
+    path = make_tone(
+        settings.media_processed_files_path / "t.wma",
+        codec_args=["-c:a", "wmav2", "-b:a", "64k"],
+    )
+    from mutagen.asf import ASF
+
+    audio = ASF(path)
+    audio.tags["WM/TrackNumber"] = ["7"]  # an old field is removed, a missing one is not an error
+    audio.save()
+    write_tags(path, build_tags(proposal(), "Srimad Bhagavatam", "India"))
+    tags = ASF(path).tags
+    assert str(tags["WM/AlbumTitle"][0]) == "SB Canto 9"
+    assert str(tags["WM/Year"][0]) == "2013"
+    assert "WM/TrackNumber" not in tags

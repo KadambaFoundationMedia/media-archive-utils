@@ -1386,3 +1386,22 @@ def test_short_steps_of_the_renamer():
     assert short_step("Writing the ID3 tags") == "Tags"
     assert short_step("Writing the Baserow row") == "Baserow"
     assert short_step("Working out the new name") == "Naming"
+
+
+def test_a_job_waits_while_the_renamer_is_still_working_on_its_file(
+    client, archive, reference, no_baserow, settings
+):
+    """The splitter queues the Renamer and the next pipeline step together; the step must not
+    read the file's path before the Renamer has renamed it (seen on the Oslo sample)."""
+    client.post("/import", data={"root": 0, "path": ""})
+    run_queue()
+    with session_scope() as s:
+        file_id = next(iter(ids(s).values()))
+        enqueue(s, "renamer", [file_id], dry_run=False)
+        enqueue(s, "class-discoverer", [file_id], dry_run=False, pipeline=True)
+    queue = JobQueue()
+    first = queue.claim("io")
+    assert first is not None
+    assert queue.claim("cpu") is None  # the loudness step waits for the running Renamer
+    queue.execute(first)
+    assert queue.claim("cpu") is not None
