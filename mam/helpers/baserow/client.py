@@ -339,16 +339,23 @@ class BaserowClient:
         dry_run: bool | None = None,
         merge: bool = True,
         overwrite: set[str] | frozenset = frozenset(),
+        replaceable: Any = None,
     ) -> WriteResult:
         """Update a row. With `merge` (default) the fill-empty/append/union policy applies;
-        fields in `overwrite` replace their old value."""
+        fields in `overwrite` replace their old value, and a field in `replaceable`
+        (name -> function of the old value) only when the function says so."""
         dry = (not self.apply) if dry_run is None else dry_run
         before = self.get_row(table_id, row_id)
         conflicts = None
         if merge:
             multi = {f.name for f in self.fields(table_id).values() if f.type == "multiple_select"}
             merged: MergeResult = merge_update(
-                before, values, multi_select_fields=multi, tool=tool, overwrite=overwrite
+                before,
+                values,
+                multi_select_fields=multi,
+                tool=tool,
+                overwrite=overwrite,
+                replaceable=replaceable,
             )
             values, conflicts = merged.payload, merged.conflicts
         if not values:

@@ -93,7 +93,7 @@ def test_evidence_title_follows_the_renamer_rule():
     ev = content.evidence_for(
         "BG-2-51-Dont-waste-time", VerseRef.from_what("BG-2-51"), "Don't waste"
     )
-    assert ev["what"] == "BG-2-51-Dont-waste-time" and ev["title"] == "BG 2.51 Dont waste"
+    assert ev["what"] == "BG-2-51-Dont-waste-time" and ev["title"] == "BG 2.51 - Dont waste"
 
 
 # ------------------------------------------------------------------- the job
@@ -110,7 +110,6 @@ class FakeProvider:
 
 @pytest.fixture
 def prepared(settings, monkeypatch, reference, no_baserow):
-    monkeypatch.setenv("SPOT_CHECK_RATE", "0")
     monkeypatch.setenv("CONTENT_REVIEW_FIRST", "0")
     get_settings.cache_clear()
     monkeypatch.setattr(content, "VedabaseClient", lambda settings=None: object())

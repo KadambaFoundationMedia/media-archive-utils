@@ -109,7 +109,6 @@ class Settings(BaseSettings):
     log_dir: Path = DEFAULT_HOME / "logs"
 
     # Auto/review decisions (SPEC.md section 10)
-    spot_check_rate: float = 0.05
 
     # Renamer: recorder file names (set on the Settings page)
     recorder_prefixes: str = "ZOOM,STE,DSC,MVI,IMG,REC,DR,LS,VN,WS,TASCAM,DM,MOV"

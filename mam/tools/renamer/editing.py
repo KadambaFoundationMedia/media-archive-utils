@@ -35,6 +35,7 @@ from mam.tools.renamer.knowledge import (
 from mam.tools.renamer.naming import build_name, format_where, problems
 from mam.tools.renamer.parse import parser_from_settings
 from mam.tools.renamer.tags import apply_tags
+from mam.tools.renamer.titles import build_title
 
 log = logging.getLogger(__name__)
 
@@ -97,11 +98,7 @@ def parse_filename(name: str, ref: Reference) -> dict[str, Any]:
     raw_place = parsed.where_raw or (parsed.places[0].display if parsed.places else "")
     place = exact_place(raw_place, ref)
     match = ref.matcher.match(what)
-    title_words = " ".join(parsed.what_words)
-    if parsed.verse:
-        title = f"{parsed.verse.readable} {title_words}".strip()
-    else:
-        title = title_words
+    title = build_title(parsed.verse.readable if parsed.verse else None, parsed.what_words)
     return {
         "when": when,
         "what": what,

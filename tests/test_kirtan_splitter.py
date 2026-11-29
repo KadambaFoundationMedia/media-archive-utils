@@ -517,7 +517,6 @@ def analysis(monkeypatch):
 
 @pytest.fixture
 def prepared(settings, monkeypatch, reference, no_baserow, analysis):
-    monkeypatch.setenv("SPOT_CHECK_RATE", "0")
     get_settings.cache_clear()
     settings = get_settings()
 
@@ -586,6 +585,7 @@ def test_confident_split_writes_both_files(prepared, sure_silence):
         assert kirtan_path.name == "2015-08-27_KKS_Jaya-radha-madhava_se.mp3"
         assert kirtan_rec.parent_id == rid and kirtan_rec.derivation == "kirtan"
         assert kirtan_rec.status == "Processing complete"
+        assert kirtan_rec.title == "Jaya-radha-madhava - Class on SB 3.6.6"
         # the class keeps the combined copy's name and row
         assert record.current_name == "2015-08-27_KKS_SB-3-6-6_se.mp3"
         assert Path(record.processed_path) == copy
@@ -669,18 +669,6 @@ def test_music_throughout_is_skipped(prepared):
     outcome = run(rid)
     assert outcome.state == "skipped"
     assert copy.exists()
-
-
-def test_a_random_check_says_that_nothing_is_wrong(prepared, monkeypatch):
-    monkeypatch.setenv("SPOT_CHECK_RATE", "1")
-    get_settings.cache_clear()
-    rid, _copy = prepared([0.01] * 290)
-    outcome = run(rid)
-    assert outcome.state == "review"
-    with session_scope() as s:
-        review = s.scalars(select(m.Review).where(m.Review.media_file_id == rid)).one()
-        assert review.reason.startswith("Random check, nothing is wrong")
-        assert "100%" in review.reason and "No sustained speech" in review.reason
 
 
 def test_real_run_needs_the_renamed_copy(prepared):
