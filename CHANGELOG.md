@@ -7,6 +7,10 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+### Fixed
+- Pipeline: a step no longer starts on a file while the Renamer is still queued or running for it. After a split the next step (loudness, then the Class discoverer) opened the old file name and failed with "No such file or directory".
+- Renamer: ID3 tags can be written to .wma files again (the removal of an old field failed with "pop expected at most 1 argument"), and the result no longer says "tags written" when they could not be written.
+
 ### Added
 - Stop icon ("Stop processing") in the live message about queued work, next to each file in the list that is being processed, on the file page and on the Jobs page: queued jobs are cancelled at once, a running job ends right away (also during ffmpeg or the transcription) without leaving half-written files, and the file gets its earlier status back.
 - File details page: after the Content discoverer ran, the themes and the YouTube description are editable fields in the Name and media table form (growing textarea, footer with the current year); Save stores them and writes them to the Baserow row.
