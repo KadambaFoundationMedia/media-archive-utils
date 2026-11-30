@@ -56,6 +56,9 @@ Get them here: https://www.kksblog.com/shop
 Copyrights ℗ & © <current year> Kadamba Foundation – Amsterdam, The Netherlands
 All music and videos are the property of Kadamba Foundation
 
+## The split kirtan
+When the class has a kirtan that the Kirtan splitter cut off, the content discoverer adds the class to that kirtan's title (`Jaya-radha-madhava - Class on BG 2.51`), also in Baserow (SPEC.md section 4).
+
 ## Generating a title
 Generated titles are in title case (see SPEC.md section 4) and must be grammatically correct English that makes sense on its own.
 

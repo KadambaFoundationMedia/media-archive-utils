@@ -36,6 +36,7 @@ from mam.helpers.vedabase import VedabaseClient, VerseRef
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
 from mam.tools.content_discoverer import prompt as P
+from mam.tools.content_discoverer.kirtan import update_kirtan_title
 from mam.tools.content_discoverer.spelling import fix_content, terms_in
 from mam.tools.content_discoverer.validate import (
     Content,
@@ -445,9 +446,13 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
             False,
         )
         return ToolOutcome("review", f"{summary} Existing {shown} differ (needs a review)", data)
+    kirtan_note = update_kirtan_title(session, record, ref, settings)
     if new_what:
         data["renamer_queued"] = queue_name(session, record, new_what, ref, content.title)
-    return ToolOutcome("done", f"{summary} {baserow_summary(baserow)}.", data)
+    done = f"{summary} {baserow_summary(baserow)}."
+    if kirtan_note:
+        done += f" {kirtan_note}"
+    return ToolOutcome("done", done, data)
 
 
 def queue_name(
@@ -634,12 +639,16 @@ def decide_review(
     what = current_what(record)
     category = ((record.meta or {}).get("proposal") or {}).get("category")
     new_what, _ = plan_name(what, category, words, ref)
+    kirtan_ref = filename_verse(record) or ref
+    kirtan_note = update_kirtan_title(session, record, kirtan_ref, settings)
     queued = queue_name(session, record, new_what, ref, new_title) if new_what else []
     review.outcome = "edited" if edited else "approved"
     review.final = {"topics": new_topics, "title": new_title, "new_what": new_what}
     review.operator, review.note, review.decided_at = operator, note, datetime.now(UTC)
     set_status(session, record, "Content discoverer Done", TOOL, f"approved by {operator}")
     suffix = " The Renamer is queued with the title." if queued else ""
+    if kirtan_note:
+        suffix += f" {kirtan_note}"
     return f"Approved. {baserow_summary(baserow)}.{suffix}"
 
 

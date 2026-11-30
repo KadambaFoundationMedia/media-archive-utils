@@ -12,8 +12,12 @@ from mam.helpers.baserow.merge import merge_update
 from mam.helpers.llm import LLMError, LLMReply
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db import session_scope
-from mam.helpers.local_db.app_settings import OPTION_BY_KEY, parse_option
-from mam.helpers.local_db.repo import register_original
+from mam.helpers.local_db.app_settings import (
+    OPTION_BY_KEY,
+    parse_option,
+    set_baserow_writes,
+)
+from mam.helpers.local_db.repo import register_derived, register_original
 from mam.helpers.transcriber import Segment, Transcript
 from mam.helpers.transcriber.store import save_transcript
 from mam.helpers.vedabase import VerseRef
@@ -685,3 +689,136 @@ def test_the_prompts_ask_for_title_case_and_correct_english():
         assert "title case" in text and "sentence case" not in text
         assert "native speaker" in text
     assert P.PROMPT_VERSION == "content-6" and P.SHORTEN_VERSION == "shorten-2"
+
+
+# ------------------------------------------- the split kirtan's title (2026-11-30)
+class KirtanRows(RowClient):
+    """Media rows by id: 5 is the class, 6 the kirtan split off it."""
+
+    rows: dict = {}
+
+    def get_row(self, table, row_id):
+        return dict(KirtanRows.rows[row_id])
+
+    def update_row(self, table, row_id, values, *, tool, media_file_id, dry_run, overwrite):
+        merged = merge_update(
+            KirtanRows.rows[row_id], values, multi_select_fields=set(), tool=tool,
+            overwrite=overwrite,
+        )  # fmt: skip
+        if not dry_run:
+            KirtanRows.rows[row_id].update(merged.payload)
+        return WriteResult(1, dry_run, row_id, merged.payload, None, merged.conflicts)
+
+
+@pytest.fixture
+def split(prepared, monkeypatch):
+    """A class split from its kirtan before any verse was known, as for 2008-01-04-2."""
+    monkeypatch.setattr("mam.helpers.baserow.BaserowClient", KirtanRows)
+    KirtanRows.rows = {5: {}, 6: {"title": "Jaya-radha-madhava"}}
+
+    def make(*, video=False, kirtan_row=6, **kwargs):
+        rid, _ = prepared(**kwargs)
+        clip = make_tone(get_settings().media_processed_files_path / "kirtan.mp3", seconds=2)
+        with session_scope() as s:
+            record = s.get(m.MediaFile, rid)
+            parent = record
+            if video:  # the class audio and the kirtan are both children of the video
+                other = make_tone(get_settings().media_sample_files_path / "v.mp3", seconds=3)
+                parent = register_original(s, other)
+                record.derivation, record.parent_id = "class", parent.id
+            kirtan = register_derived(s, parent, clip, "kirtan")
+            kirtan.title, kirtan.baserow_row_id = "Jaya-radha-madhava", kirtan_row
+            record.baserow_row_id = 5
+            parent.meta = {**(parent.meta or {}), "split": {"mantra": "Jaya-radha-madhava"}}
+            return rid, kirtan.id
+
+    return make
+
+
+def kirtan_local_title(kid):
+    with session_scope() as s:
+        return s.get(m.MediaFile, kid).title
+
+
+NEW = "Jaya-radha-madhava - Class on BG 2.51"
+
+
+@pytest.mark.parametrize("video", [False, True])
+def test_the_split_kirtan_gets_the_class_in_its_title(split, video):
+    set_baserow_writes(True)
+    rid, kid = split(video=video)
+    out = run(rid)
+    assert KirtanRows.rows[6]["title"] == NEW and kirtan_local_title(kid) == NEW
+    assert f"Kirtan entry: title '{NEW}' written (row 6)" in out.summary
+
+
+def test_the_kirtan_title_is_only_logged_while_the_writes_switch_is_off(split):
+    rid, kid = split()
+    out = run(rid)
+    assert KirtanRows.rows[6]["title"] == "Jaya-radha-madhava"
+    assert kirtan_local_title(kid) == NEW and "logged only" in out.summary
+
+
+def test_a_kirtan_title_a_person_wrote_is_kept(split):
+    set_baserow_writes(True)
+    rid, _ = split()
+    KirtanRows.rows[6]["title"] = "Ecstatic morning kirtan"
+    out = run(rid)
+    assert KirtanRows.rows[6]["title"] == "Ecstatic morning kirtan"
+    assert "keeps its own title" in out.summary
+
+
+def test_a_corrected_verse_updates_the_kirtan_title(split):
+    set_baserow_writes(True)
+    rid, _ = split()
+    KirtanRows.rows[6]["title"] = "Jaya-radha-madhava - Class on BG 2.15"
+    run(rid)
+    assert KirtanRows.rows[6]["title"] == NEW
+
+
+def test_a_dry_run_leaves_the_kirtan_alone(split):
+    set_baserow_writes(True)
+    rid, kid = split()
+    run(rid, dry_run=True)
+    assert KirtanRows.rows[6]["title"] == "Jaya-radha-madhava"
+    assert kirtan_local_title(kid) == "Jaya-radha-madhava"
+
+
+def test_a_class_without_a_verse_leaves_the_kirtan_title(split):
+    set_baserow_writes(True)
+    rid, _ = split(what="Vyasa-puja", category="Vyasa-puja")
+    run(rid)
+    assert KirtanRows.rows[6]["title"] == "Jaya-radha-madhava"
+
+
+def test_a_kirtan_without_a_row_gets_the_title_locally(split):
+    rid, kid = split(kirtan_row=None)
+    out = run(rid)
+    assert kirtan_local_title(kid) == NEW and "no Baserow row" in out.summary
+
+
+def test_approving_the_review_updates_the_kirtan_title(split, monkeypatch):
+    monkeypatch.setenv("CONTENT_REVIEW_FIRST", "1")
+    get_settings.cache_clear()
+    set_baserow_writes(True)
+    rid, _ = split()
+    assert run(rid).state == "review"
+    assert KirtanRows.rows[6]["title"] == "Jaya-radha-madhava"  # nothing before the approval
+    msg, _ = approve()
+    assert KirtanRows.rows[6]["title"] == NEW and "Kirtan entry" in msg
+
+
+def test_an_unreachable_baserow_for_the_kirtan_does_not_fail_the_job(split, monkeypatch):
+    from mam.errors import BaserowError
+
+    set_baserow_writes(True)
+    rid, _ = split()
+
+    def down(self, table, row_id):
+        if row_id == 6:
+            raise BaserowError("Baserow is down")
+        return dict(KirtanRows.rows[row_id])
+
+    monkeypatch.setattr(KirtanRows, "get_row", down)
+    out = run(rid)
+    assert out.state == "done" and "Kirtan entry not updated: Baserow is down" in out.summary
