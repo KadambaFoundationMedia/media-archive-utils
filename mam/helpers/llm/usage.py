@@ -93,6 +93,29 @@ def credit_alert(session: Session) -> dict[str, Any] | None:
     return (row.value.get("value") or None) if row else None
 
 
+def credit_level(session: Session, spent_usd: float, budget_usd: float) -> dict[str, str]:
+    """Icon, color class and tooltip for the header: green below 50% of the credit spent, light
+    green to 80%, orange to 100%, red when it is used up or the API refused a call for credit
+    (decided 2026-11-30). Grey when no credit amount is set."""
+    if credit_alert(session):
+        return {"icon": "fa-battery-empty", "color": "red", "tip": "Credit used up"}
+    if budget_usd <= 0:
+        return {
+            "icon": "fa-coins",
+            "color": "none",
+            "tip": "Set Claude API credit in Settings to see how much is left",
+        }
+    share = spent_usd / budget_usd
+    left = f"about ${max(0.0, budget_usd - spent_usd):,.2f} left"
+    if share >= 1:
+        return {"icon": "fa-battery-empty", "color": "red", "tip": "Credit used up"}
+    if share >= 0.8:
+        return {"icon": "fa-battery-quarter", "color": "orange", "tip": f"Credit low, {left}"}
+    if share >= 0.5:
+        return {"icon": "fa-battery-three-quarters", "color": "lime", "tip": f"Credit, {left}"}
+    return {"icon": "fa-battery-full", "color": "green", "tip": f"Credit, {left}"}
+
+
 def credit_warning(session: Session, spent_usd: float, budget_usd: float) -> dict[str, Any] | None:
     """What the warning banner shows, or None. `low`: the API refused a call for lack of credit.
     `near`: the tracked spend reached 80% of the credit the person entered in Settings (0 = off)."""

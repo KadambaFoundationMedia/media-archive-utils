@@ -1438,9 +1438,7 @@ def test_header_shows_what_the_claude_api_has_cost(client):
         add_usage(s, 600_000, 50_000, (2.0, 10.0))
         add_usage(s, 400_000, 50_000, (2.0, 10.0))
     page = client.get("/nav/usage").text
-    assert (
-        "$3.00" in page and "\u20ac2.58" in page and "1.10M tokens" in page
-    )  # $3.00 at 0.86 euros per dollar
+    assert "$3.00" in page and "\u20ac" not in page
 
 
 def test_credit_warning_banner(client):
@@ -1466,3 +1464,28 @@ def test_credit_warning_banner(client):
     with session_scope() as s:
         set_credit_alert(s, False)
     assert "credit is used up" not in client.get("/nav/credit").text
+
+
+def test_header_credit_icon_colors(client):
+    from mam.helpers.llm.usage import add_usage, set_credit_alert
+    from mam.helpers.local_db import session_scope
+    from mam.helpers.local_db.app_settings import set_option
+
+    assert "credit-none" in client.get("/nav/usage").text
+    set_option("llm_credit_usd", "10")
+    with session_scope() as s:
+        add_usage(s, 1_000_000, 0, (2.0, 10.0))  # $2 of $10
+    assert "credit-green" in client.get("/nav/usage").text
+    with session_scope() as s:
+        add_usage(s, 2_000_000, 0, (2.0, 10.0))  # $6
+    assert "credit-lime" in client.get("/nav/usage").text
+    with session_scope() as s:
+        add_usage(s, 1_000_000, 0, (2.0, 10.0))  # $8
+    assert "credit-orange" in client.get("/nav/usage").text
+    with session_scope() as s:
+        add_usage(s, 1_000_000, 0, (2.0, 10.0))  # $10
+    assert "credit-red" in client.get("/nav/usage").text
+    set_option("llm_credit_usd", "100")
+    with session_scope() as s:
+        set_credit_alert(s, True)
+    assert "credit-red" in client.get("/nav/usage").text
