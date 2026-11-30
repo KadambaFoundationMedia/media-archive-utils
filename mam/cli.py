@@ -380,11 +380,14 @@ def reset(
     old_backups: Annotated[
         bool, typer.Option(help="Also delete all earlier database backups.")
     ] = False,
+    baserow_rows: Annotated[
+        bool, typer.Option(help="Also delete the Baserow media rows this portal created.")
+    ] = False,
     yes: Annotated[bool, typer.Option("--yes", help="Do not ask for confirmation.")] = False,
 ) -> None:
     """Reset the media manager: clear the local database and processed copies (backup first).
 
-    Originals and Baserow are never changed.
+    Originals are never changed; Baserow only with --baserow-rows.
     """
     from mam.manager.maintenance import ResetOptions, summary
     from mam.manager.maintenance import reset as do_reset
@@ -398,5 +401,5 @@ def reset(
     )
     if not yes:
         typer.confirm("Reset the media manager?", abort=True)
-    result = do_reset(ResetOptions(processed_files, learned, caches, old_backups))
+    result = do_reset(ResetOptions(processed_files, learned, caches, old_backups, baserow_rows))
     console.print(f"Reset done. Backup: {result.backup}")
