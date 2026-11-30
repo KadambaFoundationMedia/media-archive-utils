@@ -25,6 +25,10 @@ PAD = 0.5  # kept after the last word, so nothing is clipped
 TAIL = 2.0  # room kept after the last word of a recording without a verse
 KI_JAYA_TAIL = 1.0  # kept after the closing "ki jaya"
 MIN_TRIM = 3.0  # shorter stretches of ambience are left alone
+# Between the main sections (a guide, decided 2026-11-30): a second or two does not bother a
+# listener; a longer wait is trimmed to about a second.
+GAP_KEEP_S = 2.0
+BEFORE_CLASS_S = 1.0  # the trim after the oblations ends this long before the class
 MIN_END_TRIM = 0.5
 MIN_REPEAT = 10.0  # shorter repetitions of the verse are left alone
 LONG_VERSE_S = 100.0  # a chanting this long without a recognised repeat is looked at
@@ -48,6 +52,7 @@ TRIM_LABELS = {
     "oblations": "Oblations",
 }
 LABELS = {**KEEP_LABELS, **TRIM_LABELS}
+AFTER_A_GAP = ("synonyms", "translation", "purport", "oblations")
 
 
 @dataclass
@@ -145,7 +150,7 @@ def detect_sections(
         )
     text = anchors.timeline(segs, heard)
     if verses:
-        result = _verse_class(segs, text, duration, verses, announce_at)
+        result = _verse_class(segs, text, duration, verses, announce_at, bool(heard))
         if result is not None:
             return result
     result = _without_verse(segs, text, duration, bool(heard))
@@ -203,6 +208,7 @@ def _verse_class(
     duration: float,
     verses: list[Verse],
     announce_at: float | None,
+    heard_pauses: bool,
 ) -> Detection | None:
     """None when no announcement of a verse is heard at all."""
     announced = anchors.announcement(segs, text, announce_at)
@@ -325,8 +331,8 @@ def _verse_class(
             )
     intro_end = ann_end + PAD
     if chant_start is not None:
-        gap = chant_start - LEAD - intro_end
-        if gap < MIN_TRIM or anchors.is_reading(text, verses, ann_end, chant_start):
+        wait = chant_start - ann_end
+        if wait <= GAP_KEEP_S or anchors.is_reading(text, verses, ann_end, chant_start):
             intro_end = chant_start - LEAD
         add(intro_start, intro_end, "book-verse-intro", True)
         add(sections[-1].end, chant_start - LEAD, "ambience", False)
@@ -354,9 +360,12 @@ def _verse_class(
             found["oblations"] = True
             before = "purport" if purport is not None else "translation"
             add(sections[-1].end, oblations[0] - LEAD, before, True)
-            add(sections[-1].end, oblations[1] + PAD, "oblations", False)
+            add(sections[-1].end, _oblations_cut(text, oblations[1]), "oblations", False)
             body = "class-and-questions"
         add(sections[-1].end, duration, body, True)
+
+    if heard_pauses:
+        sections = _trim_gaps(sections, text)
 
     # the end: straight after the closing "ki jaya"
     ending = anchors.closing(segs, text, duration)
@@ -380,6 +389,35 @@ def _verse_class(
     if det.sure:
         det.reasons.append("All sections of the opening were found.")
     return det
+
+
+def _oblations_cut(text: anchors.Text, end: float) -> float:
+    """Where the trim of the oblations ends: about a second before the class is spoken again,
+    so the end of the singing and the wait after it go too. Without a clear sentence soon
+    after the last prayer, half a second after that prayer."""
+    resumes = anchors.class_resumes(text, end)
+    if resumes is None:
+        return end + PAD
+    return max(resumes - BEFORE_CLASS_S, min(end + PAD, resumes - 0.1))
+
+
+def _trim_gaps(sections: list[Section], text: anchors.Text) -> list[Section]:
+    """Propose to trim long waits between the main sections; pauses inside one stay."""
+    out: list[Section] = []
+    for section in sections:
+        before = out[-1] if out else None
+        if before and before.keep and section.label in AFTER_A_GAP:
+            pause = anchors.pause_before(text, section.start + LEAD)
+            if pause and pause[1] - pause[0] > GAP_KEEP_S:
+                a, b = pause[0] + GAP_KEEP_S / 4, pause[1] - GAP_KEEP_S / 4
+                if section.keep and before.start < a < b < section.end:
+                    before.end, section.start = a, b
+                    out.append(Section(a, b, "ambience", False))
+                elif not section.keep and before.start < a < section.start:
+                    before.end = a
+                    out.append(Section(a, section.start, "ambience", False))
+        out.append(section)
+    return out
 
 
 def _piece_end(text: anchors.Text, at: float) -> float:

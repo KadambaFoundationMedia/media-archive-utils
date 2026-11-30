@@ -41,7 +41,8 @@ These start sections that are removed when editing (see editing-standard.md):
 - "Ok, questions" - example: 2012-01-22_KKS_CC-Madhya-20-154_Radhadesh_be.mp3 at 01:00:22
 
 ## Common phrases - End of class/recording
-- "Srila Prabhupada, ki jaya" - Final end of the recording after the questions. Further "ki jaya" calls may follow it; the class trimmer cuts one second after the last one (decided 2026-11-30)
+- "Srila Prabhupada, ki jaya" - Final end of the recording after the questions. "Ki jaya" is a declaration of joy that can come at any moment (several times during the oblations); it marks the end only in the closing minutes. Further calls may follow; the class trimmer cuts one second after the last one (decided 2026-11-30)
+- "Thank you very much" - closing words, used as the end when no "ki jaya" is heard and no more talk follows
 
 ## Exceptions
 Recordings during festival and events do not always follow the verse or recording structure. For example during vaisnava holidays like Gaura purnima, Nrsimha caturdasi, Janmastami, Radhastami, Govardhana and other vaisnava days, the speaker might not speak from scripture but either from other stories or memory.

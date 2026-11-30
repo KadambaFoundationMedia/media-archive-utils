@@ -75,8 +75,8 @@ def test_reviewed_boundaries(case):
             wrong.append(f"{want['label']} starts {section.start + cut - want['start']:+.1f} s")
         if want.get("check_end") and abs(section.end + cut - want["end"]) > TOLERANCE_S:
             wrong.append(f"{want['label']} ends {section.end + cut - want['end']:+.1f} s")
-    if "ki_jaya" in case:
-        after = got["class-and-questions"].end + cut - case["ki_jaya"]
+    if "closing" in case:
+        after = got["class-and-questions"].end + cut - case["closing"]
         if not 0.0 <= after <= 10.0:
-            wrong.append(f"the class ends {after:+.1f} s from 'ki jaya'")
+            wrong.append(f"the class ends {after:+.1f} s from the start of the closing words")
     assert not wrong, "; ".join(wrong)
