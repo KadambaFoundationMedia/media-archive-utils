@@ -57,6 +57,8 @@ Copyrights ℗ & © <current year> Kadamba Foundation – Amsterdam, The Netherl
 All music and videos are the property of Kadamba Foundation
 
 ## Generating a title
+Generated titles are in title case (see SPEC.md section 4) and must be grammatically correct English that makes sense on its own.
+
 The title should summarise the main point of the class. It should be enticing and not too general. The main point of the class is one of the generated topics
 
 

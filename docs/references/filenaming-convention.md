@@ -42,7 +42,8 @@ WHERE: Amsterdam-nl
 ### WHAT
 - Start with the scripture abbreviation and verse, e.g. `SB-9-20-20`, `BG-2-51`, `CC-Madhya-20-154` (see verse-structure.md).
 - A sequence of verses is written as the first and last verse: `SB-9-20-20-27` is canto 9, chapter 20, verses 20 to 27 (see "Verse ranges" in verse-structure.md).
-- Add the short title from the content-discoverer after the verse, e.g. `SB-9-20-20-Dont-waste-time`.
+- Add the short title from the content-discoverer after the verse, e.g. `SB-9-20-20-Dont-Waste-Time`.
+- Generated titles use **title case** (APA style, decided 2026-11-30): capital letters on nouns, pronouns, verbs, adjectives and adverbs and on the first and last word; articles and short conjunctions and prepositions (`a`, `an`, `the`, `and`, `or`, `of`, `to`, `in`) stay lowercase inside the title, e.g. `Why We Need Institution and Culture`. A title must be natural, grammatically correct English.
 - Recordings without a verse (festivals, seminars, kirtans) use a title or the type only, e.g. `Janmastami-evening-lecture` or `Jaya-radha-madhava`.
 - Kirtan files use the mantra type: `Kirtan` (maha-mantra), `Jaya-radha-madhava`, `Jaya-Jaya-Sri-Caitanya`, `Nrsimha-pranama`.
 

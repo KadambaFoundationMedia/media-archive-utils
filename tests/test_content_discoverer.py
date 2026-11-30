@@ -20,7 +20,7 @@ from mam.helpers.vedabase import VerseRef
 from mam.manager.tools import JobContext
 from mam.tools.content_discoverer import prompt as P
 from mam.tools.content_discoverer import tool as content
-from mam.tools.content_discoverer.validate import check, youtube_description
+from mam.tools.content_discoverer.validate import check, title_case, youtube_description
 from tests.conftest import make_tone
 
 GOOD = {
@@ -34,7 +34,7 @@ GOOD = {
 def test_check_keeps_good_content():
     c = check(GOOD)
     assert c.topics == ["Krishna Prema", "Kali Yuga", "Humility"]
-    assert c.title_words == "Dont-waste-time" and not c.problems
+    assert c.title_words == "Dont-Waste-Time" and not c.problems
 
 
 def test_topics_over_two_words_or_five_are_dropped():
@@ -163,8 +163,8 @@ def test_job_writes_results_and_queues_the_title(prepared):
     assert "Time is precious." in provider.calls[0] and "Greetings." not in provider.calls[0]
     with session_scope() as s:
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
-        assert job.params["evidence"]["what"] == "BG-2-51-Dont-waste-time"
-        assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Don't waste time"
+        assert job.params["evidence"]["what"] == "BG-2-51-Dont-Waste-Time"
+        assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Don't Waste Time"
 
 
 def test_second_run_uses_the_cache(prepared):
@@ -186,9 +186,9 @@ def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared)
     assert out.state == "done", out.summary
     assert len(provider.calls) == 2 and "swollen ego" in provider.calls[1]
     with session_scope() as s:
-        assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Cloud over Krishna"
+        assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Cloud Over Krishna"
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
-        assert job.params["evidence"]["what"].endswith("Cloud-over-Krishna")
+        assert job.params["evidence"]["what"].endswith("Cloud-Over-Krishna")
 
 
 def test_a_title_that_stays_too_long_still_goes_to_review(prepared):
@@ -229,7 +229,7 @@ def test_first_results_go_to_review(prepared, monkeypatch):
     assert out.state == "review"
     with session_scope() as s:
         review = s.scalar(select(m.Review).where(m.Review.tool == "content-discoverer"))
-        assert "Trial" in review.reason and review.proposal["new_what"].endswith("Dont-waste-time")
+        assert "Trial" in review.reason and review.proposal["new_what"].endswith("Dont-Waste-Time")
         assert s.scalar(select(m.Job).where(m.Job.tool == "renamer")) is None  # nothing yet
 
 
@@ -533,7 +533,7 @@ def test_file_page_shows_the_approved_results(in_review):
     with TestClient(create_app(start_queue=False)) as client:
         page = client.get(f"/details/{in_review}").text
     assert 'id="content-results"' in page
-    assert "Krishna Prema, Kali Yuga, Humility" in page and "Don&#39;t waste time" in page
+    assert "Krishna Prema, Kali Yuga, Humility" in page and "Don&#39;t Waste Time" in page
     assert "Edited first." in page and "kadambafoundation.com/donations" in page
     assert "Baserow keeps its own description" in page
 
@@ -653,3 +653,35 @@ def test_credit_refusal_sets_and_clears_the_alert(tmp_path):
         provider.credit_low = False
         count_billed(s, provider)
         assert not credit_alert(s)
+
+
+# ------------------------------------------------------ title casing (2026-11-30)
+@pytest.mark.parametrize(
+    "written,cased",
+    [
+        ("Don't waste time", "Don't Waste Time"),
+        ("Why we need institution and culture", "Why We Need Institution and Culture"),
+        ("The art of hearing from a guru", "The Art of Hearing From a Guru"),  # 4 letters
+        ("Humility Is The Key To Bhakti", "Humility Is the Key to Bhakti"),
+        ("What are you waiting for", "What Are You Waiting For"),  # the last word
+        ("Wake Up before it is late", "Wake Up Before It Is Late"),  # a phrasal verb is kept
+        ("Seeking shelter in the holy name", "Seeking Shelter in the Holy Name"),
+        ("Lessons for ISKCON from Bhagavad-gita", "Lessons for ISKCON From Bhagavad-gita"),
+        ("Śrīla Prabhupāda's mercy", "Śrīla Prabhupāda's Mercy"),
+    ],
+)
+def test_title_case(written, cased):
+    assert title_case(written) == cased
+
+
+def test_a_generated_title_is_title_cased_also_in_the_filename():
+    c = check({**GOOD, "title": "The pride that covers our vision"})
+    assert c.title == "The Pride That Covers Our Vision"
+    assert c.title_words == "The-Pride-That-Covers-Our-Vision"
+
+
+def test_the_prompts_ask_for_title_case_and_correct_english():
+    for text in (P.SYSTEM, P.SHORTEN_SYSTEM):
+        assert "title case" in text and "sentence case" not in text
+        assert "native speaker" in text
+    assert P.PROMPT_VERSION == "content-6" and P.SHORTEN_VERSION == "shorten-2"

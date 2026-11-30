@@ -8,6 +8,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 ## [Unreleased]
 
 ### Changed
+- Content discoverer: generated titles are in title case (`Why We Need Institution and Culture`), also in the filename, and the model is told to write natural, grammatically correct English. New prompt version, so earlier answers are asked again.
 - Header: the Claude API token count is gone; it shows the dollars and the credit icon only.
 - Header shows dollars only. The Settings options Price per million input/output tokens and Euros per US dollar are gone: prices come from a built-in list per model. The credit option is now called Claude API credit (USD) with a plainer help text.
 

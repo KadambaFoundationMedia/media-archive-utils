@@ -12,6 +12,12 @@ MAX_TOPICS = 5
 MAX_TOPIC_WORDS = 2
 MAX_TITLE_WORDS = 7  # the prompt asks for 6 and allows a 7th only when the grammar needs it
 MAX_TITLE_CHARS = 48  # the whole filename stays between 25 and 128 characters
+# Title case (APA style): these stay lowercase inside a title ...
+MINOR_WORDS = frozenset(
+    ["a", "an", "the", "and", "but", "or", "nor", "for", "as", "at", "of", "to", "per", "via", "vs"]
+)
+# ... and these do too, unless the model capitalized them as part of a verb ("Wake Up").
+PARTICLES = frozenset(["by", "in", "off", "on", "out", "so", "up", "yet"])
 
 
 @dataclass
@@ -72,13 +78,31 @@ def check_topics(
     return topics
 
 
+def title_case(title: str) -> str:
+    """Capitals on every word except articles, short conjunctions and short prepositions; the
+    first and last word always get one. Other letters stay as written (`ISKCON`,
+    `Bhagavad-gita`)."""
+    words = title.split()
+    cased = []
+    for i, word in enumerate(words):
+        core = re.sub(r"^\W+|\W+$", "", word)
+        edge = i in (0, len(words) - 1) or words[i - 1].endswith((":", "\u2013", "\u2014", "-"))
+        if not edge and core.lower() in MINOR_WORDS:
+            cased.append(word.lower())
+        elif not edge and core.lower() in PARTICLES and not core[:1].isupper():
+            cased.append(word)
+        else:
+            cased.append(re.sub(r"[^\W_]", lambda m: m.group().upper(), word, count=1))
+    return " ".join(cased)
+
+
 def filename_words(title: str) -> str:
     """Title as it goes in a filename: ASCII words joined by hyphens (`Dont-waste-time`)."""
     ascii_title = (
         unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
     ).replace("'", "")
     words = re.findall(r"[A-Za-z0-9]+", ascii_title)
-    if words:  # sentence case like `SB-9-20-20-Dont-waste-time`: only the first word is forced
+    if words:  # the casing is the title's own (`SB-9-20-20-Dont-Waste-Time`)
         words[0] = words[0][:1].upper() + words[0][1:]
     return "-".join(words)
 
@@ -136,7 +160,9 @@ def check(
     topics = check_topics(data.get("topics"), problems, broad, dropped)
     if not topics:
         problems.append("No usable topic")
-    title, words = check_title(data.get("title"), problems)
+    # A generated title gets title case; a title a person types is kept as typed.
+    written = str(data.get("title") or "").strip().strip("\"'\u201c\u201d")
+    title, words = check_title(title_case(written), problems)
     description = check_description(data.get("description"), problems)
     if description and facts:
         check_facts(description, facts, problems)
