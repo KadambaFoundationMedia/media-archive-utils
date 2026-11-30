@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from mam.config import get_settings
+from mam.errors import MamError
 from mam.helpers.audio_optimizer import probe
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db import session_scope
@@ -15,8 +16,9 @@ from mam.helpers.local_db.hashing import sha256
 from mam.helpers.local_db.repo import register_original
 from mam.helpers.transcriber import Segment, Transcript, load_transcript, save_transcript
 from mam.helpers.vedabase import Verse
-from mam.manager.tools import JobContext
+from mam.manager.tools import TOOLS, JobContext
 from mam.tools.class_trimmer import tool as trimmer
+from mam.tools.class_trimmer.listen import Heard
 from mam.tools.class_trimmer.sections import Section
 from tests.conftest import make_tone
 
@@ -49,6 +51,7 @@ def prepared(monkeypatch):
     shutil.copy2(original, copy)
     monkeypatch.setattr(trimmer, "load_verses", lambda settings, record: [VERSE])
     monkeypatch.setattr("mam.tools.kirtan_splitter.audio.find_silences", lambda p, d=None: [])
+    monkeypatch.setattr("mam.tools.class_trimmer.listen.listen", lambda *a, **k: [])
     with session_scope() as s:
         record = register_original(s, original)
         record.processed_path, record.current_name = str(copy), copy.name
@@ -164,3 +167,34 @@ def test_a_sure_trim_waits_for_approval_by_default(prepared, monkeypatch):
     out = run(rid)
     assert out.state == "review"
     assert probe(copy).duration > 299
+
+
+def test_the_edges_are_listened_to_once_and_kept(prepared, monkeypatch):
+    rid, copy = prepared
+    asked = []
+
+    def fake(audio, spans, settings, language="en"):
+        asked.append((audio, spans, language))
+        return [Heard(span, []) for span in spans]
+
+    monkeypatch.setattr("mam.tools.class_trimmer.listen.listen", fake)
+    run(rid, dry_run=True)
+    run(rid, dry_run=True)
+    assert len(asked) == 1, "the second run reads the kept result"
+    assert asked[0][0] == copy and asked[0][1][0][0] == 0.0 and asked[0][2] == "en"
+
+
+def test_without_the_second_listening_the_result_waits_for_a_person(prepared, monkeypatch):
+    rid, copy = prepared
+
+    def broken(*args, **kwargs):
+        raise MamError("whisper.cpp is not set up")
+
+    monkeypatch.setattr("mam.tools.class_trimmer.listen.listen", broken)
+    out = run(rid)
+    assert out.state == "review" and "whisper.cpp is not set up" in out.summary
+    assert probe(copy).duration > 299
+
+
+def test_the_trimmer_waits_for_the_transcription_worker():
+    assert TOOLS["class-trimmer"].pool == "ml"

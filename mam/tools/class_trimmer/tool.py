@@ -10,6 +10,7 @@ Decided with Edwin 2026-11-30 (SPEC.md section 4, Class-trimmer):
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 from datetime import UTC, datetime
@@ -37,6 +38,7 @@ from mam.helpers.transcriber import (
 from mam.helpers.vedabase import VedabaseClient, Verse
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
+from mam.tools.class_trimmer import listen
 from mam.tools.class_trimmer.sections import (
     LABELS,
     Detection,
@@ -121,19 +123,56 @@ def discovered(record: m.MediaFile) -> dict[str, Any]:
     return (record.meta or {}).get("class_discoverer") or {}
 
 
+def listened(
+    audio: Path, spans: list[tuple[float, float]], settings: Settings, language: str, sha: str
+) -> list[listen.Heard]:
+    """The short-piece listening at `spans`, kept in the work folder so a dry run, a run and a
+    run after a rejected result listen only once."""
+    path = settings.work_dir / "class-trimmer" / "heard" / f"{sha}.json"
+    wanted = {"spans": [[round(a, 1), round(b, 1)] for a, b in spans], "language": language}
+    if path.exists():
+        kept = json.loads(path.read_text(encoding="utf-8"))
+        if kept.get("asked") == wanted:
+            return [listen.Heard.from_dict(h) for h in kept["heard"]]
+    heard = listen.listen(audio, spans, settings, language)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"asked": wanted, "heard": [h.to_dict() for h in heard]}
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return heard
+
+
 def analyse(
     session: Session, record: m.MediaFile, audio: Path, settings: Settings
 ) -> tuple[Detection, float, Transcript]:
     # a dry run does not link the transcript to the file: look it up by the audio's hash
-    transcript = load_transcript(session, record.sha256 or sha256(audio))
+    sha = record.sha256 or sha256(audio)
+    transcript = load_transcript(session, sha)
     if transcript is None:
         raise MamError("Run the Class discoverer first: there is no transcript to read")
     duration = probe(audio).duration
     announce_at = discovered(record).get("class_start")
     verses = load_verses(settings, record)
-    detection = detect_sections(
-        transcript.segments, duration, verses=verses, announce_at=announce_at
+    session.commit()  # listening takes a minute or more; do not hold the database
+    report("Listening to the opening and the end", 0.1)
+    spans = listen.windows(
+        transcript.segments, duration, announce_at=announce_at, has_verse=bool(verses)
     )
+    heard, problem = None, None
+    try:
+        heard = listened(audio, spans, settings, transcript.language or "en", sha)
+    except MamError as exc:
+        log.warning("Listening to %s failed: %s", audio.name, exc)
+        problem = (
+            f"The opening could not be listened to again ({exc}), so the boundaries come from "
+            "the transcript alone and are less exact."
+        )
+    report("Finding the sections", 0.35)
+    detection = detect_sections(
+        transcript.segments, duration, verses=verses, announce_at=announce_at, heard=heard
+    )
+    if problem:
+        detection.sure = False
+        detection.reasons.insert(0, problem)
     if (discovered(record).get("quality") or {}).get("unreliable"):
         detection.sure = False
         detection.reasons.append("The transcript looks unreliable (repeated or invented text).")

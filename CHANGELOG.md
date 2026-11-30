@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Class trimmer: new section detection, tuned on two reviewed classes (within 1.5 s per boundary). It listens to the opening and the end again in short pieces cut at the speaker's pauses, ends the speaker's verse when its first line returns, starts the synonyms at the first word with its meaning, ends the oblations with the Hare Krishna mantra and cuts one second after "ki jaya". It now runs on the transcription worker and takes a few minutes. Trim without review stays off.
 - Class trimmer: no trim is applied without your approval until the detection is tuned on real recordings (Settings, Class trimmer: "Trim without review", off by default). A dry run now finds the transcript by the audio's hash.
 - Class trimmer (step one): finds the sections of a class from its transcript and trims the ambience, opening mantra, repeated verse and oblations by stream copy. It cuts on its own when the announcement, chanting and translation are found, otherwise the file goes to review with editable sections. The untrimmed copy is kept and Undo trim puts it back. `mam class-trim <file>`. The audience-question gain comes in step two.
 - Media manager: a Duplicates page (Settings) lists Baserow media rows that look like one recording, with a merge button per group (keep one row, fill its empty fields from the others, delete the rest).
