@@ -10,8 +10,9 @@ from pathlib import Path
 
 MAX_TOPICS = 5
 MAX_TOPIC_WORDS = 2
-MAX_TITLE_WORDS = 7  # the prompt asks for 6 and allows a 7th only when the grammar needs it
-MAX_TITLE_CHARS = 48  # the whole filename stays between 25 and 128 characters
+MAX_TITLE_WORDS = 6  # content words (nouns, verbs, adjectives); small words do not count
+MAX_TITLE_TOTAL = 9  # all words, small words included (decided 2026-11-30)
+MAX_TITLE_CHARS = 56  # the whole filename stays between 25 and 128 characters
 
 
 @dataclass
@@ -115,10 +116,24 @@ def filename_words(title: str) -> str:
     return "-".join(words)
 
 
+def content_words(title: str) -> int:
+    """Words that count towards the length: not articles, conjunctions and prepositions."""
+    return sum(1 for w in title.split() if w.lower().strip(".,!?") not in SMALL_WORDS)
+
+
+def too_long(title: str) -> bool:
+    return (
+        content_words(title) > MAX_TITLE_WORDS
+        or len(title.split()) > MAX_TITLE_TOTAL
+        or len(filename_words(title)) > MAX_TITLE_CHARS
+    )
+
+
 def title_fits(raw: object) -> bool:
-    """The title is short enough for a filename (at most 7 words and 48 characters)."""
+    """The title is short enough for a filename: at most 6 content words (small words such as
+    "the", "a", "for" are free), 9 words in all and 56 characters."""
     title = re.sub(r"\s+", " ", str(raw or "")).strip().strip("\"'“”")
-    return len(title.split()) <= MAX_TITLE_WORDS and len(filename_words(title)) <= MAX_TITLE_CHARS
+    return not too_long(title)
 
 
 def check_title(raw: object, problems: list[str]) -> tuple[str, str]:
@@ -128,9 +143,9 @@ def check_title(raw: object, problems: list[str]) -> tuple[str, str]:
         return "", ""
     title = title_case(title)
     words = filename_words(title)
-    if len(title.split()) > MAX_TITLE_WORDS or len(words) > MAX_TITLE_CHARS:
+    if too_long(title):
         problems.append(f"The title '{title}' is too long for a filename")
-        kept = words.split("-")[:MAX_TITLE_WORDS]
+        kept = words.split("-")[:MAX_TITLE_TOTAL]
         while kept and len("-".join(kept)) > MAX_TITLE_CHARS:
             kept.pop()
         words = "-".join(kept)

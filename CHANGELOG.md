@@ -6,6 +6,8 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Content discoverer: titles may have 6 meaningful words with articles, conjunctions and prepositions free (9 words in all), so "Ego and the Need for a Guru" fits.
+- Content discoverer: "Overwrite existing Baserow values" now also replaces the row's category and other name fields.
 - Renamer: a Baserow row that was deleted (but still in the cached media index) no longer fails the run; the cache is refreshed and a new row is created.
 - Content discoverer: the kirtan split off a class gets "Class on <verse>" in its title (and Baserow row) once the verse is known, also when the split ran before.
 - Content discoverer: titles are now in Title Case (Chicago style) and the prompt asks for natural English word pairings (no "swollen ego"); filename titles follow (`Dont-Waste-Time`).

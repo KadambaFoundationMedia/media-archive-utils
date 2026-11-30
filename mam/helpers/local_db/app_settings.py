@@ -276,7 +276,8 @@ OPTIONS: tuple[Option, ...] = (
         "bool",
         "Overwrite existing Baserow values",
         "Content discoverer",
-        "On: themes and description replace what Baserow has (only while Baserow writes is on).",
+        "On: themes, description and name fields (title, category) replace what Baserow has "
+        "(only while Baserow writes is on).",
     ),
     Option(
         "content_broad_themes",
