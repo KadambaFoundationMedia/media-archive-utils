@@ -13,7 +13,8 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from mam.config import Settings, get_settings
-from mam.errors import MamError
+from mam.errors import BaserowRowMissing, MamError
+from mam.helpers.baserow.rows import forget_row, gone_rows
 from mam.helpers.file_organizer import FileOrganizer
 from mam.helpers.file_organizer.organizer import DuplicateResult
 from mam.helpers.local_db import models as m
@@ -156,30 +157,37 @@ def write_baserow(
     )
     with BaserowClient(settings) as client:
         apply = (baserow_writes_enabled() or live) and not dry_run
-        row_id = proposal.get("baserow_row_id") or record.baserow_row_id
+        gone = gone_rows(record)
+        linked = (proposal.get("baserow_row_id"), record.baserow_row_id)
+        row_id = next((r for r in linked if r and r not in gone), None)
+        missing = result = None
         if row_id:
-            result = client.update_row(
-                client.media_table,
-                row_id,
-                values,
-                tool=TOOL,
-                media_file_id=record.id,
-                dry_run=not apply,
-                # The file location always follows the file; a person's own save (live) also
-                # replaces the other values they set. Tools only fill empty fields.
-                overwrite=LOCATION_FIELDS | (PERSON_FIELDS if live else frozenset()),
-                # A title that only says the type ("SB 3.6.6 class") is completed with the
-                # content discoverer's title; a title that says more is a person's. The same words
-                # with another separator (`SB 3.6.6 Title`) are only corrected.
-                replaceable={
-                    "title": lambda old: (
-                        is_placeholder_title(old, proposal.get("original_path"), ref.matcher)
-                        or differs_only_in_separator(old, values.get("title"))
-                    )
-                },
-            )
-            action = "update"
-        else:
+            try:
+                result = client.update_row(
+                    client.media_table,
+                    row_id,
+                    values,
+                    tool=TOOL,
+                    media_file_id=record.id,
+                    dry_run=not apply,
+                    # The file location always follows the file; a person's own save (live) also
+                    # replaces the other values they set. Tools only fill empty fields.
+                    overwrite=LOCATION_FIELDS | (PERSON_FIELDS if live else frozenset()),
+                    # A title that only says the type ("SB 3.6.6 class") is completed with the
+                    # content discoverer title; one that says more is a person's. The same words
+                    # with another separator (`SB 3.6.6 Title`) are only corrected.
+                    replaceable={
+                        "title": lambda old: (
+                            is_placeholder_title(old, proposal.get("original_path"), ref.matcher)
+                            or differs_only_in_separator(old, values.get("title"))
+                        )
+                    },
+                )
+                action = "update"
+            except BaserowRowMissing:
+                # Deleted in Baserow (or matched from an older copy of the table): a new row
+                missing = row_id
+        if result is None:
             values.update(
                 {
                     "status_media": "Not-started",
@@ -193,12 +201,17 @@ def write_baserow(
                 client.media_table, values, tool=TOOL, media_file_id=record.id, dry_run=not apply
             )
             action = "create"
-    return {
+    out = {
         "action": action,
         "row_id": result.row_id,
         "dry_run": result.dry_run,
         "conflicts": {k: list(v) for k, v in (result.conflicts or {}).items()},
     }
+    if missing:
+        forget_row(record, missing)
+        proposal["baserow_row_id"] = result.row_id
+        out["gone_row"] = missing
+    return out
 
 
 # ------------------------------------------------------------- unique names
@@ -269,6 +282,8 @@ def baserow_summary(baserow: dict | None, flagged: bool = False) -> str:
     if baserow.get("skipped"):
         return "Baserow: no row created or changed (you chose not to)"
     what = "new row" if baserow.get("action") == "create" else "row update"
+    if baserow.get("gone_row"):
+        what = f"row {baserow['gone_row']} no longer exists; new row"
     if baserow.get("dry_run"):
         return f"Baserow: {what} logged only (Baserow writes are off)"
     row = baserow.get("row_id")

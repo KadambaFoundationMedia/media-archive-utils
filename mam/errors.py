@@ -17,6 +17,10 @@ class BaserowError(MamError):
     """Raised when Baserow rejects a request or a write fails validation."""
 
 
+class BaserowRowMissing(BaserowError):
+    """The row asked for is not (or no longer) in the table, e.g. a person deleted it."""
+
+
 class VedabaseError(MamError):
     """Raised when vedabase.io cannot be reached or answers unexpectedly."""
 

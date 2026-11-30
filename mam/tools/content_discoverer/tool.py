@@ -18,7 +18,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mam.config import Settings
-from mam.errors import MamError, VedabaseError
+from mam.errors import BaserowRowMissing, MamError, VedabaseError
+from mam.helpers.baserow.rows import forget_row
 from mam.helpers.llm import (
     LLMError,
     cached_reply,
@@ -260,17 +261,28 @@ def write_content(
             "conflicts": {},
             "note": "The file has no Baserow row yet (the Renamer writes it first).",
         }
-    with BaserowClient(settings) as client:
-        apply = (baserow_writes_enabled() or live) and not dry_run
-        result = client.update_row(
-            client.media_table,
-            row_id,
-            values,
-            tool=TOOL,
-            media_file_id=record.id,
-            dry_run=not apply,
-            overwrite=overwrite,
-        )
+    try:
+        with BaserowClient(settings) as client:
+            apply = (baserow_writes_enabled() or live) and not dry_run
+            result = client.update_row(
+                client.media_table,
+                row_id,
+                values,
+                tool=TOOL,
+                media_file_id=record.id,
+                dry_run=not apply,
+                overwrite=overwrite,
+            )
+    except BaserowRowMissing:
+        forget_row(record, row_id)
+        return {
+            "action": "none",
+            "row_id": None,
+            "dry_run": True,
+            "conflicts": {},
+            "note": f"Row {row_id} no longer exists in Baserow, so the file is unlinked from it. "
+            "Run the Renamer to create its row again, then run the Content discoverer.",
+        }
     return {
         "action": "update",
         "row_id": result.row_id,
@@ -289,8 +301,11 @@ def existing_conflicts(
 
     if not record.baserow_row_id:
         return {}
-    with BaserowClient(settings) as client:
-        row = client.get_row(client.media_table, record.baserow_row_id)
+    try:
+        with BaserowClient(settings) as client:
+            row = client.get_row(client.media_table, record.baserow_row_id)
+    except BaserowRowMissing:
+        return {}  # write_content unlinks the file and says so
     compared = {k: values[k] for k in ("themes", "media_description")}
     merged = merge_update(row, compared, multi_select_fields=set(), tool=TOOL)
     return {k: list(v) for k, v in merged.conflicts.items()}
@@ -307,6 +322,9 @@ def kept_by_baserow(baserow: dict[str, Any]) -> list[str]:
 
 def baserow_summary(baserow: dict[str, Any] | None) -> str:
     if not baserow or baserow.get("action") == "none":
+        note = (baserow or {}).get("note", "")
+        if "no longer exists" in note:
+            return f"Baserow: {note[:1].lower()}{note[1:].rstrip('.')}"
         return "Baserow: no row yet, the results are kept with the file"
     if baserow.get("dry_run"):
         return "Baserow: themes and description logged only (Baserow writes are off)"

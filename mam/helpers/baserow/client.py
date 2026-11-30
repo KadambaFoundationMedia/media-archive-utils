@@ -16,7 +16,7 @@ from tenacity import (
 )
 
 from mam.config import Settings, get_settings
-from mam.errors import BaserowError
+from mam.errors import BaserowError, BaserowRowMissing
 from mam.helpers.baserow.merge import MergeResult, merge_update
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.db import session_scope
@@ -153,7 +153,8 @@ class BaserowClient:
     def _request(self, method: str, url: str, **kwargs: Any) -> Any:
         response = self._http.request(method, url, **kwargs)
         if response.status_code >= 400 and response.status_code not in RETRY_STATUS:
-            raise BaserowError(
+            missing = response.status_code == 404 and "ERROR_ROW_DOES_NOT_EXIST" in response.text
+            raise (BaserowRowMissing if missing else BaserowError)(
                 f"Baserow {method} {url} failed: {response.status_code} {response.text}"
             )
         response.raise_for_status()
