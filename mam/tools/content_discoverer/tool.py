@@ -229,39 +229,6 @@ def content_values(content: Content, settings: Settings) -> dict[str, Any]:
     }
 
 
-# The media row's name fields the overwrite setting also replaces (decided 2026-11-30)
-NAME_FIELDS = ("title", "category", "date", "tag", "place_location", "country")
-GENERAL_CATEGORIES = frozenset({"unknown", "various", "class"})
-
-
-def name_values(record: m.MediaFile, ref: VerseRef | None, new_title: str) -> dict[str, Any]:
-    """What the portal knows about the recording, for the row's name fields. Only values that
-    say something: a general category (Unknown, Various, Class) or an unknown date, place or
-    country is left out, so it never replaces what Baserow has. The title is sent only for a
-    class with a verse: the new title, or the one already in the filename."""
-    from mam.tools.renamer.knowledge import get_reference
-
-    reference = get_reference()
-    proposal = (record.meta or {}).get("proposal") or {}
-    values: dict[str, Any] = {}
-    what = current_what(record)
-    new_what, _ = plan_name(what, proposal.get("category"), filename_words(new_title), ref)
-    if new_what:
-        values["title"] = evidence_for(new_what, ref, new_title)["title"]
-    elif split_what(what)[0] and split_what(what)[1]:
-        values["title"] = proposal.get("title")
-    category = proposal.get("category")
-    if category in reference.category_options and category.lower() not in GENERAL_CATEGORIES:
-        values["category"] = category
-    if P.spoken_date(proposal.get("when")):  # a complete date
-        values["date"] = proposal["when"]
-    values["tag"] = proposal.get("verse_tag") or (ref.tag if ref else None)
-    if proposal.get("place_name") in reference.place_options:
-        values["place_location"] = proposal["place_name"]
-    values["country"] = reference.country_option(proposal.get("cc"))
-    return {k: v for k, v in values.items() if v}
-
-
 def write_content(
     record: m.MediaFile,
     values: dict[str, Any],
@@ -271,10 +238,9 @@ def write_content(
     live: bool = False,
     overwrite: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Fill the media row's themes, description and youtube_desc (and the name fields when they
-    are in `values`). Everything follows the "Baserow writes" switch (decided 2026-11-25),
-    approvals included; `live` forces a write. Only empty fields are filled; a field in
-    `overwrite` is replaced (chosen by a person, or the overwrite setting)."""
+    """Fill the media row's themes, description and youtube_desc. Everything follows the "Baserow
+    writes" switch (decided 2026-11-25), approvals included; `live` forces a write. Only
+    empty fields are filled; a field in `overwrite` was chosen by a person."""
     from sqlalchemy.orm import object_session
 
     from mam.helpers.baserow import BaserowClient
@@ -310,7 +276,6 @@ def write_content(
         "row_id": result.row_id,
         "dry_run": result.dry_run,
         "conflicts": {k: list(v) for k, v in (result.conflicts or {}).items() if k != "notes"},
-        "fields": [k for k in NAME_FIELDS if k in (result.payload or {})],
     }
 
 
@@ -347,15 +312,13 @@ def baserow_summary(baserow: dict[str, Any] | None) -> str:
         return "Baserow: themes and description logged only (Baserow writes are off)"
     kept = kept_by_baserow(baserow)
     row = baserow["row_id"]
-    names = baserow.get("fields") or []
-    also = f"; also replaced: {', '.join(names)}" if names else ""
     if not kept:
-        return f"Baserow: themes and description written (row {row}){also}"
+        return f"Baserow: themes and description written (row {row})"
     own = f"keeps its own {' and '.join(kept)} (not replaced)"
     written = [label for label in FIELD_LABELS.values() if label not in kept]
     if written:
-        return f"Baserow: {written[0]} written (row {row}); it {own}{also}"
-    return f"Baserow: row {row} {own}{also}"
+        return f"Baserow: {written[0]} written (row {row}); it {own}"
+    return f"Baserow: row {row} {own}"
 
 
 # --------------------------------------------------------------------- the job
@@ -470,9 +433,6 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
         if settings.content_overwrite_baserow
         else frozenset()
     )
-    if settings.content_overwrite_baserow:
-        named = name_values(record, ref, content.title)
-        values, replace = {**values, **named}, replace | frozenset(named)
     baserow = write_content(record, values, settings, dry_run=False, overwrite=replace)
     data["baserow"] = baserow
     if baserow["conflicts"]:
@@ -485,8 +445,13 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
             False,
         )
         return ToolOutcome("review", f"{summary} Existing {shown} differ (needs a review)", data)
-    if new_what:
-        data["renamer_queued"] = queue_name(session, record, new_what, ref, content.title)
+    # With "Overwrite existing Baserow values" the Renamer also runs when the filename stays, so
+    # the row's title, category and the other name fields are replaced too.
+    rename_what = new_what or (what if settings.content_overwrite_baserow else None)
+    if rename_what:
+        data["renamer_queued"] = queue_name(
+            session, record, rename_what, ref, content.title, settings
+        )
     data["kirtan_rows"] = update_kirtan_rows(session, record, ref, settings)
     return ToolOutcome("done", f"{summary} {baserow_summary(baserow)}.", data)
 
@@ -547,7 +512,12 @@ def _write_title(kirtan: m.MediaFile, title: str, old: str, settings: Settings) 
 
 
 def queue_name(
-    session: Session, record: m.MediaFile, new_what: str, ref: VerseRef | None, title: str
+    session: Session,
+    record: m.MediaFile,
+    new_what: str,
+    ref: VerseRef | None,
+    title: str,
+    settings: Settings | None = None,
 ) -> list[int]:
     from mam.manager.queue import enqueue
 
@@ -555,6 +525,10 @@ def queue_name(
         return []
     # keep_status: adding the title must not turn "Content discoverer Done" into "Renamer Done".
     params = {"evidence": evidence_for(new_what, ref, title), "keep_status": True}
+    if settings is not None and settings.content_overwrite_baserow:
+        # "Overwrite existing Baserow values" also covers the name fields the Renamer writes
+        # (title, category, tag, date, place, country; decided 2026-11-30).
+        params["overwrite_baserow"] = True
     enqueue(session, "renamer", [record.id], dry_run=False, params=params)
     return [record.id]
 
@@ -706,14 +680,9 @@ def decide_review(
         {"themes": "themes", "description": "media_description"}[k] for k in use_new
     )
     values = content_values(content, settings)
-    ref = VerseRef.from_what(proposal.get("verse"))
-    written = values
-    if settings.content_overwrite_baserow:
-        named = name_values(record, ref, new_title)
-        written, overwrite = {**values, **named}, overwrite | frozenset(named)
     baserow = write_content(
         record,
-        written,
+        values,
         settings,
         dry_run=False,
         live=False,
@@ -731,10 +700,14 @@ def decide_review(
         },
     }
     record.meta = meta
+    ref = VerseRef.from_what(proposal.get("verse"))
     what = current_what(record)
     category = ((record.meta or {}).get("proposal") or {}).get("category")
     new_what, _ = plan_name(what, category, words, ref)
-    queued = queue_name(session, record, new_what, ref, new_title) if new_what else []
+    rename_what = new_what or (what if settings.content_overwrite_baserow else None)
+    queued = (
+        queue_name(session, record, rename_what, ref, new_title, settings) if rename_what else []
+    )
     update_kirtan_rows(session, record, ref, settings)
     review.outcome = "edited" if edited else "approved"
     review.final = {"topics": new_topics, "title": new_title, "new_what": new_what}

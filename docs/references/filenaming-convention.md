@@ -42,7 +42,6 @@ WHERE: Amsterdam-nl
 ### WHAT
 - Start with the scripture abbreviation and verse, e.g. `SB-9-20-20`, `BG-2-51`, `CC-Madhya-20-154` (see verse-structure.md).
 - A sequence of verses is written as the first and last verse: `SB-9-20-20-27` is canto 9, chapter 20, verses 20 to 27 (see "Verse ranges" in verse-structure.md).
-- A generated title has at most 6 main words (nouns, verbs, adjectives, adverbs, pronouns) and at most 4 small words (articles, conjunctions, prepositions), within 48 characters, e.g. `Ego-and-the-Need-for-a-Guru`.
 - Add the short title from the content-discoverer after the verse, e.g. `SB-9-20-20-Dont-Waste-Time`.
 - Recordings without a verse (festivals, seminars, kirtans) use a title or the type only, e.g. `Janmastami-evening-lecture` or `Jaya-radha-madhava`.
 - Kirtan files use the mantra type: `Kirtan` (maha-mantra), `Jaya-radha-madhava`, `Jaya-Jaya-Sri-Caitanya`, `Nrsimha-pranama`.

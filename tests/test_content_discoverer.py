@@ -12,7 +12,7 @@ from mam.helpers.baserow.merge import merge_update
 from mam.helpers.llm import LLMError, LLMReply
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db import session_scope
-from mam.helpers.local_db.app_settings import OPTION_BY_KEY, parse_option, set_baserow_writes
+from mam.helpers.local_db.app_settings import OPTION_BY_KEY, parse_option
 from mam.helpers.local_db.repo import register_original
 from mam.helpers.transcriber import Segment, Transcript
 from mam.helpers.transcriber.store import save_transcript
@@ -20,7 +20,7 @@ from mam.helpers.vedabase import VerseRef
 from mam.manager.tools import JobContext
 from mam.tools.content_discoverer import prompt as P
 from mam.tools.content_discoverer import tool as content
-from mam.tools.content_discoverer.validate import check, title_fits, youtube_description
+from mam.tools.content_discoverer.validate import check, youtube_description
 from tests.conftest import make_tone
 
 GOOD = {
@@ -191,11 +191,14 @@ def test_a_bad_answer_is_retried_once(prepared):
 
 
 def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared):
-    long = {**GOOD, "title": "Great devotees always teach humble young people"}
+    long = {
+        **GOOD,
+        "title": "The proud ego and the thick cloud over Krishna and every humble sincere devotee",
+    }
     rid, provider = prepared(answers=(json.dumps(long), "Cloud Over Krishna"))
     out = run(rid)
     assert out.state == "done", out.summary
-    assert len(provider.calls) == 2 and "Great devotees" in provider.calls[1]
+    assert len(provider.calls) == 2 and "proud ego" in provider.calls[1]
     with session_scope() as s:
         assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Cloud Over Krishna"
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
@@ -203,9 +206,15 @@ def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared)
 
 
 def test_a_title_that_stays_too_long_still_goes_to_review(prepared):
-    long = {**GOOD, "title": "Great devotees always teach humble young people"}
+    long = {
+        **GOOD,
+        "title": "The proud ego and the thick cloud over Krishna and every humble sincere devotee",
+    }
     rid, _ = prepared(
-        answers=(json.dumps(long), "Still great devotees always teach humble young people")
+        answers=(
+            json.dumps(long),
+            "Still the proud ego and the thick cloud over Krishna and every humble sincere devotee",
+        )
     )
     assert run(rid).state == "review"
 
@@ -510,6 +519,8 @@ def test_approval_with_the_switch_off_writes_nothing(in_review):
 
 
 def test_approval_says_what_baserow_kept(in_review):
+    from mam.helpers.local_db.app_settings import set_baserow_writes
+
     set_baserow_writes(True)
     msg, _ = approve()
     assert "keeps its own themes and description" in msg and "written" not in msg
@@ -517,6 +528,8 @@ def test_approval_says_what_baserow_kept(in_review):
 
 
 def test_approval_says_what_was_written_and_what_kept(in_review):
+    from mam.helpers.local_db.app_settings import set_baserow_writes
+
     set_baserow_writes(True)
     msg, _ = approve(use_new={"themes"})
     assert "themes written (row 5)" in msg and "keeps its own description" in msg
@@ -614,7 +627,7 @@ def test_baserow_write_does_not_hold_the_callers_database_lock(prepared, monkeyp
                     m.BaserowWriteLog(table_id=1, row_id=5, action="update", tool="t", dry_run=True)
                 )
             seen["logged"] = True
-            return WriteResult(1, True, 5, {}, None, {})
+            return type("R", (), {"row_id": 5, "dry_run": True, "conflicts": {}})()
 
     monkeypatch.setattr("mam.helpers.baserow.BaserowClient", Client)
     with session_scope() as s:
@@ -644,9 +657,7 @@ def test_overwrite_setting_decides_whether_baserow_values_are_replaced(
     rid, _ = prepared()
     outcome = run(rid)
     assert outcome.state == "done"
-    # the name fields the portal knows are replaced too (decided 2026-11-30)
-    expected = {"themes", "media_description", "title", "category", "tag"}
-    assert seen["overwrite"] == (expected if replaced else set())
+    assert seen["overwrite"] == ({"themes", "media_description"} if replaced else set())
 
 
 def test_credit_refusal_sets_and_clears_the_alert(tmp_path):
@@ -724,137 +735,20 @@ def test_renamer_creates_a_row_when_the_remembered_row_was_deleted(monkeypatch, 
     assert True in refreshed and record.baserow_row_id is None and calls
 
 
-# ------------------------------------------- overwrite covers the name fields (2026-11-30)
-OLD_ROW = {
-    "title": "2008-01-04-2",
-    "category": "Unknown",
-    "date": "2008-01-05",
-    "tag": "2.15",
-    "place_location": "Radhadesh",
-    "country": "Belgium",
-    "themes": "Old theme",
-    "media_description": "Old text.",
-}
+def test_small_words_do_not_count_towards_the_title_length():
+    from mam.tools.content_discoverer.validate import title_fits
+
+    assert title_fits("Ego and the Need for a Guru")
+    assert title_fits("Humble Inquiry Opens the Door to Spiritual Progress")
+    assert not title_fits("Humble Inquiry Opens Every Door to Real Spiritual Progress Today")
 
 
-@pytest.fixture
-def filed(prepared, monkeypatch):
-    """A file whose Baserow row already holds other (partly wrong) values, as row 3146 did."""
-    monkeypatch.setattr("mam.helpers.baserow.BaserowClient", RowClient)
-
-    def make(what="BG-2-51", category="Bhagavad-gita", row=None):
-        RowClient.row = dict(OLD_ROW if row is None else row)
-        # the description names the place and year, or the run goes to review
-        answer = {**GOOD, "description": "Recorded in Oslo in 2008.\n\nMore about humility."}
-        rid, _ = prepared(what=what, category=category, answers=(json.dumps(answer),))
-        with session_scope() as s:
-            record = s.get(m.MediaFile, rid)
-            record.baserow_row_id = 5
-            proposal = {
-                **record.meta["proposal"],
-                "when": "2008-01-04",
-                "verse_tag": "2.51" if what and what.startswith("BG") else None,
-                "title": "BG 2.51" if what and what.startswith("BG") else what,
-                "place_name": "Oslo",
-                "cc": "no",
-            }
-            record.meta = {**record.meta, "proposal": proposal}
-        return rid
-
-    return make
-
-
-def test_overwrite_replaces_category_and_the_other_fields(filed):
-    set_baserow_writes(True)
-    out = run(filed())
-    assert out.state == "done", out.summary
-    assert RowClient.row["category"] == "Bhagavad-gita"
-    assert RowClient.row["title"] == "BG 2.51 - Dont Waste Time"
-    assert (RowClient.row["date"], RowClient.row["tag"]) == ("2008-01-04", "2.51")
-    assert (RowClient.row["place_location"], RowClient.row["country"]) == ("Oslo", "Norway")
-    assert RowClient.row["themes"] != "Old theme"
-    assert "replaced" in out.summary and "category" in out.summary
-
-
-def test_with_overwrite_off_the_name_fields_stay(filed, monkeypatch):
-    monkeypatch.setenv("CONTENT_OVERWRITE_BASEROW", "false")
-    set_baserow_writes(True)
-    rid = filed(row={**OLD_ROW, "themes": "", "media_description": ""})
+@pytest.mark.parametrize("overwrite", [True, False])
+def test_renamer_replaces_name_fields_only_when_overwrite_is_on(prepared, monkeypatch, overwrite):
+    monkeypatch.setenv("CONTENT_OVERWRITE_BASEROW", "true" if overwrite else "false")
+    get_settings.cache_clear()
+    rid, _ = prepared(what="BG-2-51-Already-titled")  # the filename keeps its title
     run(rid)
-    for name in ("title", "category", "date", "tag", "place_location", "country"):
-        assert RowClient.row[name] == OLD_ROW[name]
-
-
-def test_overwrite_changes_nothing_while_the_writes_switch_is_off(filed):
-    run(filed())
-    assert RowClient.row == OLD_ROW
-
-
-@pytest.mark.parametrize("general", ["Unknown", "Various", "Class"])
-def test_a_general_category_never_replaces_the_one_in_baserow(filed, general):
-    set_baserow_writes(True)
-    rid = filed(what=general, category=general, row={**OLD_ROW, "category": "Festivals"})
-    run(rid)
-    assert RowClient.row["category"] == "Festivals"
-
-
-def test_without_a_verse_the_title_in_baserow_stays(filed):
-    set_baserow_writes(True)
-    rid = filed(what="Vyasa-puja", category="Vyasa-puja", row={**OLD_ROW, "title": "My title"})
-    run(rid)
-    assert RowClient.row["title"] == "My title" and RowClient.row["category"] == "Vyasa-puja"
-
-
-def test_a_title_already_in_the_filename_goes_to_baserow(filed):
-    set_baserow_writes(True)
-    rid = filed(what="BG-2-51-Ego-and-the-Guru")
     with session_scope() as s:
-        record = s.get(m.MediaFile, rid)
-        proposal = {**record.meta["proposal"], "title": "BG 2.51 - Ego and the Guru"}
-        record.meta = {**record.meta, "proposal": proposal}
-    run(rid)
-    assert RowClient.row["title"] == "BG 2.51 - Ego and the Guru"
-
-
-def test_approving_replaces_the_name_fields_when_overwrite_is_on(filed, monkeypatch):
-    monkeypatch.setenv("CONTENT_REVIEW_FIRST", "1")
-    set_baserow_writes(True)
-    rid = filed()
-    assert run(rid).state == "review" and RowClient.row["category"] == "Unknown"
-    approve()
-    assert RowClient.row["category"] == "Bhagavad-gita"
-    assert RowClient.row["title"].startswith("BG 2.51 - ")
-
-
-# ------------------------------------------- length counts main words (2026-11-30)
-@pytest.mark.parametrize(
-    "title,fits",
-    [
-        ("Ego and the Need for a Guru", True),  # 3 main words, 4 small ones
-        ("Humble Questions Open the Heart to Sacred Knowledge", False),  # over 48 characters
-        ("Humble Questions Open the Heart to Wisdom", True),
-        ("Great Devotees Always Teach Humble Young People", False),  # 7 main words
-        ("The Art of the Heart in the Age of Kali", False),  # 5 small words
-    ],
-)
-def test_a_title_is_limited_by_its_main_and_small_words(title, fits):
-    assert title_fits(title) is fits
-
-
-def test_small_words_do_not_make_a_title_too_long():
-    c = check({**GOOD, "title": "Ego and the need for a guru"})
-    assert c.title_words == "Ego-and-the-Need-for-a-Guru" and not c.problems
-
-
-def test_a_cut_title_never_ends_on_a_small_word():
-    c = check({**GOOD, "title": "Great devotees always teach humble young people of the world"})
-    assert c.title_words == "Great-Devotees-Always-Teach-Humble-Young"
-    c = check({**GOOD, "title": "Faith Love Hope Grace Trust and the Mercy of Guru"})
-    assert c.title_words == "Faith-Love-Hope-Grace-Trust-and-the-Mercy"
-
-
-def test_the_prompts_ask_to_keep_the_small_words():
-    for text in (P.SYSTEM, P.SHORTEN_SYSTEM):
-        assert "main words" in text and "the Need for a Guru" in text
-    assert "seventh word" not in P.SYSTEM
-    assert (P.PROMPT_VERSION, P.SHORTEN_VERSION) == ("content-7", "shorten-3")
+        job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
+        assert (job is not None and job.params.get("overwrite_baserow") is True) is overwrite

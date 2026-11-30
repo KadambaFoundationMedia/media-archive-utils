@@ -145,6 +145,7 @@ def write_baserow(
     settings: Settings,
     dry_run: bool,
     live: bool = False,
+    overwrite_person: bool = False,
 ) -> dict[str, Any]:
     """Create or update the media row. Runs follow the "Baserow writes" switch; `live` (a
     person's save, only passed while the switch is on) makes their values win."""
@@ -168,7 +169,8 @@ def write_baserow(
                 dry_run=not apply,
                 # The file location always follows the file; a person's own save (live) also
                 # replaces the other values they set. Tools only fill empty fields.
-                overwrite=LOCATION_FIELDS | (PERSON_FIELDS if live else frozenset()),
+                overwrite=LOCATION_FIELDS
+                | (PERSON_FIELDS if live or overwrite_person else frozenset()),
                 # A title that only says the type ("SB 3.6.6 class") is completed with the
                 # content discoverer's title; a title that says more is a person's. The same words
                 # with another separator (`SB 3.6.6 Title`) are only corrected.
@@ -560,7 +562,10 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
                 )
         if not proposal.flags:
             report("Writing the Baserow row", safe_to_stop=False)
-            data["baserow"] = write_baserow(record, data, placed.dst, settings, dry_run=False)
+            extra = {"overwrite_person": True} if ctx.params.get("overwrite_baserow") else {}
+            data["baserow"] = write_baserow(
+                record, data, placed.dst, settings, dry_run=False, **extra
+            )
     else:
         data["baserow"] = {
             "action": "update" if proposal.baserow_row_id else "create",
