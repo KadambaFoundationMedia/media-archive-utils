@@ -124,14 +124,8 @@ def discovered(record: m.MediaFile) -> dict[str, Any]:
 def analyse(
     session: Session, record: m.MediaFile, audio: Path, settings: Settings
 ) -> tuple[Detection, float, Transcript]:
-<<<<<<< HEAD
     # a dry run does not link the transcript to the file: look it up by the audio's hash
     transcript = load_transcript(session, record.sha256 or sha256(audio))
-=======
-    if not record.sha256:
-        raise MamError("Run the Class discoverer first: there is no transcript to read")
-    transcript = load_transcript(session, record.sha256)
->>>>>>> origin/main
     if transcript is None:
         raise MamError("Run the Class discoverer first: there is no transcript to read")
     duration = probe(audio).duration
@@ -183,7 +177,6 @@ def run_class_trimmer(ctx: JobContext) -> ToolOutcome:
         return ToolOutcome("info", f"Would: {summary}", data)
 
     meta = dict(record.meta or {})
-<<<<<<< HEAD
     if not settings.class_trim_without_review and trimmed >= 0.5 and detection.sure:
         # decided 2026-11-30: no cut on its own until the detection is tuned on real classes
         data["reasons"] = [
@@ -193,8 +186,6 @@ def run_class_trimmer(ctx: JobContext) -> ToolOutcome:
         ]
         _open_review(ctx.session, record, data, "\n".join(data["reasons"]))
         return ToolOutcome("review", f"{summary} (waiting for your approval)", data)
-=======
->>>>>>> origin/main
     if detection.sure or trimmed < 0.5:
         if trimmed < 0.5:
             meta["class_trimmer"] = {**data, "run_at": datetime.now(UTC).isoformat()}
