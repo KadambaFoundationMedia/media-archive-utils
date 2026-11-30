@@ -39,6 +39,8 @@ SEGMENTS = [
 
 @pytest.fixture
 def prepared(monkeypatch):
+    monkeypatch.setenv("CLASS_TRIM_WITHOUT_REVIEW", "true")
+    get_settings.cache_clear()
     settings = get_settings()
     original = make_tone(settings.media_sample_files_path / "o.mp3", seconds=300, volume_db=-6)
     folder = settings.media_processed_files_path / "Srimad-bhagavatam"
@@ -153,3 +155,12 @@ def test_review_page_renders_and_approves(prepared, reference, no_baserow):
         done = client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
         assert done.status_code == 303 and "error" not in done.headers["location"]
         assert "Undo trim" in client.get(f"/details/{rid}").text
+
+
+def test_a_sure_trim_waits_for_approval_by_default(prepared, monkeypatch):
+    rid, copy = prepared
+    monkeypatch.setenv("CLASS_TRIM_WITHOUT_REVIEW", "false")
+    get_settings.cache_clear()
+    out = run(rid)
+    assert out.state == "review"
+    assert probe(copy).duration > 299

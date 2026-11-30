@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     # the YouTube footer comes from this file ({year} is the current year).
     content_review_first: int = 0
     content_overwrite_baserow: bool = True  # write over themes/description already in Baserow
+    # Class trimmer: cut without a review when it is sure (off until it is tuned on real classes)
+    class_trim_without_review: bool = False
     content_footer_path: Path = REPO_ROOT / "docs" / "references" / "youtube-footer.txt"
     # Settings page, block "Content discoverer": a footer typed there wins over the file; themes
     # that are too broad are never used; prices (USD per million tokens) only for the cost shown.

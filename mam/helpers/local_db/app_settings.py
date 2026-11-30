@@ -256,6 +256,13 @@ OPTIONS: tuple[Option, ...] = (
         120,
     ),
     Option(
+        "class_trim_without_review",
+        "bool",
+        "Trim without review",
+        "Class trimmer",
+        "Off: every trim waits for your approval. On: it cuts on its own when it is sure.",
+    ),
+    Option(
         "llm_model",
         "text",
         "AI model",
