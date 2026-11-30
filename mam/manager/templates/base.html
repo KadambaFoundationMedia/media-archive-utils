@@ -57,6 +57,7 @@
     <span><strong>Restart the media manager.</strong> The program files changed after it started, so jobs may fail with an import error. Stop it and run <code>uv run mam serve</code> again.</span>
   </div>
   {% endif %}
+  <div id="credit-warning" hx-get="/nav/credit" hx-trigger="load, every 30s" hx-swap="innerHTML"></div>
   {% if not request.query_params.get('live') and activity is defined %}{% include "_status_banner.html" %}{% endif %}
   {% if request.query_params.get('msg') %}
   {% set live = request.query_params.get('live') and counts.jobs %}

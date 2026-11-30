@@ -10,6 +10,20 @@ from mam.helpers.llm.base import LLMError, LLMReply
 log = logging.getLogger(__name__)
 
 
+CREDIT_MESSAGE = (
+    "The Claude API credit is used up. Add credit in the Anthropic Console (Billing), "
+    "then retry the file"
+)
+
+
+def is_credit_error(status: int, message: str) -> bool:
+    """The API answers an empty prepaid balance with a 400 (older: 402) whose message says
+    "Your credit balance is too low to access the Anthropic API"; a spend limit set by the
+    organisation is a 400 too, so the message decides."""
+    text = message.lower()
+    return status in (400, 402) and ("credit balance" in text or "billing" in text)
+
+
 class ClaudeProvider:
     name = "claude"
 
@@ -21,6 +35,9 @@ class ClaudeProvider:
         # (input, output) tokens of every response the API billed, also one that was refused,
         # cut off or empty; `mam.helpers.llm.count_billed` moves them into the total
         self.billed: list[tuple[int, int]] = []
+        # True after a call the API refused for lack of credit, False after one that worked,
+        # None before any call; `count_billed` turns it into the portal's credit warning
+        self.credit_low: bool | None = None
 
     @property
     def client(self):
@@ -53,9 +70,13 @@ class ClaudeProvider:
                 "The Claude API cannot be reached. Check the internet connection"
             ) from exc
         except anthropic.APIStatusError as exc:
+            if is_credit_error(exc.status_code, str(exc.message)):
+                self.credit_low = True
+                raise LLMError(CREDIT_MESSAGE) from exc
             raise LLMError(
                 f"The Claude API refused the request ({exc.status_code}): {exc.message}"
             ) from exc
+        self.credit_low = False
         usage = response.usage
         self.billed.append(
             (getattr(usage, "input_tokens", 0) or 0, getattr(usage, "output_tokens", 0) or 0)
