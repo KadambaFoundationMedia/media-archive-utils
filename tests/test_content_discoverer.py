@@ -191,11 +191,14 @@ def test_a_bad_answer_is_retried_once(prepared):
 
 
 def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared):
-    long = {**GOOD, "title": "The swollen ego and the cloud over Krishna"}
+    long = {
+        **GOOD,
+        "title": "The proud ego and the thick cloud over Krishna and every humble sincere devotee",
+    }
     rid, provider = prepared(answers=(json.dumps(long), "Cloud Over Krishna"))
     out = run(rid)
     assert out.state == "done", out.summary
-    assert len(provider.calls) == 2 and "swollen ego" in provider.calls[1]
+    assert len(provider.calls) == 2 and "proud ego" in provider.calls[1]
     with session_scope() as s:
         assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Cloud Over Krishna"
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
@@ -203,9 +206,15 @@ def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared)
 
 
 def test_a_title_that_stays_too_long_still_goes_to_review(prepared):
-    long = {**GOOD, "title": "The swollen ego and the cloud over Krishna"}
+    long = {
+        **GOOD,
+        "title": "The proud ego and the thick cloud over Krishna and every humble sincere devotee",
+    }
     rid, _ = prepared(
-        answers=(json.dumps(long), "Still the swollen ego and the cloud over Krishna")
+        answers=(
+            json.dumps(long),
+            "Still the proud ego and the thick cloud over Krishna and every humble sincere devotee",
+        )
     )
     assert run(rid).state == "review"
 
@@ -724,3 +733,22 @@ def test_renamer_creates_a_row_when_the_remembered_row_was_deleted(monkeypatch, 
     out = renamer.write_baserow(record, proposal, Path("/x/a.mp3"), get_settings(), dry_run=True)
     assert out["action"] == "create" and out["row_id"] == 77
     assert True in refreshed and record.baserow_row_id is None and calls
+
+
+def test_small_words_do_not_count_towards_the_title_length():
+    from mam.tools.content_discoverer.validate import title_fits
+
+    assert title_fits("Ego and the Need for a Guru")
+    assert title_fits("Humble Inquiry Opens the Door to Spiritual Progress")
+    assert not title_fits("Humble Inquiry Opens Every Door to Real Spiritual Progress Today")
+
+
+@pytest.mark.parametrize("overwrite", [True, False])
+def test_renamer_replaces_name_fields_only_when_overwrite_is_on(prepared, monkeypatch, overwrite):
+    monkeypatch.setenv("CONTENT_OVERWRITE_BASEROW", "true" if overwrite else "false")
+    get_settings.cache_clear()
+    rid, _ = prepared(what="BG-2-51-Already-titled")  # the filename keeps its title
+    run(rid)
+    with session_scope() as s:
+        job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
+        assert (job is not None and job.params.get("overwrite_baserow") is True) is overwrite

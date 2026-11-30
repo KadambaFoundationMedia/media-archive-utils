@@ -445,8 +445,13 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
             False,
         )
         return ToolOutcome("review", f"{summary} Existing {shown} differ (needs a review)", data)
-    if new_what:
-        data["renamer_queued"] = queue_name(session, record, new_what, ref, content.title)
+    # With "Overwrite existing Baserow values" the Renamer also runs when the filename stays, so
+    # the row's title, category and the other name fields are replaced too.
+    rename_what = new_what or (what if settings.content_overwrite_baserow else None)
+    if rename_what:
+        data["renamer_queued"] = queue_name(
+            session, record, rename_what, ref, content.title, settings
+        )
     data["kirtan_rows"] = update_kirtan_rows(session, record, ref, settings)
     return ToolOutcome("done", f"{summary} {baserow_summary(baserow)}.", data)
 
@@ -507,7 +512,12 @@ def _write_title(kirtan: m.MediaFile, title: str, old: str, settings: Settings) 
 
 
 def queue_name(
-    session: Session, record: m.MediaFile, new_what: str, ref: VerseRef | None, title: str
+    session: Session,
+    record: m.MediaFile,
+    new_what: str,
+    ref: VerseRef | None,
+    title: str,
+    settings: Settings | None = None,
 ) -> list[int]:
     from mam.manager.queue import enqueue
 
@@ -515,6 +525,10 @@ def queue_name(
         return []
     # keep_status: adding the title must not turn "Content discoverer Done" into "Renamer Done".
     params = {"evidence": evidence_for(new_what, ref, title), "keep_status": True}
+    if settings is not None and settings.content_overwrite_baserow:
+        # "Overwrite existing Baserow values" also covers the name fields the Renamer writes
+        # (title, category, tag, date, place, country; decided 2026-11-30).
+        params["overwrite_baserow"] = True
     enqueue(session, "renamer", [record.id], dry_run=False, params=params)
     return [record.id]
 
@@ -690,7 +704,10 @@ def decide_review(
     what = current_what(record)
     category = ((record.meta or {}).get("proposal") or {}).get("category")
     new_what, _ = plan_name(what, category, words, ref)
-    queued = queue_name(session, record, new_what, ref, new_title) if new_what else []
+    rename_what = new_what or (what if settings.content_overwrite_baserow else None)
+    queued = (
+        queue_name(session, record, rename_what, ref, new_title, settings) if rename_what else []
+    )
     update_kirtan_rows(session, record, ref, settings)
     review.outcome = "edited" if edited else "approved"
     review.final = {"topics": new_topics, "title": new_title, "new_what": new_what}
