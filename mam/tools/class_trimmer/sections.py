@@ -1,14 +1,13 @@
-"""Find the sections of a class from its transcript (no side effects, no audio).
+"""Find the sections of a class (no side effects, no audio).
 
-The sections follow docs/references/editing-standard.md. They are found from what the speaker
-says: the announcement of the verse (already found by the class discoverer), the chanting of the
-Sanskrit (compared with the verse on vedabase.io, consonants only, like the class discoverer),
-the English translation, and the opening and closing mantras. Each boundary is a time in
-seconds in the recording; the tool later moves it into a silence.
+The sections follow docs/references/editing-standard.md. `anchors.py` finds where each begins:
+the announcement of the verse, the chanting of the Sanskrit, the synonyms, translation and
+purport, the oblations and the closing "ki jaya". Times are seconds in the recording; the tool
+later moves a cut into a silence nearby.
 
-Decided with Edwin 2026-11-30 (see SPEC.md section 4, Class-trimmer): the first chanting of the
-verse is kept, its repetitions are trimmed; a recording without a verse only loses its leading
-and trailing ambience and the opening mantra.
+Decided 2026-11-30 (see SPEC.md section 4, Class-trimmer): the speaker's first chanting of the
+verse is kept and ends when its first line is heard again; the repetitions are trimmed; a
+recording without a verse only loses its leading and trailing ambience and the opening mantra.
 """
 
 from __future__ import annotations
@@ -18,19 +17,19 @@ from typing import Any
 
 from mam.helpers.transcriber import Segment
 from mam.helpers.vedabase import Verse
-from mam.tools.class_discoverer.match import N, ngrams, normalize_words, skeleton
-from mam.tools.class_trimmer import phrases
+from mam.tools.class_trimmer import anchors
+from mam.tools.class_trimmer.listen import Heard
 
-PAD = 0.5  # seconds kept around speech, so no word is clipped by the transcript's timing
+LEAD = 0.3  # kept before the first word of a section
+PAD = 0.5  # kept after the last word, so nothing is clipped
 TAIL = 2.0  # room kept after the last word of a recording without a verse
+KI_JAYA_TAIL = 1.0  # kept after the closing "ki jaya"
 MIN_TRIM = 3.0  # shorter stretches of ambience are left alone
+MIN_END_TRIM = 0.5
 MIN_REPEAT = 10.0  # shorter repetitions of the verse are left alone
-CHANT_SHARE = 0.40  # share of a segment's consonant trigrams that are in the verse
-TRANSLATION_SHARE = 0.50  # share of a segment's word trigrams that are in the translation
-FIRST_PASS_COVERAGE = 0.60  # how much of the verse the first chanting must cover
+LONG_VERSE_S = 100.0  # a chanting this long without a recognised repeat is looked at
 MAX_TRIMMED_SHARE = 0.40  # more than this goes to review
-MAX_SEARCH_S = 30 * 60  # the sections of the opening are found in this much after the verse
-GAP_S = 4.0  # segments further apart than this are not one run
+MANTRA_REACH_S = 180.0  # the opening mantra is this close to the announcement
 
 KEEP_LABELS = {
     "book-verse-intro": "Book and verse introduction",
@@ -127,66 +126,6 @@ def validate(sections: list[Section], duration: float) -> list[str]:
     return problems
 
 
-# ------------------------------------------------------------------- helpers
-def _gram_share(text_grams: set, wanted: set) -> float:
-    return len(text_grams & wanted) / len(text_grams) if text_grams else 0.0
-
-
-def chant_segments(
-    segs: list[Segment], verses: list[Verse], wanted: set | None = None
-) -> list[bool]:
-    """Which segments sound like the verse being chanted (consonant trigrams, as Whisper hears
-    Sanskrit by ear)."""
-    wanted = wanted if wanted is not None else _chant_grams(verses)
-    out = []
-    for s in segs:
-        sk = skeleton(s.text)
-        out.append(len(sk) >= 6 and _gram_share(ngrams(list(sk)), wanted) >= CHANT_SHARE)
-    return out
-
-
-def _chant_grams(verses: list[Verse]) -> set:
-    wanted: set = set()
-    for v in verses:
-        wanted |= ngrams(list(skeleton(v.transliteration)))
-    return wanted
-
-
-def translation_segments(segs: list[Segment], verses: list[Verse]) -> list[bool]:
-    wanted: set = set()
-    for v in verses:
-        wanted |= ngrams(normalize_words(v.translation))
-    out = []
-    for s in segs:
-        grams = ngrams(normalize_words(s.text))
-        out.append(len(grams) >= 2 and _gram_share(grams, wanted) >= TRANSLATION_SHARE)
-    return out
-
-
-def _segment_at(segs: list[Segment], t: float) -> int | None:
-    for i, s in enumerate(segs):
-        if s.start - 1.0 <= t < s.end:
-            return i
-    later = [i for i, s in enumerate(segs) if s.start >= t]
-    return later[0] if later else None
-
-
-def _run_end(segs: list[Segment], flags: list[bool], first: int) -> int:
-    """Index of the last segment of the run of flagged segments that starts at `first`
-    (a single unflagged segment inside a run does not break it)."""
-    last = first
-    for i in range(first + 1, len(segs)):
-        if segs[i].start - segs[last].end > GAP_S * 2:
-            break
-        if flags[i]:
-            last = i
-        elif not (
-            i + 1 < len(segs) and flags[i + 1] and segs[i + 1].start - segs[last].end <= GAP_S * 2
-        ):
-            break
-    return last
-
-
 # ----------------------------------------------------------------- detection
 def detect_sections(
     segs: list[Segment],
@@ -194,18 +133,23 @@ def detect_sections(
     *,
     verses: list[Verse] | None,
     announce_at: float | None,
+    heard: list[Heard] | None = None,
 ) -> Detection:
-    """The sections of a class. `verses` are the verse pages (first and last verse of a range)
-    and `announce_at` is when the speaker announced the verse (from the class discoverer)."""
+    """The sections of a class. `verses` are the verse pages (first and last verse of a range),
+    `announce_at` is when the speaker announced the verse (from the class discoverer) and
+    `heard` the short-piece listening at the edges of the recording."""
     segs = [s for s in segs if s.text.strip() and s.end > s.start]
     if not segs:
         return Detection(
             [Section(0.0, duration, "recording", True)], False, ["The transcript has no speech."]
         )
-    if verses and announce_at is not None:
-        return _verse_class(segs, duration, verses, announce_at)
-    result = _without_verse(segs, duration)
-    if verses and announce_at is None:
+    text = anchors.timeline(segs, heard)
+    if verses:
+        result = _verse_class(segs, text, duration, verses, announce_at)
+        if result is not None:
+            return result
+    result = _without_verse(segs, text, duration, bool(heard))
+    if verses:
         result.sure = False
         result.reasons.insert(
             0,
@@ -215,33 +159,32 @@ def detect_sections(
     return result
 
 
-def _without_verse(segs: list[Segment], duration: float) -> Detection:
+def _without_verse(
+    segs: list[Segment], text: anchors.Text, duration: float, listened: bool
+) -> Detection:
     """Leading and trailing ambience and the opening mantra only (editing standard)."""
     sections: list[Section] = []
     found = {"intro-mantra": False}
-    first, last = segs[0], segs[-1]
+    opening = anchors.mantra(text, 180.0, 180.0)
+    first = anchors.first_speech(text) if listened else None
+    if first is None:
+        first = segs[0].start
     start = 0.0
-    if phrases.is_intro_mantra(first.text) or any(
-        phrases.is_intro_mantra(s.text) for s in segs[:3] if s.start < 180
-    ):
-        flags = [phrases.is_intro_mantra(s.text) for s in segs]
-        i = flags.index(True)
-        j = _run_end(segs, flags, i)
-        if segs[i].start < 180:
-            found["intro-mantra"] = True
-            lead_end = max(0.0, segs[i].start - PAD)
-            if lead_end >= MIN_TRIM:
-                sections.append(Section(0.0, lead_end, "ambience", False))
-                start = lead_end
-            end = min(segs[j].end + PAD, duration)
-            sections.append(Section(start, end, "intro-mantra", False))
-            start = end
-    if not found["intro-mantra"]:
-        lead_end = max(0.0, first.start - PAD)
+    if opening:
+        found["intro-mantra"] = True
+        lead_end = max(0.0, opening[0] - PAD)
         if lead_end >= MIN_TRIM:
             sections.append(Section(0.0, lead_end, "ambience", False))
             start = lead_end
-    tail_start = min(duration, last.end + TAIL)
+        end = min(opening[1] + PAD, duration)
+        sections.append(Section(start, end, "intro-mantra", False))
+        start = end
+    else:
+        lead_end = max(0.0, first - PAD)
+        if lead_end >= MIN_TRIM:
+            sections.append(Section(0.0, lead_end, "ambience", False))
+            start = lead_end
+    tail_start = min(duration, segs[-1].end + TAIL)
     body_end = duration
     trailing = None
     if duration - tail_start >= MIN_TRIM:
@@ -255,67 +198,103 @@ def _without_verse(segs: list[Segment], duration: float) -> Detection:
 
 
 def _verse_class(
-    segs: list[Segment], duration: float, verses: list[Verse], announce_at: float
-) -> Detection:
+    segs: list[Segment],
+    text: anchors.Text,
+    duration: float,
+    verses: list[Verse],
+    announce_at: float | None,
+) -> Detection | None:
+    """None when no announcement of a verse is heard at all."""
+    announced = anchors.announcement(segs, text, announce_at)
+    if announced is None:
+        return None
+    ann_start, ann_end = announced
     found = {
-        "book-verse-intro": False,
+        "book-verse-intro": True,
         "sanskrit-verse": False,
+        "synonyms": False,
         "translation": False,
         "intro-mantra": False,
         "oblations": False,
     }
     reasons: list[str] = []
-    ia = _segment_at(segs, announce_at)
-    if ia is None:
-        det = _without_verse(segs, duration)
-        det.sure = False
-        det.reasons.insert(0, "The verse announcement lies after the transcript.")
-        return det
-    # the announcement can run over a few short segments ("... chapter nine, / text thirty-one")
-    ib = ia
-    while (
-        ib + 1 < len(segs)
-        and segs[ib + 1].start - segs[ib].end <= 2.0
-        and segs[ib + 1].end - segs[ib + 1].start <= 8.0
-        and phrases.mentions_verse_numbers(segs[ib + 1].text)
-    ):
-        ib += 1
-    ann_start, ann_end = segs[ia].start, segs[ib].end
-    found["book-verse-intro"] = True
+    unsure = False
+    if announce_at is None:
+        unsure = True
+        reasons.append(
+            "The class discoverer noted no announcement of the verse; it was found here. "
+            "Check where the introduction starts."
+        )
 
-    chant = chant_segments(segs, verses)
-    transl = translation_segments(segs, verses)
-    limit = ann_end + MAX_SEARCH_S
+    # the translation (spoken "translation", else its text), then what comes before and after
+    sources = [text, anchors.Text(anchors.from_segments(segs))]
+    limit = ann_end + anchors.SEARCH_S
+    spoken, marker = None, None
+    for v in verses:
+        marker = anchors.find_translation(sources, v, ann_end, limit)
+        if marker is not None:
+            spoken = v
+            break
+    # the chanting: of several verses the one whose meaning is explained is the class verse
+    options = anchors.find_chants(sources, verses, ann_end - 1.0, marker or limit)
+    picked = None
+    for chant in options or [None]:
+        verse = chant.verse if chant else spoken or verses[0]
+        if chant is None:
+            after = ann_end
+        else:
+            after = chant.restart or chant.start + 2.0
+        translation = anchors.find_translation(sources, verse, after, limit)
+        synonym_start = None
+        if translation is not None:
+            i = anchors.find_synonyms(text, verse, after + 2.0, translation)
+            synonym_start = None if i is None else text.section_start(i)
+        option = (chant, verse, translation, synonym_start)
+        picked = picked or option
+        if synonym_start is not None:
+            picked = option
+            break
+    chant, verse, translation, synonym_start = picked
 
-    # the English translation: the first run of segments that read it after the announcement
-    it = next((i for i in range(ib + 1, len(segs)) if transl[i] and segs[i].start < limit), None)
-    # ... after the chanting that comes before it
-    if it is not None:
-        jt = _run_end(segs, transl, it)
-        found["translation"] = True
-        tr_start, tr_end = segs[it].start, segs[jt].end
-        pre = range(ib + 1, it)
-    else:
-        jt = None
-        tr_start = tr_end = None
-        pre = range(ib + 1, min(len(segs), ib + 1 + 400))
-        reasons.append("The English translation of the verse was not heard.")
-    chant_idx = [i for i in pre if chant[i] and segs[i].start < limit]
-    wanted = _chant_grams(verses)
-    first_pass_end = repeats_end = chant_first = None
-    if chant_idx:
+    chant_start = repeat_start = repeat_end = None
+    if chant:
         found["sanskrit-verse"] = True
-        chant_first = segs[chant_idx[0]].start
-        covered: set = set()
-        for i in chant_idx:
-            covered |= ngrams(list(skeleton(segs[i].text))) & wanted
-            if first_pass_end is None and len(covered) / max(len(wanted), 1) >= FIRST_PASS_COVERAGE:
-                first_pass_end = segs[i].end
-        repeats_end = segs[chant_idx[-1]].end
-        if first_pass_end is None:
-            first_pass_end = repeats_end
+        chant_start = text.piece_start(chant.start, ann_end - 0.5)
+        repeat_start = chant.restart
     else:
+        unsure = True
         reasons.append("The chanting of the Sanskrit verse was not heard.")
+    if translation is not None:
+        found["translation"] = True
+        found["synonyms"] = synonym_start is not None
+    else:
+        unsure = True
+        reasons.append("The English translation of the verse was not heard.")
+    if (
+        repeat_start is None
+        and chant_start is not None
+        and synonym_start is not None
+        and synonym_start - chant_start > LONG_VERSE_S
+    ):
+        unsure = True
+        reasons.append(
+            "No repetition of the verse was recognised although the chanting lasts a while. "
+            "Check whether part of it should be trimmed."
+        )
+
+    if repeat_start is not None:
+        if synonym_start is not None:
+            repeat_end = synonym_start
+        else:  # never trim what may be the synonyms: stop after the last line of the verse
+            before = [x for x in chant.heard if translation is None or x < translation]
+            last = max(before, default=None)
+            repeat_end = repeat_start if last is None else _piece_end(text, last)
+            if verse.synonyms:
+                unsure = True
+                reasons.append(
+                    "The start of the synonyms was not found: only the verse repetitions that "
+                    "were recognised are trimmed. Check where the synonyms start."
+                )
 
     sections: list[Section] = []
 
@@ -324,56 +303,71 @@ def _verse_class(
         if end - start > 0.01:
             sections.append(Section(start, end, label, keep))
 
-    # opening: ambience, then an opening mantra before the announcement
-    first = segs[0]
-    mantra_idx = [i for i in range(0, ia) if phrases.is_intro_mantra(segs[i].text)]
-    if mantra_idx:
+    # opening: ambience, the mantra, the book and verse introduction
+    intro_start = max(0.0, ann_start - LEAD)
+    opening = anchors.mantra(text, ann_start, MANTRA_REACH_S)
+    if opening:
         found["intro-mantra"] = True
-        m_start = max(0.0, segs[mantra_idx[0]].start - PAD)
-        if m_start >= MIN_TRIM:
-            add(0.0, m_start, "ambience", False)
-        add(m_start, max(m_start, ann_start - PAD), "intro-mantra", False)
-    else:
-        lead = max(0.0, min(first.start, ann_start) - PAD)
-        if lead >= MIN_TRIM:
-            add(0.0, lead, "ambience", False)
-        if ann_start - first.start > 90:
+        mantra_start = min(max(0.0, opening[0] - LEAD), intro_start)
+        mantra_end = max(mantra_start, min(opening[1] + LEAD, intro_start))
+        if intro_start - mantra_end < MIN_TRIM:
+            mantra_end = intro_start
+        if mantra_start >= MIN_TRIM:
+            add(0.0, mantra_start, "ambience", False)
+        add(sections[-1].end if sections else 0.0, mantra_end, "intro-mantra", False)
+        add(mantra_end, intro_start, "ambience", False)
+    elif intro_start >= MIN_TRIM:
+        add(0.0, intro_start, "ambience", False)
+        if ann_start - segs[0].start > 90:
             reasons.append(
-                "More than 90 seconds of speech comes before the announcement of the verse and "
-                "none of it is the opening mantra, so it is kept."
+                "More than 90 seconds comes before the announcement of the verse and no "
+                "opening mantra was recognised in it. Check the first trim."
             )
-    add(ann_start - PAD, ann_end + PAD, "book-verse-intro", True)
-
-    if chant_first is not None:
-        gap_end = chant_first - PAD
-        if gap_end - sections[-1].end >= MIN_TRIM:
-            add(sections[-1].end, gap_end, "ambience", False)
-        assert first_pass_end is not None and repeats_end is not None
-        add(sections[-1].end, first_pass_end + PAD, "sanskrit-verse-speaker", True)
-        if repeats_end - first_pass_end >= MIN_REPEAT:
-            add(sections[-1].end, repeats_end + PAD, "sanskrit-verse-repeated", False)
-    if tr_start is not None and tr_end is not None:
-        add(sections[-1].end, tr_start - PAD, "synonyms", True)
-        add(sections[-1].end, tr_end + PAD, "translation", True)
-        # oblations: after the translation (and the purport), before the class
-        ob = [
-            i
-            for i in range(jt + 1, len(segs))
-            if segs[i].start < tr_end + MAX_SEARCH_S and phrases.is_oblation(segs[i].text)
-        ]
-        if ob:
-            found["oblations"] = True
-            flags = [phrases.is_oblation(s.text) for s in segs]
-            jo = _run_end(segs, flags, ob[0])
-            add(sections[-1].end, segs[ob[0]].start - PAD, "purport", True)
-            add(sections[-1].end, segs[jo].end + PAD, "oblations", False)
-            add(sections[-1].end, duration, "class-and-questions", True)
-        else:
-            add(sections[-1].end, duration, "purport-and-class", True)
+    intro_end = ann_end + PAD
+    if chant_start is not None:
+        gap = chant_start - LEAD - intro_end
+        if gap < MIN_TRIM or anchors.is_reading(text, verses, ann_end, chant_start):
+            intro_end = chant_start - LEAD
+        add(intro_start, intro_end, "book-verse-intro", True)
+        add(sections[-1].end, chant_start - LEAD, "ambience", False)
     else:
+        add(intro_start, intro_end, "book-verse-intro", True)
+
+    # the verse: the speaker's chanting, its repetitions, the synonyms
+    tr_start = None if translation is None else translation - LEAD
+    syn_start = None if synonym_start is None else synonym_start - LEAD
+    if repeat_start is not None and repeat_end - repeat_start >= MIN_REPEAT:
+        add(sections[-1].end, repeat_start - LEAD, "sanskrit-verse-speaker", True)
+        add(sections[-1].end, repeat_end - LEAD, "sanskrit-verse-repeated", False)
+    elif chant_start is not None and tr_start is not None:
+        add(sections[-1].end, syn_start or tr_start, "sanskrit-verse-speaker", True)
+    if tr_start is None:
         add(sections[-1].end, duration, "purport-and-class", True)
+    else:
+        add(sections[-1].end, tr_start, "synonyms", True)
+        purport = anchors.find_purport(sources, verse, translation)
+        oblations = anchors.find_oblations(text, translation)
+        body = "purport-and-class"
+        if purport is not None:
+            add(sections[-1].end, purport - LEAD, "translation", True)
+        if oblations:
+            found["oblations"] = True
+            before = "purport" if purport is not None else "translation"
+            add(sections[-1].end, oblations[0] - LEAD, before, True)
+            add(sections[-1].end, oblations[1] + PAD, "oblations", False)
+            body = "class-and-questions"
+        add(sections[-1].end, duration, body, True)
+
+    # the end: straight after the closing "ki jaya"
+    ending = anchors.closing(segs, text, duration)
+    if ending is not None and sections[-1].keep:
+        cut = ending + KI_JAYA_TAIL
+        if duration - cut >= MIN_END_TRIM and cut > sections[-1].start:
+            sections[-1].end = cut
+            sections.append(Section(cut, duration, "ambience", False))
 
     sure = found["book-verse-intro"] and found["sanskrit-verse"] and found["translation"]
+    sure = sure and not unsure
     problems = validate(sections, duration)
     if problems:
         sure = False
@@ -386,6 +380,10 @@ def _verse_class(
     if det.sure:
         det.reasons.append("All sections of the opening were found.")
     return det
+
+
+def _piece_end(text: anchors.Text, at: float) -> float:
+    return text.pieces[text.piece_at(at)].end + LEAD
 
 
 def remap_segments(segs: list[Segment], keep: list[tuple[float, float]]) -> list[Segment]:
@@ -405,4 +403,4 @@ def remap_segments(segs: list[Segment], keep: list[tuple[float, float]]) -> list
     return out
 
 
-__all__ = ["Section", "Detection", "detect_sections", "remap_segments", "keep_ranges", "N"]
+__all__ = ["Section", "Detection", "detect_sections", "remap_segments", "keep_ranges"]

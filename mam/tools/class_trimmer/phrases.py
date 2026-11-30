@@ -13,13 +13,27 @@ from mam.tools.class_discoverer.match import normalize_words
 # "Om namo bhagavate vasudevaya" before an SB/BG class, "Jaya jaya sri caitanya" before a CC class
 _INTRO = [
     re.compile(r"\bnamo\s+bhagavate\b"),
-    re.compile(r"\bom\s+namo\b"),
+    re.compile(r"\bom\s+nam[oa]h?a?\b"),
+    re.compile(r"\bnam[oa]h?a?\s+bh"),
     re.compile(r"\bjaya\s+jaya\s+s[hr]?[ri]+\s+[ck]h?[ae]?i?tanya\b"),
     re.compile(r"\bjaya\s+jaya\s+sri\b"),
 ]
 # "Om ajnana timirandhasya jnananjana salakaya caksur unmilitam yena tasmai sri gurave namah"
-_OBLATION_STRONG = ("timir", "unmil", "jnananjana", "salak", "andhasya", "tasmai sri")
-_OBLATION_WEAK = ("ajnan", "agnan", "gurave", "caksu", "chaksu")
+_OBLATION_STRONG = ("timir", "timr", "unmil", "jnananjana", "salak", "andhasya", "tasmai sri")
+_OBLATION_WEAK = (
+    "ajnan",
+    "agnan",
+    "gurave",
+    "caksu",
+    "chaksu",
+    "chakshu",
+    "shaksu",
+    "tasmay",
+    "kasmai",
+    "kasmay",
+    "mano bhistam",
+    "rupa kadam",
+)
 # the speaker says which verse it is: "first canto, chapter nine, text thirty-one"
 _VERSE_WORDS = re.compile(r"\b(canto|chapter|text|verse|lila|lila)\b|\d")
 
@@ -42,3 +56,9 @@ def is_oblation(text: str) -> bool:
 
 def mentions_verse_numbers(text: str) -> bool:
     return bool(_VERSE_WORDS.search(_joined(text)))
+
+
+def says_translation(text: str) -> bool:
+    """The speaker announcing the English translation (the word on its own or first)."""
+    words = normalize_words(text)
+    return bool(words) and words[0] == "translation"

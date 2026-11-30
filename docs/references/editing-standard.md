@@ -49,6 +49,13 @@ After editing these sections should remain in the recording:
 ## Kirtan before the class
 Temple recordings often start with 5-15 minutes of kirtan (e.g. Jaya Radha-Madhava before an SB or BG class, Jaya Jaya Sri Caitanya before a CC class). The kirtan-splitter separates it into its own file before any editing, so the editing standard and the audio standard are applied to the class alone. A recording that is singing throughout is a kirtan recording and is not split.
 
+## Where the cuts go (decided 2026-11-30)
+- The opening mantra, and any talk between it and the announcement, is trimmed. The class starts at the book and verse introduction.
+- Talk while people find the page (before the chanting) is trimmed. Earlier verses the speaker reads with their translations before the class verse are kept.
+- The speaker's chanting is kept up to the moment its first line is chanted again; from there to the synonyms is repetition and is trimmed.
+- The oblations end with the Hare Krishna mantra that follows them.
+- The recording ends one second after the closing "ki jaya".
+
 ## Recordings without a verse structure
 Festival addresses, seminars, workshops and holiday talks (Gaura Purnima, Nrsimha Caturdasi, Janmastami, Radhastami, Govardhana) often do not follow the sections above. For these recordings:
 - trim only the leading and trailing ambience and the introduction mantra, if present;

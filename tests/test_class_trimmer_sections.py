@@ -1,7 +1,10 @@
 """Section detection on a synthetic transcript shaped like the golden example."""
 
+import pytest
+
 from mam.helpers.transcriber import Segment
 from mam.helpers.vedabase import Verse
+from mam.tools.class_trimmer import phrases
 from mam.tools.class_trimmer.sections import detect_sections, keep_ranges, remap_segments, validate
 
 VERSE = Verse(
@@ -86,3 +89,15 @@ def test_remap_segments_moves_to_new_timeline():
     segs = [seg(2.0, 4.0, "a"), seg(12.0, 15.0, "b"), seg(22.0, 24.0, "c")]
     out = remap_segments(segs, keep)
     assert [(s.start, s.end, s.text) for s in out] == [(2.0, 4.0, "a"), (12.0, 14.0, "c")]
+
+
+@pytest.mark.parametrize(
+    "heard",
+    ["Om namah bhagavate vasudevaya", "Om nama bhagvate vasudevaya", "Jaya jaya sri caitanya"],
+)
+def test_the_opening_mantra_as_whisper_spells_it(heard):
+    assert phrases.is_intro_mantra(heard)
+
+
+def test_the_oblation_is_not_the_opening_mantra():
+    assert not phrases.is_intro_mantra("tasmai sri gurave namah")

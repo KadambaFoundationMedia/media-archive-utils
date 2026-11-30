@@ -149,7 +149,7 @@ TOOLS: dict[str, ToolSpec] = {
     "class-trimmer": ToolSpec(
         "class-trimmer",
         "Class trimmer",
-        "cpu",
+        "ml",  # it listens to the opening again with the transcription model
         _class_trimmer,
         "Trim the class to the editing standard (ambience, mantra, repeats)",
     ),
