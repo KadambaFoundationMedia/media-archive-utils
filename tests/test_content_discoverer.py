@@ -681,3 +681,46 @@ def test_split_kirtan_title_gets_the_class_once_the_verse_is_known(prepared):
     assert out.data["kirtan_rows"] == [kid]
     with session_scope() as s:
         assert s.get(m.MediaFile, kid).title == "Jaya-radha-madhava - Class on BG 2.51"
+
+
+def test_renamer_creates_a_row_when_the_remembered_row_was_deleted(monkeypatch, reference):
+    """After rows were deleted in Baserow a cached match points at a row that is gone (404):
+    the Renamer must refresh and create a new row instead of failing."""
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from mam.errors import BaserowError
+    from mam.tools.renamer import tool as renamer
+
+    calls = []
+
+    class GoneClient:
+        media_table = 1
+
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def update_row(self, *a, **k):
+            raise BaserowError('Baserow GET x failed: 404 {"error":"ERROR_ROW_DOES_NOT_EXIST"}')
+
+        def create_row(self, table, values, **k):
+            calls.append(values)
+            return SimpleNamespace(row_id=77, dry_run=True, conflicts=None)
+
+    monkeypatch.setattr("mam.helpers.baserow.BaserowClient", GoneClient)
+    refreshed = []
+    monkeypatch.setattr(
+        renamer, "get_reference", lambda refresh=False, **k: refreshed.append(refresh) or reference
+    )
+    monkeypatch.setattr(renamer, "baserow_values", lambda *a, **k: {"title": "T"})
+    record = SimpleNamespace(id=1, kind="audio", baserow_row_id=3302)
+    proposal = {"baserow_row_id": 3302, "what": "BG-2-51", "date": "2011-08-29"}
+    out = renamer.write_baserow(record, proposal, Path("/x/a.mp3"), get_settings(), dry_run=True)
+    assert out["action"] == "create" and out["row_id"] == 77
+    assert True in refreshed and record.baserow_row_id is None and calls
