@@ -186,6 +186,14 @@ OPTIONS: tuple[Option, ...] = (
         "separated by commas. R09-style names (R followed by two digits) always count.",
     ),
     Option(
+        "renamer_flag_no_what",
+        "bool",
+        "Review files with no WHAT",
+        "Renamer",
+        "Off: a name with no verse or title is not flagged; the later tools find it. "
+        "On: the Renamer sends it to review.",
+    ),
+    Option(
         "recorder_albums",
         "text",
         "Recorder album tags to ignore",

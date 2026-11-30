@@ -234,7 +234,9 @@ class Resolver:
         recorder_albums: str = DEFAULT_RECORDER_ALBUMS,
         other_speakers: str | None = None,
         noise_words: str | None = None,
+        flag_no_what: bool = True,
     ) -> None:
+        self.flag_no_what = flag_no_what
         self.ref = ref
         self.recorder_albums = recorder_albums
         self.parser = NameParser(ref, recorder_prefixes, other_speakers, noise_words)
@@ -264,10 +266,13 @@ class Resolver:
                 what = folder_what
                 notes.append(f"WHAT '{what}' taken from the folder name.")
         if not what and not name.descriptive:
-            flags.append(
-                "Non-descriptive filename: it gives no WHAT (scripture, verse or title)."
-                + (" It looks like a recorder file name." if name.recorder else "")
+            text = "Non-descriptive filename: it gives no WHAT (scripture, verse or title)." + (
+                " It looks like a recorder file name." if name.recorder else ""
             )
+            if self.flag_no_what:
+                flags.append(text)
+            else:  # the later tools find the WHAT; no review this early in the pipeline
+                notes.append(text + " Left for the later tools.")
         languages = self._languages(name, ctx)
         speakers = list(dict.fromkeys(name.speakers))
         if speakers and not name.has_kks:
