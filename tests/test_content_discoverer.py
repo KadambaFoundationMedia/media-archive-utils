@@ -12,7 +12,7 @@ from mam.helpers.baserow.merge import merge_update
 from mam.helpers.llm import LLMError, LLMReply
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db import session_scope
-from mam.helpers.local_db.app_settings import OPTION_BY_KEY, parse_option
+from mam.helpers.local_db.app_settings import OPTION_BY_KEY, parse_option, set_baserow_writes
 from mam.helpers.local_db.repo import register_original
 from mam.helpers.transcriber import Segment, Transcript
 from mam.helpers.transcriber.store import save_transcript
@@ -510,8 +510,6 @@ def test_approval_with_the_switch_off_writes_nothing(in_review):
 
 
 def test_approval_says_what_baserow_kept(in_review):
-    from mam.helpers.local_db.app_settings import set_baserow_writes
-
     set_baserow_writes(True)
     msg, _ = approve()
     assert "keeps its own themes and description" in msg and "written" not in msg
@@ -519,8 +517,6 @@ def test_approval_says_what_baserow_kept(in_review):
 
 
 def test_approval_says_what_was_written_and_what_kept(in_review):
-    from mam.helpers.local_db.app_settings import set_baserow_writes
-
     set_baserow_writes(True)
     msg, _ = approve(use_new={"themes"})
     assert "themes written (row 5)" in msg and "keeps its own description" in msg
@@ -618,7 +614,7 @@ def test_baserow_write_does_not_hold_the_callers_database_lock(prepared, monkeyp
                     m.BaserowWriteLog(table_id=1, row_id=5, action="update", tool="t", dry_run=True)
                 )
             seen["logged"] = True
-            return type("R", (), {"row_id": 5, "dry_run": True, "conflicts": {}})()
+            return WriteResult(1, True, 5, {}, None, {})
 
     monkeypatch.setattr("mam.helpers.baserow.BaserowClient", Client)
     with session_scope() as s:
@@ -648,7 +644,9 @@ def test_overwrite_setting_decides_whether_baserow_values_are_replaced(
     rid, _ = prepared()
     outcome = run(rid)
     assert outcome.state == "done"
-    assert seen["overwrite"] == ({"themes", "media_description"} if replaced else set())
+    # the name fields the portal knows are replaced too (decided 2026-11-30)
+    expected = {"themes", "media_description", "title", "category", "tag"}
+    assert seen["overwrite"] == (expected if replaced else set())
 
 
 def test_credit_refusal_sets_and_clears_the_alert(tmp_path):
@@ -681,3 +679,105 @@ def test_split_kirtan_title_gets_the_class_once_the_verse_is_known(prepared):
     assert out.data["kirtan_rows"] == [kid]
     with session_scope() as s:
         assert s.get(m.MediaFile, kid).title == "Jaya-radha-madhava - Class on BG 2.51"
+
+
+# ------------------------------------------- overwrite covers the name fields (2026-11-30)
+OLD_ROW = {
+    "title": "2008-01-04-2",
+    "category": "Unknown",
+    "date": "2008-01-05",
+    "tag": "2.15",
+    "place_location": "Radhadesh",
+    "country": "Belgium",
+    "themes": "Old theme",
+    "media_description": "Old text.",
+}
+
+
+@pytest.fixture
+def filed(prepared, monkeypatch):
+    """A file whose Baserow row already holds other (partly wrong) values, as row 3146 did."""
+    monkeypatch.setattr("mam.helpers.baserow.BaserowClient", RowClient)
+
+    def make(what="BG-2-51", category="Bhagavad-gita", row=None):
+        RowClient.row = dict(OLD_ROW if row is None else row)
+        # the description names the place and year, or the run goes to review
+        answer = {**GOOD, "description": "Recorded in Oslo in 2008.\n\nMore about humility."}
+        rid, _ = prepared(what=what, category=category, answers=(json.dumps(answer),))
+        with session_scope() as s:
+            record = s.get(m.MediaFile, rid)
+            record.baserow_row_id = 5
+            proposal = {
+                **record.meta["proposal"],
+                "when": "2008-01-04",
+                "verse_tag": "2.51" if what and what.startswith("BG") else None,
+                "title": "BG 2.51" if what and what.startswith("BG") else what,
+                "place_name": "Oslo",
+                "cc": "no",
+            }
+            record.meta = {**record.meta, "proposal": proposal}
+        return rid
+
+    return make
+
+
+def test_overwrite_replaces_category_and_the_other_fields(filed):
+    set_baserow_writes(True)
+    out = run(filed())
+    assert out.state == "done", out.summary
+    assert RowClient.row["category"] == "Bhagavad-gita"
+    assert RowClient.row["title"] == "BG 2.51 - Dont Waste Time"
+    assert (RowClient.row["date"], RowClient.row["tag"]) == ("2008-01-04", "2.51")
+    assert (RowClient.row["place_location"], RowClient.row["country"]) == ("Oslo", "Norway")
+    assert RowClient.row["themes"] != "Old theme"
+    assert "replaced" in out.summary and "category" in out.summary
+
+
+def test_with_overwrite_off_the_name_fields_stay(filed, monkeypatch):
+    monkeypatch.setenv("CONTENT_OVERWRITE_BASEROW", "false")
+    set_baserow_writes(True)
+    rid = filed(row={**OLD_ROW, "themes": "", "media_description": ""})
+    run(rid)
+    for name in ("title", "category", "date", "tag", "place_location", "country"):
+        assert RowClient.row[name] == OLD_ROW[name]
+
+
+def test_overwrite_changes_nothing_while_the_writes_switch_is_off(filed):
+    run(filed())
+    assert RowClient.row == OLD_ROW
+
+
+@pytest.mark.parametrize("general", ["Unknown", "Various", "Class"])
+def test_a_general_category_never_replaces_the_one_in_baserow(filed, general):
+    set_baserow_writes(True)
+    rid = filed(what=general, category=general, row={**OLD_ROW, "category": "Festivals"})
+    run(rid)
+    assert RowClient.row["category"] == "Festivals"
+
+
+def test_without_a_verse_the_title_in_baserow_stays(filed):
+    set_baserow_writes(True)
+    rid = filed(what="Vyasa-puja", category="Vyasa-puja", row={**OLD_ROW, "title": "My title"})
+    run(rid)
+    assert RowClient.row["title"] == "My title" and RowClient.row["category"] == "Vyasa-puja"
+
+
+def test_a_title_already_in_the_filename_goes_to_baserow(filed):
+    set_baserow_writes(True)
+    rid = filed(what="BG-2-51-Ego-and-the-Guru")
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        proposal = {**record.meta["proposal"], "title": "BG 2.51 - Ego and the Guru"}
+        record.meta = {**record.meta, "proposal": proposal}
+    run(rid)
+    assert RowClient.row["title"] == "BG 2.51 - Ego and the Guru"
+
+
+def test_approving_replaces_the_name_fields_when_overwrite_is_on(filed, monkeypatch):
+    monkeypatch.setenv("CONTENT_REVIEW_FIRST", "1")
+    set_baserow_writes(True)
+    rid = filed()
+    assert run(rid).state == "review" and RowClient.row["category"] == "Unknown"
+    approve()
+    assert RowClient.row["category"] == "Bhagavad-gita"
+    assert RowClient.row["title"].startswith("BG 2.51 - ")
