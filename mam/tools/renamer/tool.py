@@ -36,7 +36,7 @@ from mam.tools.renamer.knowledge import (
     norm_key,
 )
 from mam.tools.renamer.naming import build_name, format_where
-from mam.tools.renamer.resolve import Proposal, Resolver
+from mam.tools.renamer.resolve import NON_DESCRIPTIVE, Proposal, Resolver
 from mam.tools.renamer.tags import apply_tags
 from mam.tools.renamer.titles import (
     differs_only_in_separator,
@@ -149,7 +149,12 @@ def write_baserow(
     overwrite_person: bool = False,
 ) -> dict[str, Any]:
     """Create or update the media row. Runs follow the "Baserow writes" switch; `live` (a
-    person's save, only passed while the switch is on) makes their values win."""
+    person's save, only passed while the switch is on) makes their values win.
+
+    Without a WHAT nothing is written, whoever asks (decided 2026-11-30): an existing row
+    cannot be recognised then, and a second one would be made."""
+    if not proposal.get("what"):
+        return {"action": "deferred", "row_id": None, "dry_run": True, "conflicts": {}}
     from mam.helpers.baserow import BaserowClient
 
     ref = get_reference()
@@ -287,6 +292,8 @@ def baserow_summary(baserow: dict | None, flagged: bool = False) -> str:
         return "Baserow: written when you approve the review"
     if baserow.get("skipped"):
         return "Baserow: no row created or changed (you chose not to)"
+    if baserow.get("action") == "deferred":
+        return "Baserow: no row yet; it is written once the recording has a WHAT"
     what = "new row" if baserow.get("action") == "create" else "row update"
     if baserow.get("dry_run"):
         return f"Baserow: {what} logged only (Baserow writes are off)"
@@ -341,6 +348,11 @@ def apply_recording_kind(proposal: Proposal, record: m.MediaFile, ref: Reference
 
     if (record.meta or {}).get("recording_kind") != "kirtan":
         return False
+    if not proposal.what and (maha := ref.matcher.by_name(MAHA_MANTRA)):
+        # Singing throughout and no name: it is a Kirtan, which is its WHAT
+        proposal.what = maha.name
+        proposal.flags = [f for f in proposal.flags if not f.startswith(NON_DESCRIPTIVE)]
+        _rebuild_name(proposal)
     match = ref.matcher.match(proposal.what)
     if match and match.category.kind == "kirtan":
         proposal.category = match.category.name
@@ -452,6 +464,8 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     # Other tools pass what they discovered, e.g. {"what": "BG-2-51", "source": "class-discoverer"}.
     evidence = dict(ctx.params.get("evidence") or {})
     apply_tool_evidence(proposal, evidence, res.ref)
+    if proposal.what:  # another tool found it: the missing-WHAT question is answered
+        proposal.flags = [f for f in proposal.flags if not f.startswith(NON_DESCRIPTIVE)]
     enriched: list[str] = []
     if confirmed:
         enriched = merge_confirmed(proposal, confirmed, evidence, res.ref.matcher)

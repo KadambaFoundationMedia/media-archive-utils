@@ -15,6 +15,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 - Content discoverer: titles are now in Title Case (Chicago style) and the prompt asks for natural English word pairings (no "swollen ego"); filename titles follow (`Dont-Waste-Time`).
 
 ### Changed
+- Baserow: no row is written for a recording without a WHAT (by a run, an approval or a save). It is written once a later tool or you give the WHAT, so no second row is made for a recording that already has one. A recording of singing only is named Kirtan.
 - Header: the Claude API token count is gone; it shows the dollars and the credit icon only.
 - Header shows dollars only. The Settings options Price per million input/output tokens and Euros per US dollar are gone: prices come from a built-in list per model. The credit option is now called Claude API credit (USD) with a plainer help text.
 

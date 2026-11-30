@@ -61,6 +61,10 @@ TAG_AGREES = 1.0  # a filename date reading that the ID3 tags confirm (taken as 
 FOLDER_LEVELS = 3
 
 
+# Start of the flag or note for a name without a WHAT
+NON_DESCRIPTIVE = "Non-descriptive filename"
+
+
 @dataclass
 class Evidence:
     field: str  # when | who | what | where | category | language | baserow
@@ -266,7 +270,7 @@ class Resolver:
                 what = folder_what
                 notes.append(f"WHAT '{what}' taken from the folder name.")
         if not what and not name.descriptive:
-            text = "Non-descriptive filename: it gives no WHAT (scripture, verse or title)." + (
+            text = f"{NON_DESCRIPTIVE}: it gives no WHAT (scripture, verse or title)." + (
                 " It looks like a recorder file name." if name.recorder else ""
             )
             if self.flag_no_what:

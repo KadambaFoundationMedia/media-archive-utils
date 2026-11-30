@@ -175,6 +175,11 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
                     baserow = data.get("baserow", {})
                     if baserow.get("skipped"):
                         result_msg = "Approved. No Baserow row was created or changed, as you chose"
+                    elif baserow.get("action") == "deferred":
+                        result_msg = (
+                            "Approved. No Baserow row yet: it is written once the recording "
+                            "has a WHAT"
+                        )
                     elif baserow.get("dry_run"):
                         result_msg = (
                             "Approved. Baserow is in dry-run mode, so the "
