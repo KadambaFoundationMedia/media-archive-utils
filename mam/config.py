@@ -113,6 +113,7 @@ class Settings(BaseSettings):
     # Renamer: recorder file names (set on the Settings page)
     recorder_prefixes: str = "ZOOM,STE,DSC,MVI,IMG,REC,DR,LS,VN,WS,TASCAM,DM,MOV"
     recorder_albums: str = "tascam,zoom,roland,olympus,sony,dr-"
+    renamer_flag_no_what: bool = False  # review a file whose name gives no WHAT
     # Renamer, Advanced: speakers other than KKS (flagged) and words dropped from names
     other_speakers: str = "SNS,BVS,KKD,KVS,BVPS,RNS"
     min_year: int = 1990

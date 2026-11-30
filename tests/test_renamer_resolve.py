@@ -96,6 +96,16 @@ def test_clean_names_are_not_flagged(propose):
     assert p.place_name == "Oslo" and p.cc == "no"
 
 
+def test_a_name_with_no_what_is_only_noted_when_the_review_setting_is_off(
+    reference, settings, tree
+):
+    resolver = Resolver(reference, [p for _, p in settings.import_roots], flag_no_what=False)
+    p = resolver.propose(tree / "Serbia-summercamp-6-13-jul-2012/R09_0004.MP3")
+    assert p.new_name == "2012-07-DD_KKS_rs.mp3"
+    assert not any("Non-descriptive" in f for f in p.flags)
+    assert any("Left for the later tools" in n for n in p.notes)
+
+
 def test_recorder_file_is_flagged_but_still_named(propose):
     p = propose("Serbia-summercamp-6-13-jul-2012/R09_0004.MP3")
     assert p.new_name == "2012-07-DD_KKS_rs.mp3"

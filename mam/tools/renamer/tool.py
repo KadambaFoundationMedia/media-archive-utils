@@ -60,6 +60,7 @@ def resolver(settings: Settings | None = None) -> Resolver:
         settings.recorder_albums,
         settings.other_speakers,
         settings.noise_words,
+        settings.renamer_flag_no_what,
     )
 
 
