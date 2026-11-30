@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Class trimmer (step one): finds the sections of a class from its transcript and trims the ambience, opening mantra, repeated verse and oblations by stream copy. It cuts on its own when the announcement, chanting and translation are found, otherwise the file goes to review with editable sections. The untrimmed copy is kept and Undo trim puts it back. `mam class-trim <file>`. The audience-question gain comes in step two.
 - Media manager: a Duplicates page (Settings) lists Baserow media rows that look like one recording, with a merge button per group (keep one row, fill its empty fields from the others, delete the rest).
 - Media manager: approving or saving a name with no WHAT no longer creates a Baserow row either.
 - Renamer: no Baserow row is written while the recording has no WHAT; it is written once a later tool or a reviewer finds the WHAT (prevents duplicate rows).

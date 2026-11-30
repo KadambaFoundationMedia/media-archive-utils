@@ -55,6 +55,20 @@ def _ready_db() -> None:
     migrate()
 
 
+@app.command("class-trim")
+def class_trim(
+    path: Path,
+    dry_run: DryRun = True,
+) -> None:
+    """Find the sections of a class and trim it to the editing standard (dry run by default).
+
+    Needs the transcript the class discoverer made. A dry run lists the sections and changes
+    nothing; a real run works on the renamed copy in processed-files and keeps the untrimmed
+    copy in the work folder.
+    """
+    _run_tool_cli("class-trimmer", path, dry_run)
+
+
 @app.command()
 def doctor() -> None:
     """Check the environment: binaries, models, .env, local DB and Baserow (read-only)."""

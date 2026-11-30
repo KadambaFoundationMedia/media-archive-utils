@@ -16,7 +16,7 @@ You are working with live recordings of classes, seminars, workshops and other e
 The class trimmer will determine the sections of each recording and their timestamps. Next it will trim out the unwanted sections. After trimming it will also increase the audibility of the audience questions. The file trimming example below provides an example of the timestamps that need to be discovered. Afterwards the unwanted sections should be trimmed. 
 
 ## Requirements
-- Use @docs/references/editing-standards.md
+- Use @docs/references/editing-standard.md
 - Use @docs/references/recording-common-phrases.md
 - Use @docs/references/verse-structure.md
 - Use the transcriptions/<file> for this recording
@@ -52,3 +52,6 @@ When the file example is edited these sections should remain
 
 ## Increase audibility of audience questions
 Usually after the verse discussion is over the speaker will inquire from the audience if there are questions about his class. The gain level of those questions is usually much lower compared to the speaker. The goals is to increase the gain level of the questions to the same level as the speaker to make it more audible.
+
+## Implementation notes
+Built in two steps (decided 2026-11-30). Step one trims the sections above; the audience-question gain is step two. The decisions (when it cuts on its own, where the result is saved, how a trim is undone) are in SPEC.md section 4, Class-trimmer.

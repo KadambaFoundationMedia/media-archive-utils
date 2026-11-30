@@ -100,6 +100,12 @@ def _content_discoverer(ctx: JobContext) -> ToolOutcome:
     return run_content_discoverer(ctx)
 
 
+def _class_trimmer(ctx: JobContext) -> ToolOutcome:
+    from mam.tools.class_trimmer.tool import run_class_trimmer
+
+    return run_class_trimmer(ctx)
+
+
 TOOLS: dict[str, ToolSpec] = {
     "renamer": ToolSpec(
         "renamer",
@@ -139,6 +145,13 @@ TOOLS: dict[str, ToolSpec] = {
         "io",
         _content_discoverer,
         "Write the themes, a title and the YouTube description from the transcript",
+    ),
+    "class-trimmer": ToolSpec(
+        "class-trimmer",
+        "Class trimmer",
+        "cpu",
+        _class_trimmer,
+        "Trim the class to the editing standard (ambience, mantra, repeats)",
     ),
     "scan": ToolSpec(
         "scan",

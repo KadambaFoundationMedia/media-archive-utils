@@ -1,0 +1,405 @@
+"""Class trimmer job: find the sections, snap the cuts into silences, trim by stream copy.
+
+Decided with Edwin 2026-11-30 (SPEC.md section 4, Class-trimmer):
+- Step one trims only (the audience-question gain and the final loudness pass follow later).
+- It cuts on its own when the verse announcement, the chanting and the translation are all
+  found; anything else goes to `Class-trimmer Review`, where the sections can be edited.
+- The trimmed class replaces the processed copy (same name, row and place). The untrimmed copy
+  is kept in the work folder so the trim can be undone.
+"""
+
+from __future__ import annotations
+
+import logging
+import shutil
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from mam.config import Settings, get_settings
+from mam.errors import CorruptedMedia, MamError
+from mam.helpers.audio_optimizer import probe, stream_cut
+from mam.helpers.file_organizer.organizer import assert_writable
+from mam.helpers.local_db import models as m
+from mam.helpers.local_db.hashing import fingerprint, sha256
+from mam.helpers.local_db.repo import record_event, set_status
+from mam.helpers.progress import report, uninterruptible
+from mam.helpers.transcriber import (
+    Transcript,
+    load_transcript,
+    save_transcript,
+    transcript_file,
+    write_srt,
+)
+from mam.helpers.vedabase import VedabaseClient, Verse
+from mam.manager.tools import JobContext, ToolOutcome
+from mam.tools.class_discoverer.tool import filename_verse, not_a_class
+from mam.tools.class_trimmer.sections import (
+    LABELS,
+    Detection,
+    Section,
+    detect_sections,
+    keep_ranges,
+    remap_segments,
+    validate,
+)
+
+log = logging.getLogger(__name__)
+TOOL = "class-trimmer"
+SNAP_S = 1.5  # a cut is moved into a silence at most this far
+
+
+def format_time(seconds: float) -> str:
+    ms = round(seconds * 1000)
+    h, ms = divmod(ms, 3_600_000)
+    minutes, ms = divmod(ms, 60_000)
+    s, ms = divmod(ms, 1000)
+    return f"{h:02d}:{minutes:02d}:{s:02d}.{ms:03d}"
+
+
+def parse_time(text: str) -> float:
+    """`hh:mm:ss.mmm`, `mm:ss` or seconds."""
+    text = text.strip()
+    try:
+        parts = [float(p) for p in text.split(":")]
+    except ValueError as exc:
+        raise MamError(f"'{text}' is not a time (use hh:mm:ss.mmm)") from exc
+    seconds = 0.0
+    for part in parts:
+        seconds = seconds * 60 + part
+    return seconds
+
+
+# ------------------------------------------------------------------ the input
+def source_audio(record: m.MediaFile, *, dry_run: bool) -> Path:
+    path = Path(record.processed_path) if record.processed_path else None
+    if path is not None and path.exists():
+        return path
+    if dry_run and record.original_path and Path(record.original_path).exists():
+        return Path(record.original_path)
+    raise MamError("Run the Renamer first: the class trimmer works on the renamed copy")
+
+
+def snap(t: float, silences: list[tuple[float, float]], limit: float) -> float:
+    """Move a cut into the middle of the nearest silence within `limit` seconds."""
+    best, distance = t, limit + 1.0
+    for a, b in silences:
+        if a <= t <= b:
+            return (a + b) / 2 if (b - a) < 2 * SNAP_S else min(max(t, a + 0.3), b - 0.3)
+        d = min(abs(a - t), abs(b - t))
+        if d < distance and d <= limit:
+            best, distance = (a + b) / 2, d
+    return best
+
+
+def snap_sections(sections: list[Section], silences: list[tuple[float, float]]) -> list[Section]:
+    """Move every boundary between a kept and a trimmed section into a silence."""
+    ordered = sorted(sections, key=lambda s: s.start)
+    for a, b in zip(ordered, ordered[1:], strict=False):
+        if abs(a.end - b.start) < 0.001 and a.keep != b.keep:
+            cut = snap(a.end, silences, SNAP_S)
+            cut = min(max(cut, a.start + 0.1), b.end - 0.1)
+            a.end = b.start = cut
+    return ordered
+
+
+def load_verses(settings: Settings, record: m.MediaFile) -> list[Verse] | None:
+    """The first and last verse page of the class's verse (cached; none when it has none)."""
+    ref = filename_verse(record)
+    if ref is None:
+        return None
+    client = VedabaseClient(settings)
+    verses = ref.verses()
+    pages = [client.fetch(v) for v in {verses[0], verses[-1]}]
+    return [p for p in pages if p is not None] or None
+
+
+def discovered(record: m.MediaFile) -> dict[str, Any]:
+    return (record.meta or {}).get("class_discoverer") or {}
+
+
+def analyse(
+    session: Session, record: m.MediaFile, audio: Path, settings: Settings
+) -> tuple[Detection, float, Transcript]:
+    if not record.sha256:
+        raise MamError("Run the Class discoverer first: there is no transcript to read")
+    transcript = load_transcript(session, record.sha256)
+    if transcript is None:
+        raise MamError("Run the Class discoverer first: there is no transcript to read")
+    duration = probe(audio).duration
+    announce_at = discovered(record).get("class_start")
+    verses = load_verses(settings, record)
+    detection = detect_sections(
+        transcript.segments, duration, verses=verses, announce_at=announce_at
+    )
+    if (discovered(record).get("quality") or {}).get("unreliable"):
+        detection.sure = False
+        detection.reasons.append("The transcript looks unreliable (repeated or invented text).")
+    return detection, duration, transcript
+
+
+def run_class_trimmer(ctx: JobContext) -> ToolOutcome:
+    record, settings = ctx.media_file, ctx.settings
+    if record is None:
+        raise MamError("The class trimmer needs a file")
+    skip = not_a_class(record)
+    if skip:
+        return ToolOutcome("skipped", skip.replace("class discoverer", "class trimmer"), {})
+    audio = source_audio(record, dry_run=ctx.dry_run)
+    report("Reading the transcript", 0.05)
+    try:
+        detection, duration, transcript = analyse(ctx.session, record, audio, settings)
+    except CorruptedMedia as exc:
+        return ToolOutcome("corrupted", str(exc), {})
+    report("Looking for silences at the cuts", 0.4)
+    from mam.tools.kirtan_splitter.audio import find_silences
+
+    silences = find_silences(audio, duration) if any(not s.keep for s in detection.sections) else []
+    sections = snap_sections(detection.sections, silences)
+    data: dict[str, Any] = {
+        **detection.to_dict(),
+        "sections": [s.to_dict() for s in sections],
+        "duration": duration,
+        "audio": str(audio),
+        "trimmed_s": round(sum(s.length for s in sections if not s.keep), 3),
+    }
+    trimmed = data["trimmed_s"]
+    what = (
+        "nothing to trim"
+        if trimmed < 0.5
+        else f"{format_time(trimmed)} would be trimmed in "
+        f"{sum(1 for s in sections if not s.keep)} section(s)"
+    )
+    summary = f"{what}. " + " ".join(detection.reasons)
+    if ctx.dry_run:
+        return ToolOutcome("info", f"Would: {summary}", data)
+
+    meta = dict(record.meta or {})
+    if detection.sure or trimmed < 0.5:
+        if trimmed < 0.5:
+            meta["class_trimmer"] = {**data, "run_at": datetime.now(UTC).isoformat()}
+            record.meta = meta
+            return ToolOutcome("done", f"Nothing to trim. {' '.join(detection.reasons)}", data)
+        result = apply_trim(ctx.session, record, audio, sections, settings, operator=None)
+        data.update(result)
+        return ToolOutcome("done", f"{result['summary']} {' '.join(detection.reasons)}", data)
+    _open_review(ctx.session, record, data, "\n".join(detection.reasons))
+    return ToolOutcome("review", f"{summary} (needs a review)", data)
+
+
+# ------------------------------------------------------------------ applying
+def backup_path(settings: Settings, record: m.MediaFile, audio: Path) -> Path:
+    return settings.work_dir / "class-trimmer" / f"{record.id}-untrimmed{audio.suffix.lower()}"
+
+
+def apply_trim(
+    session: Session,
+    record: m.MediaFile,
+    audio: Path,
+    sections: list[Section],
+    settings: Settings,
+    *,
+    operator: str | None,
+) -> dict[str, Any]:
+    """Cut `audio` (the processed copy) to the kept sections; the result replaces it."""
+    root = settings.media_processed_files_path.resolve()
+    if not audio.resolve().is_relative_to(root):
+        raise MamError(f"Refusing to cut {audio}: it is not a processed copy")
+    duration = probe(audio).duration
+    problems = validate(sections, duration)
+    if problems:
+        raise MamError("; ".join(problems))
+    keep = keep_ranges(sections)
+    removed = duration - sum(b - a for a, b in keep)
+    if removed < 0.5:
+        return {"summary": "Nothing to trim.", "trimmed_s": 0.0}
+    old_sha = record.sha256
+    backup = backup_path(settings, record, audio)
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    if not backup.exists():  # a second trim keeps the very first, untrimmed copy
+        report("Keeping the untrimmed copy", 0.5)
+        shutil.copy2(audio, backup)
+    report("Cutting the class", 0.6)
+    assert_writable(audio, settings)
+    stream_cut(audio, audio, [(a, b) for a, b in keep], dry_run=False)
+    with uninterruptible():  # the file is replaced: the bookkeeping must finish
+        return _register_trim(
+            session, record, audio, backup, keep, sections, duration, old_sha, settings, operator
+        )
+
+
+def _register_trim(
+    session, record, audio, backup, keep, sections, duration, old_sha, settings, operator
+) -> dict[str, Any]:  # noqa: ANN001
+    new_duration = probe(audio).duration
+    record_event(
+        session,
+        action="trim",
+        tool=TOOL,
+        dry_run=False,
+        media_file_id=record.id,
+        src=backup,
+        dst=audio,
+        detail={
+            "sections": [s.to_dict() for s in sections],
+            "duration_before": duration,
+            "duration_after": new_duration,
+            "operator": operator,
+        },
+    )
+    stat = audio.stat()
+    record.size, record.mtime = stat.st_size, stat.st_mtime
+    record.fingerprint = fingerprint(audio)
+    record.sha256 = sha256(audio)
+    # the transcript follows the audio: the same words on the new timeline
+    old = load_transcript(session, old_sha) if old_sha else None
+    if old is not None:
+        mapped = Transcript(
+            segments=remap_segments(old.segments, keep),
+            language=old.language,
+            engine=old.engine,
+            engine_version=old.engine_version,
+            model=old.model,
+            model_hash=old.model_hash,
+            backend=old.backend,
+            fallback=old.fallback,
+            content_sha256=record.sha256,
+            languages=old.languages,
+        )
+        save_transcript(session, mapped)
+        write_srt(mapped, transcript_file(settings, audio))
+    meta = dict(record.meta or {})
+    disc = dict(meta.get("class_discoverer") or {})
+    if disc.get("class_start") is not None:
+        disc["class_start"] = _moved(float(disc["class_start"]), keep)
+        meta["class_discoverer"] = disc
+    meta["class_trimmer"] = {
+        "sections": [s.to_dict() for s in sections],
+        "duration_before": duration,
+        "duration_after": new_duration,
+        "backup": str(backup),
+        "sha256_before": old_sha,
+        "operator": operator,
+        "run_at": datetime.now(UTC).isoformat(),
+    }
+    record.meta = meta
+    removed = duration - new_duration
+    return {
+        "summary": f"Trimmed {format_time(removed)} ({format_time(duration)} to "
+        f"{format_time(new_duration)}).",
+        "trimmed_s": round(removed, 3),
+        "duration_after": new_duration,
+        "backup": str(backup),
+    }
+
+
+def _moved(t: float, keep: list[tuple[float, float]]) -> float:
+    offset = 0.0
+    for a, b in keep:
+        if t < a:
+            return offset
+        if t <= b:
+            return offset + t - a
+        offset += b - a
+    return offset
+
+
+def undo_trim(session: Session, record: m.MediaFile, settings: Settings | None = None) -> str:
+    """Put the untrimmed copy back (it is the processed copy that was replaced)."""
+    settings = settings or get_settings()
+    info = (record.meta or {}).get("class_trimmer") or {}
+    backup = Path(info.get("backup") or "")
+    if not info.get("backup") or not backup.exists():
+        raise MamError("There is no untrimmed copy to put back")
+    audio = Path(record.processed_path or "")
+    assert_writable(audio, settings)
+    tmp = audio.with_name(f".{audio.stem}.restore{audio.suffix}")
+    try:
+        shutil.copy2(backup, tmp)
+        tmp.replace(audio)
+    finally:
+        tmp.unlink(missing_ok=True)
+    stat = audio.stat()
+    record.size, record.mtime = stat.st_size, stat.st_mtime
+    record.fingerprint = fingerprint(audio)
+    record.sha256 = info.get("sha256_before") or sha256(audio)
+    old = load_transcript(session, record.sha256)
+    if old is not None:
+        write_srt(old, transcript_file(settings, audio))
+    meta = dict(record.meta or {})
+    meta.pop("class_trimmer", None)
+    record.meta = meta
+    backup.unlink(missing_ok=True)
+    record_event(
+        session, action="untrim", tool=TOOL, dry_run=False, media_file_id=record.id,
+        src=backup, dst=audio,
+    )  # fmt: skip
+    return "The untrimmed copy is back"
+
+
+# ------------------------------------------------------------------- reviews
+def _open_review(session: Session, record: m.MediaFile, data: dict[str, Any], reason: str) -> None:
+    for old in session.scalars(
+        select(m.Review).where(
+            m.Review.media_file_id == record.id,
+            m.Review.tool == TOOL,
+            m.Review.outcome == "pending",
+        )
+    ):
+        old.outcome = "superseded"
+        old.decided_at = datetime.now(UTC)
+    session.add(
+        m.Review(
+            media_file_id=record.id,
+            tool=TOOL,
+            reason=reason,
+            proposal=data,
+            features={"found": data.get("found")},
+            score=None,
+            spot_check=False,
+        )
+    )
+
+
+def sections_from_form(
+    starts: list[str], ends: list[str], labels: list[str], keeps: set[str]
+) -> list[Section]:
+    out = []
+    for i, (a, b, label) in enumerate(zip(starts, ends, labels, strict=True)):
+        if label not in LABELS:
+            raise MamError(f"Unknown section '{label}'")
+        out.append(Section(parse_time(a), parse_time(b), label, str(i) in keeps))
+    return out
+
+
+def decide_review(
+    session: Session,
+    review: m.Review,
+    *,
+    sections: list[Section] | None,
+    operator: str,
+    note: str | None,
+) -> str:
+    """Approve the (possibly edited) sections and trim, or approve with no trim (`None`)."""
+    settings = get_settings()
+    record = session.get(m.MediaFile, review.media_file_id)
+    proposal = review.proposal
+    audio = Path(proposal.get("audio") or source_audio(record, dry_run=False))
+    review.operator, review.note, review.decided_at = operator, note, datetime.now(UTC)
+    if sections is None:
+        review.outcome = "edited"
+        review.final = {"trim": False}
+        set_status(session, record, "Class trimmer Done", TOOL, f"not trimmed ({operator})")
+        return "Approved: the class is not trimmed"
+    original = [Section.from_dict(s) for s in proposal["sections"]]
+    same = [(round(s.start, 1), round(s.end, 1), s.keep) for s in sections] == [
+        (round(s.start, 1), round(s.end, 1), s.keep) for s in original
+    ]
+    result = apply_trim(session, record, audio, sections, settings, operator=operator)
+    review.outcome = "approved" if same else "edited"
+    review.final = {"sections": [s.to_dict() for s in sections]}
+    set_status(session, record, "Class trimmer Done", TOOL, f"trimmed, approved by {operator}")
+    return f"Approved. {result['summary']}"

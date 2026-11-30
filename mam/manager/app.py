@@ -143,6 +143,12 @@ templates.env.globals.update(
 )
 
 
+def _trimmer_labels() -> dict[str, str]:
+    from mam.tools.class_trimmer.sections import LABELS
+
+    return LABELS
+
+
 def _hms(seconds):
     from mam.tools.kirtan_splitter.detect import format_time
 
@@ -551,7 +557,8 @@ def create_app(start_queue: bool = True) -> FastAPI:
             menu=menu_tools(),
             mode="review"
             if review_tool
-            and review_tool not in ("kirtan-splitter", "class-discoverer", "content-discoverer")
+            and review_tool
+            not in ("kirtan-splitter", "class-discoverer", "content-discoverer", "class-trimmer")
             else "file",
             review=review,
             review_id=review_id,
@@ -559,6 +566,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
             verse_links=verse_links,
             content_results=content_results,
             p=proposal,
+            trimmer_labels=_trimmer_labels(),
             next_id=next_id,
             **splitter,
             **context,
@@ -782,6 +790,21 @@ def create_app(start_queue: bool = True) -> FastAPI:
         if request.headers.get("HX-Request"):
             return Response(status_code=204)
         return RedirectResponse(f"/details/{file_id}", status_code=303)
+
+    @app.post("/files/{file_id}/undo-trim")
+    def undo_trim_file(file_id: int):
+        """Put the untrimmed copy back (the class trimmer keeps it in the work folder)."""
+        from mam.tools.class_trimmer.tool import undo_trim
+
+        try:
+            with session_scope() as session:
+                record = session.get(m.MediaFile, file_id)
+                if record is None:
+                    raise HTTPException(404)
+                msg = undo_trim(session, record)
+        except MamError as exc:
+            return RedirectResponse(f"/details/{file_id}?error={exc}", status_code=303)
+        return RedirectResponse(f"/details/{file_id}?msg={msg}", status_code=303)
 
     # ---------------------------------------------------------------- import
     @app.get("/import", response_class=HTMLResponse)

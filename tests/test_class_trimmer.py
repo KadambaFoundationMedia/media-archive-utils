@@ -1,0 +1,155 @@
+"""The class trimmer job on a synthetic recording (real ffmpeg cuts, scripted transcript)."""
+
+from __future__ import annotations
+
+import shutil
+
+import pytest
+from sqlalchemy import select
+
+from mam.config import get_settings
+from mam.helpers.audio_optimizer import probe
+from mam.helpers.local_db import models as m
+from mam.helpers.local_db import session_scope
+from mam.helpers.local_db.hashing import sha256
+from mam.helpers.local_db.repo import register_original
+from mam.helpers.transcriber import Segment, Transcript, load_transcript, save_transcript
+from mam.helpers.vedabase import Verse
+from mam.manager.tools import JobContext
+from mam.tools.class_trimmer import tool as trimmer
+from mam.tools.class_trimmer.sections import Section
+from tests.conftest import make_tone
+
+VERSE = Verse(
+    transliteration="sutah pratyaksa-vaktrenasya kimcid atmano grhe tasmad bhagavan svayam",
+    translation="The great sage Maitreya said that the Supreme Lord is the father of all beings",
+)
+CHANT = "sutah pratyaksa vaktrena asya kimcid atmano grhe tasmad bhagavan svayam"
+SEGMENTS = [
+    (2.0, 12.0, "Om namo bhagavate vasudevaya"),
+    (12.0, 16.0, "First canto, chapter nineteen, text thirty-one"),
+    (20.0, 30.0, CHANT),
+    (30.0, 40.0, CHANT),
+    (40.0, 50.0, CHANT),
+    (60.0, 70.0, "The great sage Maitreya said that the Supreme Lord is the father"),
+    (70.0, 80.0, "of all living beings and so on"),
+    (80.0, 250.0, "Now let us discuss what this means for us today"),
+]
+
+
+@pytest.fixture
+def prepared(monkeypatch):
+    settings = get_settings()
+    original = make_tone(settings.media_sample_files_path / "o.mp3", seconds=300, volume_db=-6)
+    folder = settings.media_processed_files_path / "Srimad-bhagavatam"
+    folder.mkdir(parents=True)
+    copy = folder / "2015-08-27_KKS_SB-3-6-6_se.mp3"
+    shutil.copy2(original, copy)
+    monkeypatch.setattr(trimmer, "load_verses", lambda settings, record: [VERSE])
+    monkeypatch.setattr("mam.tools.kirtan_splitter.audio.find_silences", lambda p, d=None: [])
+    with session_scope() as s:
+        record = register_original(s, original)
+        record.processed_path, record.current_name = str(copy), copy.name
+        record.sha256 = sha256(copy)
+        record.meta = {"class_discoverer": {"class_start": 12.5, "found": {"what": "SB-3-6-6"}}}
+        record.status = "Class discoverer Done"
+        save_transcript(
+            s,
+            Transcript(
+                [Segment(a, b, t) for a, b, t in SEGMENTS], "en", "mlx-whisper", "1", "m", None,
+                "mlx", None, record.sha256,
+            ),
+        )  # fmt: skip
+        return record.id, copy
+
+
+def run(rid, dry_run=False):
+    with session_scope() as s:
+        ctx = JobContext(1, s, get_settings(), dry_run, {}, s.get(m.MediaFile, rid))
+        return trimmer.run_class_trimmer(ctx)
+
+
+def test_dry_run_changes_nothing(prepared):
+    rid, copy = prepared
+    before = copy.stat().st_size
+    out = run(rid, dry_run=True)
+    assert out.state == "info" and out.summary.startswith("Would:")
+    assert copy.stat().st_size == before
+
+
+def test_sure_trim_replaces_the_copy_and_keeps_a_backup(prepared):
+    rid, copy = prepared
+    out = run(rid)
+    assert out.state == "done", out.summary
+    assert probe(copy).duration < 270
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        info = record.meta["class_trimmer"]
+        assert record.sha256 != info["sha256_before"]
+        assert load_transcript(s, record.sha256) is not None  # the transcript follows
+        assert s.scalar(select(m.FileEvent).where(m.FileEvent.action == "trim")) is not None
+    assert probe(info["backup"]).duration > 299
+
+
+def test_undo_puts_the_untrimmed_copy_back(prepared):
+    rid, copy = prepared
+    original_hash = sha256(copy)
+    run(rid)
+    with session_scope() as s:
+        trimmer.undo_trim(s, s.get(m.MediaFile, rid))
+    assert sha256(copy) == original_hash
+
+
+def test_unsure_result_opens_a_review_and_cuts_nothing(prepared, monkeypatch):
+    rid, copy = prepared
+    with session_scope() as s:  # the announcement was not heard
+        record = s.get(m.MediaFile, rid)
+        record.meta = {"class_discoverer": {}}
+    out = run(rid)
+    assert out.state == "review"
+    assert probe(copy).duration > 299
+    with session_scope() as s:
+        review = s.scalar(select(m.Review).where(m.Review.tool == "class-trimmer"))
+        assert review.outcome == "pending"
+        sections = [Section.from_dict(x) for x in review.proposal["sections"]]
+        msg = trimmer.decide_review(s, review, sections=sections, operator="t", note=None)
+    assert "Approved" in msg
+    assert probe(copy).duration < 299
+
+
+def test_refuses_a_file_outside_processed_files(prepared):
+    rid, _ = prepared
+    outside = get_settings().media_sample_files_path / "o.mp3"
+    with session_scope() as s, pytest.raises(Exception, match="not a processed copy"):
+        trimmer.apply_trim(
+            s, s.get(m.MediaFile, rid), outside, [Section(0, 10, "ambience", False),
+            Section(10, 300, "recording", True)], get_settings(), operator=None,
+        )  # fmt: skip
+
+
+def test_review_page_renders_and_approves(prepared, reference, no_baserow):
+    from fastapi.testclient import TestClient
+
+    from mam.manager.app import create_app
+
+    rid, copy = prepared
+    with session_scope() as s:
+        s.get(m.MediaFile, rid).meta = {"class_discoverer": {}}
+    run(rid)
+    with TestClient(create_app(start_queue=False)) as client:
+        page = client.get(f"/details/{rid}")
+        assert page.status_code == 200 and "Sections of the class" in page.text
+        with session_scope() as s:
+            review = s.scalar(select(m.Review).where(m.Review.tool == "class-trimmer"))
+            sections = review.proposal["sections"]
+            review_id = review.id
+        data = {
+            "action": "trim",
+            "label": [x["label"] for x in sections],
+            "start": [trimmer.format_time(x["start"]) for x in sections],
+            "end": [trimmer.format_time(x["end"]) for x in sections],
+            "keep": [str(i) for i, x in enumerate(sections) if x["keep"]],
+        }
+        done = client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
+        assert done.status_code == 303 and "error" not in done.headers["location"]
+        assert "Undo trim" in client.get(f"/details/{rid}").text
