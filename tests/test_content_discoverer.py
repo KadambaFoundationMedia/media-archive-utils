@@ -25,7 +25,7 @@ from tests.conftest import make_tone
 
 GOOD = {
     "topics": ["Krishna Prema", "Kali Yuga", "Humility"],
-    "title": "Don't waste time",
+    "title": "Don't Waste Time",
     "description": "First paragraph about the class.\n\nSecond paragraph about humility.",
 }
 
@@ -34,7 +34,18 @@ GOOD = {
 def test_check_keeps_good_content():
     c = check(GOOD)
     assert c.topics == ["Krishna Prema", "Kali Yuga", "Humility"]
-    assert c.title_words == "Dont-waste-time" and not c.problems
+    assert c.title == "Don't Waste Time" and c.title_words == "Dont-Waste-Time"
+    assert not c.problems
+
+
+def test_title_case_style():
+    from mam.tools.content_discoverer.validate import title_case
+
+    assert title_case("humility and the art of listening") == "Humility and the Art of Listening"
+    assert title_case("the mind is the friend") == "The Mind Is the Friend"
+    assert title_case("Puffed up with pride") == "Puffed Up with Pride"
+    assert title_case("Serving ISKCON with love") == "Serving ISKCON with Love"
+    assert title_case("what to do in") == "What to Do In"
 
 
 def test_topics_over_two_words_or_five_are_dropped():
@@ -73,28 +84,28 @@ def test_parse_reply_accepts_a_code_fence():
 @pytest.mark.parametrize(
     "what,category,expected",
     [
-        ("SB-9-20-20", "Srimad-bhagavatam", "SB-9-20-20-Dont-waste-time"),
-        ("SB-9-20-20-27", "Srimad-bhagavatam", "SB-9-20-20-27-Dont-waste-time"),
+        ("SB-9-20-20", "Srimad-bhagavatam", "SB-9-20-20-Dont-Waste-Time"),
+        ("SB-9-20-20-27", "Srimad-bhagavatam", "SB-9-20-20-27-Dont-Waste-Time"),
         ("SB-9-20-20-Existing-title", "Srimad-bhagavatam", None),
         ("Vyasa-puja", "Vyasa-puja", None),  # no verse: the filename is left alone
         (None, None, None),
     ],
 )
 def test_plan_name(what, category, expected):
-    new, _ = content.plan_name(what, category, "Dont-waste-time")
+    new, _ = content.plan_name(what, category, "Dont-Waste-Time")
     assert new == expected
 
 
 def test_plan_name_uses_the_verse_the_class_discoverer_found():
-    new, _ = content.plan_name(None, None, "Dont-waste-time", VerseRef.from_what("BG-2-51"))
-    assert new == "BG-2-51-Dont-waste-time"
+    new, _ = content.plan_name(None, None, "Dont-Waste-Time", VerseRef.from_what("BG-2-51"))
+    assert new == "BG-2-51-Dont-Waste-Time"
 
 
 def test_evidence_title_follows_the_renamer_rule():
     ev = content.evidence_for(
-        "BG-2-51-Dont-waste-time", VerseRef.from_what("BG-2-51"), "Don't waste"
+        "BG-2-51-Dont-Waste-Time", VerseRef.from_what("BG-2-51"), "Don't waste"
     )
-    assert ev["what"] == "BG-2-51-Dont-waste-time" and ev["title"] == "BG 2.51 - Dont waste"
+    assert ev["what"] == "BG-2-51-Dont-Waste-Time" and ev["title"] == "BG 2.51 - Dont waste"
 
 
 # ------------------------------------------------------------------- the job
@@ -163,8 +174,8 @@ def test_job_writes_results_and_queues_the_title(prepared):
     assert "Time is precious." in provider.calls[0] and "Greetings." not in provider.calls[0]
     with session_scope() as s:
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
-        assert job.params["evidence"]["what"] == "BG-2-51-Dont-waste-time"
-        assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Don't waste time"
+        assert job.params["evidence"]["what"] == "BG-2-51-Dont-Waste-Time"
+        assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Don't Waste Time"
 
 
 def test_second_run_uses_the_cache(prepared):
@@ -181,14 +192,14 @@ def test_a_bad_answer_is_retried_once(prepared):
 
 def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared):
     long = {**GOOD, "title": "The swollen ego and the cloud over Krishna"}
-    rid, provider = prepared(answers=(json.dumps(long), "Cloud over Krishna"))
+    rid, provider = prepared(answers=(json.dumps(long), "Cloud Over Krishna"))
     out = run(rid)
     assert out.state == "done", out.summary
     assert len(provider.calls) == 2 and "swollen ego" in provider.calls[1]
     with session_scope() as s:
-        assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Cloud over Krishna"
+        assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Cloud Over Krishna"
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
-        assert job.params["evidence"]["what"].endswith("Cloud-over-Krishna")
+        assert job.params["evidence"]["what"].endswith("Cloud-Over-Krishna")
 
 
 def test_a_title_that_stays_too_long_still_goes_to_review(prepared):
@@ -229,7 +240,7 @@ def test_first_results_go_to_review(prepared, monkeypatch):
     assert out.state == "review"
     with session_scope() as s:
         review = s.scalar(select(m.Review).where(m.Review.tool == "content-discoverer"))
-        assert "Trial" in review.reason and review.proposal["new_what"].endswith("Dont-waste-time")
+        assert "Trial" in review.reason and review.proposal["new_what"].endswith("Dont-Waste-Time")
         assert s.scalar(select(m.Job).where(m.Job.tool == "renamer")) is None  # nothing yet
 
 
@@ -252,7 +263,7 @@ def test_approval_edits_and_queues_the_renamer(prepared, monkeypatch):
         )
         assert review.outcome == "edited" and "Renamer is queued" in msg
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
-        assert job.params["evidence"]["what"] == "BG-2-51-Time-is-precious"
+        assert job.params["evidence"]["what"] == "BG-2-51-Time-Is-Precious"
 
 
 def test_existing_baserow_values_make_a_review(prepared, monkeypatch):
@@ -533,7 +544,7 @@ def test_file_page_shows_the_approved_results(in_review):
     with TestClient(create_app(start_queue=False)) as client:
         page = client.get(f"/details/{in_review}").text
     assert 'id="content-results"' in page
-    assert "Krishna Prema, Kali Yuga, Humility" in page and "Don&#39;t waste time" in page
+    assert "Krishna Prema, Kali Yuga, Humility" in page and "Don&#39;t Waste Time" in page
     assert "Edited first." in page and "kadambafoundation.com/donations" in page
     assert "Baserow keeps its own description" in page
 
@@ -653,3 +664,20 @@ def test_credit_refusal_sets_and_clears_the_alert(tmp_path):
         provider.credit_low = False
         count_billed(s, provider)
         assert not credit_alert(s)
+
+
+def test_split_kirtan_title_gets_the_class_once_the_verse_is_known(prepared):
+    from mam.helpers.local_db.repo import register_derived
+
+    rid, _ = prepared()
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        path = make_tone(get_settings().media_sample_files_path / "k.mp3", seconds=3)
+        kirtan = register_derived(s, record, path, "kirtan")
+        kirtan.title = "Jaya-radha-madhava"
+        kid = kirtan.id
+    out = run(rid)
+    assert out.state == "done", out.summary
+    assert out.data["kirtan_rows"] == [kid]
+    with session_scope() as s:
+        assert s.get(m.MediaFile, kid).title == "Jaya-radha-madhava - Class on BG 2.51"

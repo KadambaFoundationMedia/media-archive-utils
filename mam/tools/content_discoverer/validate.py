@@ -72,13 +72,45 @@ def check_topics(
     return topics
 
 
+# Title case (Chicago style, decided 2026-11-30): every word is capitalised except articles,
+# coordinating conjunctions and prepositions; the first and the last word are always
+# capitalised. Words that are often an adverb in a phrasal verb (up, off, out, over) are
+# capitalised, so "Puffed Up with Pride" reads right.
+SMALL_WORDS = frozenset(
+    {
+        *("a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet"),
+        *("as", "at", "by", "in", "of", "on", "to", "per", "via", "with", "from"),
+        *("into", "onto", "upon", "about", "between", "through", "under", "after", "before"),
+    }
+)
+
+
+def title_case(title: str) -> str:
+    """`swollen ego clouds the mind` -> `Swollen Ego Clouds the Mind`. A word that already has a
+    capital inside it (`ISKCON`, `McDonald`) is left as written."""
+    words = title.split(" ")
+    last = len(words) - 1
+    out: list[str] = []
+    for i, word in enumerate(words):
+        if not word or any(c.isupper() for c in word[1:]):
+            out.append(word)
+            continue
+        parts = word.split("-")
+        fixed = []
+        for part in parts:
+            small = part.lower() in SMALL_WORDS and 0 < i < last and len(parts) == 1
+            fixed.append(part.lower() if small else part[:1].upper() + part[1:])
+        out.append("-".join(fixed))
+    return " ".join(out)
+
+
 def filename_words(title: str) -> str:
     """Title as it goes in a filename: ASCII words joined by hyphens (`Dont-waste-time`)."""
     ascii_title = (
         unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
     ).replace("'", "")
     words = re.findall(r"[A-Za-z0-9]+", ascii_title)
-    if words:  # sentence case like `SB-9-20-20-Dont-waste-time`: only the first word is forced
+    if words:  # the first word always starts with a capital
         words[0] = words[0][:1].upper() + words[0][1:]
     return "-".join(words)
 
@@ -94,6 +126,7 @@ def check_title(raw: object, problems: list[str]) -> tuple[str, str]:
     if not title:
         problems.append("The model gave no title")
         return "", ""
+    title = title_case(title)
     words = filename_words(title)
     if len(title.split()) > MAX_TITLE_WORDS or len(words) > MAX_TITLE_CHARS:
         problems.append(f"The title '{title}' is too long for a filename")

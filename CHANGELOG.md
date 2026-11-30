@@ -6,6 +6,8 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Content discoverer: the kirtan split off a class gets "Class on <verse>" in its title (and Baserow row) once the verse is known, also when the split ran before.
+- Content discoverer: titles are now in Title Case (Chicago style) and the prompt asks for natural English word pairings (no "swollen ego"); filename titles follow (`Dont-Waste-Time`).
 
 ### Changed
 - Header: the Claude API token count is gone; it shows the dollars and the credit icon only.

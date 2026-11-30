@@ -67,7 +67,7 @@ How many numbers a single verse has depends on the scripture, so any extra numbe
 | CC | lila-chapter-verse (lila + 2 numbers) | lila + 3 numbers |
 
 - The last verse is always higher than the first; otherwise the number is not a range and the file is flagged for review.
-- A title after the verse contains words, not numbers (`SB-9-20-20-27-Dont-waste-time`), so it never looks like a range.
+- A title after the verse contains words, not numbers (`SB-9-20-20-27-Dont-Waste-Time`), so it never looks like a range.
 - Each verse in the range can be checked on vedabase.io.
 
 - The CC lila is written `Adi`, `Madhya` or `Antya`.
