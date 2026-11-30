@@ -1045,6 +1045,36 @@ def create_app(start_queue: bool = True) -> FastAPI:
             )
         return RedirectResponse(f"/settings?msg={msg}", status_code=303)
 
+    @app.get("/duplicates", response_class=HTMLResponse)
+    def duplicates_page(request: Request):
+        """Rows of the Baserow media table that may be one recording (see helpers/baserow)."""
+        from mam.helpers.baserow.duplicates import find_groups
+        from mam.tools.renamer.knowledge import get_reference
+
+        try:
+            groups = find_groups(get_reference())
+        except Exception as exc:
+            return render(request, "duplicates.html", groups=[], error=f"Baserow: {exc}")
+        return render(request, "duplicates.html", groups=groups, error=None)
+
+    @app.post("/duplicates/merge")
+    async def duplicates_merge(request: Request):
+        from mam.helpers.baserow.duplicates import merge
+        from mam.tools.renamer.knowledge import get_reference
+
+        form = await request.form()
+        try:
+            keep = int(form.get("keep") or 0)
+            others = [int(v) for v in form.getlist("row") if v.isdigit()]
+            if not keep:
+                raise MamError("Choose the row to keep")
+            done = merge(settings, keep, others)
+            get_reference(refresh=True)
+        except (MamError, ValueError) as exc:
+            return RedirectResponse(f"/duplicates?error={exc}", status_code=303)
+        msg = f"Row {keep} kept: {done['deleted']} duplicate row(s) merged into it and deleted"
+        return RedirectResponse(f"/duplicates?msg={msg}", status_code=303)
+
     @app.get("/health")
     def health() -> Response:
         return Response("ok")

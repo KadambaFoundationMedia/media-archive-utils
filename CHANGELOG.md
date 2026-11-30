@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Media manager: a Duplicates page (Settings) lists Baserow media rows that look like one recording, with a merge button per group (keep one row, fill its empty fields from the others, delete the rest).
 - Media manager: approving or saving a name with no WHAT no longer creates a Baserow row either.
 - Renamer: no Baserow row is written while the recording has no WHAT; it is written once a later tool or a reviewer finds the WHAT (prevents duplicate rows).
 - Renamer: a name with no WHAT is no longer sent to review by default (Settings, Renamer: "Review files with no WHAT"); the later tools find the WHAT.

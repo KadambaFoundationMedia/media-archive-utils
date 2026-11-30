@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <h1 class="h5 mb-0 me-auto">Duplicate Baserow rows</h1>
+  <span class="text-body-secondary small">{{ groups|length }} group(s) on the portal's copy of the media table</span>
+  <form method="post" action="/settings/refresh-baserow" class="d-inline">
+    <button class="btn btn-sm btn-outline-secondary" type="submit" data-bs-toggle="tooltip" data-bs-title="Refresh Baserow data"><i class="fa-solid fa-rotate"></i></button>
+  </form>
+</div>
+{% if request.query_params.get('error') %}<div class="alert alert-danger">{{ request.query_params.get('error') }}</div>{% endif %}
+{% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+{% if not baserow_on %}<div class="alert alert-warning">The Baserow writes switch is off. You can look at the groups, but merging needs the switch on.</div>{% endif %}
+{% if not groups and not error %}<p class="text-body-secondary">No rows look like duplicates.</p>{% endif %}
+{% for g in groups %}
+<form method="post" action="/duplicates/merge" class="card mb-3">
+  <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+    <strong>{{ g.date }}</strong>
+    <span class="text-body-secondary small">{{ g.why|join(', ') }}</span>
+    <button class="btn btn-sm btn-primary ms-auto decision" type="submit" {% if not baserow_on %}disabled{% endif %}
+            onclick="return confirm('Merge the other rows into the row you chose to keep, then delete them in Baserow?')">
+      <i class="fa-solid fa-code-merge me-1"></i>Merge into the kept row</button>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>Keep</th><th>Row</th><th>Title</th><th>Tag</th><th>Category</th><th>Place</th><th>Country</th></tr></thead>
+      <tbody>
+      {% for r in g.rows %}
+      <tr>
+        <td><input class="form-check-input" type="radio" name="keep" value="{{ r.id }}" {% if loop.first %}checked{% endif %} aria-label="Keep row {{ r.id }}"></td>
+        <td>{{ r.id }}<input type="hidden" name="row" value="{{ r.id }}"></td>
+        <td>{{ r.title or '' }}</td><td>{{ r.tag or '' }}</td><td>{{ r.category or '' }}</td><td>{{ r.place or '' }}</td><td>{{ r.country or '' }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</form>
+{% endfor %}
+{% endblock %}
