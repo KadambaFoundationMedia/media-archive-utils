@@ -1,7 +1,8 @@
 """Reset the media manager to a clean start (Settings page and `mam reset`).
 
 Originals are never touched: only the local database and the copies in processed-files are
-removed. A full backup of the database is made first. Baserow is not changed.
+removed. A full backup of the database is made first. Baserow is not changed, except for the
+optional deletion of the rows the portal created (decided 2026-11-30).
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from pathlib import Path
 from sqlalchemy import delete, func, select
 
 from mam.config import Settings, get_settings
-from mam.errors import MamError
+from mam.errors import BaserowError, MamError
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.app_settings import BASEROW_WRITES
 from mam.helpers.local_db.db import get_engine, session_scope
@@ -34,6 +35,7 @@ class ResetOptions:
     learned: bool = False  # alias rules, calibration, voice profile
     caches: bool = False  # vedabase, LLM, transcripts, Baserow reference data
     old_backups: bool = False  # earlier database backups in the backups folder
+    baserow_rows: bool = False  # delete the media rows the portal created in Baserow
 
 
 @dataclass
@@ -43,6 +45,8 @@ class ResetResult:
     files_deleted: int = 0
     folders_deleted: int = 0
     backups_deleted: int = 0
+    baserow_deleted: int = 0
+    baserow_gone: int = 0  # created rows that were already deleted by hand
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -61,6 +65,50 @@ def old_backups(settings: Settings, keep: Path | None = None) -> list[Path]:
         for p in backup_dir.iterdir()
         if p.is_dir() and not p.is_symlink() and p.name.startswith(BACKUP_PREFIX) and p != keep
     )
+
+
+def created_rows(settings: Settings | None = None) -> list[tuple[int, int]]:
+    """(write log id, row id) of the media rows the portal created in Baserow and that still
+    stand: live creates in the media table that were not undone."""
+    settings = settings or get_settings()
+    table = settings.baserow_media_table_id
+    with session_scope() as s:
+        stmt = select(m.BaserowWriteLog.id, m.BaserowWriteLog.row_id).where(
+            m.BaserowWriteLog.action == "create",
+            m.BaserowWriteLog.dry_run.is_(False),
+            m.BaserowWriteLog.undone.is_(False),
+            m.BaserowWriteLog.row_id.is_not(None),
+        )
+        if table:
+            stmt = stmt.where(m.BaserowWriteLog.table_id == table)
+        return [
+            (log_id, row_id) for log_id, row_id in s.execute(stmt.order_by(m.BaserowWriteLog.id))
+        ]
+
+
+def delete_created_rows(settings: Settings, result: ResetResult) -> None:
+    """Delete the media rows the portal created (each through the write log's undo). A row that
+    is already gone counts as done. Needs the Baserow writes switch on."""
+    from mam.helpers.baserow import BaserowClient
+    from mam.helpers.local_db.app_settings import baserow_writes_enabled
+
+    if not baserow_writes_enabled():
+        raise MamError(
+            "The Baserow writes switch is off, so no Baserow rows can be deleted. Switch it on "
+            "or reset without that option."
+        )
+    with BaserowClient(settings) as client:
+        for log_id, row_id in created_rows(settings):
+            try:
+                client.undo(log_id, dry_run=False)
+                result.baserow_deleted += 1
+            except BaserowError as exc:
+                if "ERROR_ROW_DOES_NOT_EXIST" not in str(exc):
+                    raise
+                with session_scope() as s:
+                    s.get(m.BaserowWriteLog, log_id).undone = True
+                result.baserow_gone += 1
+                log.info("Baserow row %s was already deleted", row_id)
 
 
 def _dir_size(path: Path) -> int:
@@ -96,6 +144,9 @@ def summary(settings: Settings | None = None) -> dict:
             or 0,
         }
     backups = old_backups(settings)
+    created = created_rows(settings)
+    data["baserow_created"] = len(created)
+    data["baserow_created_ids"] = [row_id for _, row_id in created]
     data["backups"] = len(backups)
     data["backup_bytes"] = sum(_dir_size(b) for b in backups)
     files, size = 0, 0
@@ -167,10 +218,21 @@ def reset(options: ResetOptions, settings: Settings | None = None) -> ResetResul
     if active:
         raise MamError(f"{active} job(s) are queued or running. Cancel them or wait, then reset.")
 
+    if options.baserow_rows:
+        from mam.helpers.local_db.app_settings import baserow_writes_enabled
+
+        if not baserow_writes_enabled():
+            raise MamError(
+                "The Baserow writes switch is off, so no Baserow rows can be deleted. Switch it "
+                "on or reset without that option."
+            )
+
     backup_dir = settings.local_db_path.parent / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
     backup = export_db(get_engine(), backup_dir)
     result = ResetResult(backup=str(backup))
+    if options.baserow_rows:  # before the write log is cleared
+        delete_created_rows(settings, result)
     if options.old_backups:
         for old in old_backups(settings, keep=backup):
             shutil.rmtree(old)
@@ -195,12 +257,18 @@ def reset(options: ResetOptions, settings: Settings | None = None) -> ResetResul
     with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
         conn.exec_driver_sql("VACUUM")
 
-    if options.caches:
-        cache_file = settings.local_db_path.parent / "cache" / "baserow_reference.json"
-        cache_file.unlink(missing_ok=True)
-        from mam.tools.renamer.knowledge import reset_cache
+    # A reset is a clean start: the copy of the Baserow reference data (media index, places,
+    # categories) is always dropped and fetched again (decided 2026-11-30), because rows may have
+    # been deleted in Baserow, and a stale match would point at a row that is gone.
+    cache_file = settings.local_db_path.parent / "cache" / "baserow_reference.json"
+    cache_file.unlink(missing_ok=True)
+    from mam.tools.renamer.knowledge import get_reference, reset_cache
 
-        reset_cache()
+    reset_cache()
+    try:
+        get_reference(refresh=True)
+    except Exception as exc:  # noqa: BLE001 - Baserow may be down; the next run fetches it
+        log.warning("Could not refresh the Baserow reference data after the reset: %s", exc)
 
     for root in roots:
         if not root.is_dir():

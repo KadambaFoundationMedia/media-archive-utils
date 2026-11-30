@@ -1025,6 +1025,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
             learned=form.get("learned") == "on",
             caches=form.get("caches") == "on",
             old_backups=form.get("old_backups") == "on",
+            baserow_rows=form.get("baserow_rows") == "on",
         )
         try:
             result = reset(options, settings)
@@ -1037,6 +1038,11 @@ def create_app(start_queue: bool = True) -> FastAPI:
         )
         if options.old_backups:
             msg += f" ({result.backups_deleted} earlier backup(s) deleted)"
+        if options.baserow_rows:
+            msg += (
+                f" {result.baserow_deleted} Baserow row(s) deleted"
+                f" ({result.baserow_gone} were already gone)."
+            )
         return RedirectResponse(f"/settings?msg={msg}", status_code=303)
 
     @app.get("/health")

@@ -155,3 +155,61 @@ def test_reset_keeps_settings_but_turns_baserow_writes_off(client, worked):
     reset(ResetOptions(processed_files=False))
     assert get_setting("min_year") == 1980
     assert not baserow_writes_enabled()
+
+
+def _log_create(row_id, table_id=1, dry_run=False):
+    with session_scope() as s:
+        entry = m.BaserowWriteLog(
+            table_id=table_id,
+            row_id=row_id,
+            action="create",
+            before=None,
+            after={"id": row_id},
+            payload={},
+            dry_run=dry_run,
+            tool="renamer",
+        )
+        s.add(entry)
+        s.flush()
+        return entry.id
+
+
+def test_reset_refuses_to_delete_baserow_rows_while_the_switch_is_off(worked, settings):
+    _log_create(11)
+    with pytest.raises(MamError, match="switch is off"):
+        reset(ResetOptions(baserow_rows=True), settings)
+    assert count(m.MediaFile) > 0  # nothing was cleared
+
+
+def test_reset_deletes_only_the_media_rows_the_portal_created(worked, settings, monkeypatch):
+    from mam.helpers.baserow import BaserowClient
+    from mam.helpers.local_db.app_settings import set_baserow_writes
+    from mam.manager import maintenance
+
+    set_baserow_writes(True)
+    live, gone = _log_create(11), _log_create(12)
+    _log_create(13, dry_run=True)  # only logged: nothing exists in Baserow
+    _log_create(14, table_id=999)  # another table: not a media row
+    undone = []
+
+    class Fake:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def undo(self, log_id, dry_run=None):
+            if log_id == gone:
+                from mam.errors import BaserowError
+
+                raise BaserowError("Baserow GET x failed: 404 ERROR_ROW_DOES_NOT_EXIST")
+            undone.append(log_id)
+
+    monkeypatch.setattr(BaserowClient, "__new__", lambda cls, *a, **k: Fake())
+    assert [row for _, row in maintenance.created_rows(settings)] == [11, 12]
+    result = reset(ResetOptions(baserow_rows=True), settings)
+    assert undone == [live] and result.baserow_deleted == 1 and result.baserow_gone == 1
