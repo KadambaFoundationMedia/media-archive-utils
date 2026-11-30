@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Renamer: no Baserow row is written while the recording has no WHAT; it is written once a later tool or a reviewer finds the WHAT (prevents duplicate rows).
 - Renamer: a name with no WHAT is no longer sent to review by default (Settings, Renamer: "Review files with no WHAT"); the later tools find the WHAT.
 - Media manager: a reset always refreshes the copy of the Baserow data, and an optional checkbox deletes the Baserow media rows the portal created (needs the Baserow writes switch on).
 - Content discoverer: titles may have 6 meaningful words with articles, conjunctions and prepositions free (9 words in all), so "Ego and the Need for a Guru" fits.

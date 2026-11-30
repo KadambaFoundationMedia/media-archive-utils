@@ -283,6 +283,8 @@ def latest_approval(session: Session, file_id: int) -> m.Review | None:
 
 def baserow_summary(baserow: dict | None, flagged: bool = False) -> str:
     """One line for the job result: what happened in Baserow."""
+    if baserow and baserow.get("held"):
+        return "Baserow: no row yet; it is written once the recording has a WHAT"
     if flagged or not baserow:
         return "Baserow: written when you approve the review"
     if baserow.get("skipped"):
@@ -561,7 +563,17 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
                         )
                     )
                 )
-        if not proposal.flags:
+        held = (
+            not proposal.what
+            and not record.baserow_row_id
+            and (record.meta or {}).get("recording_kind") != "kirtan"
+        )
+        if not proposal.flags and held:
+            # A recording with no WHAT cannot be matched to an existing row (date alone never
+            # decides), so a row would only become a duplicate: the row waits until a later
+            # tool has found the WHAT (decided 2026-11-30).
+            data["baserow"] = {"action": "none", "dry_run": True, "held": True}
+        elif not proposal.flags:
             report("Writing the Baserow row", safe_to_stop=False)
             extra = {"overwrite_person": True} if ctx.params.get("overwrite_baserow") else {}
             data["baserow"] = write_baserow(
