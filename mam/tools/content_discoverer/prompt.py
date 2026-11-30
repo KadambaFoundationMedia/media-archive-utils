@@ -9,7 +9,8 @@ from typing import Any
 
 from mam.helpers.transcriber import Transcript
 
-PROMPT_VERSION = "content-3"
+PROMPT_VERSION = "content-5"
+SHORTEN_VERSION = "shorten-1"
 
 SYSTEM = """\
 You describe recordings of Kadamba Kanana Swami, an ISKCON guru, for the Kadamba Foundation's \
@@ -30,7 +31,9 @@ real time. Fewer, true topics are better than many: a long list dilutes the poin
 themes. Every topic must be a subject of the teaching that your description also covers, never \
 a word that is only mentioned in passing. Each topic is at most 2 words, a natural noun phrase \
 in correct English word order ("Humble Inquiry", "Kali Yuga", "Spiritual Authority"; never a \
-reversed order such as "Preaching Art" for the art of preaching). Not too general: never use \
+reversed order such as "Preaching Art" for the art of preaching). Never join two subjects with \
+"and" or "or" in one topic ("Institution and Culture" is wrong): give them as two separate \
+topics, or keep only the one that gets most time. Not too general: never use \
 a theme from the list of broad themes you are given.
 
 "title": a short title that names the main point of the recording as it is actually spoken. \
@@ -41,16 +44,27 @@ letters only for names such as Krishna). No verse numbers, no place, no date, no
 quotation marks, no colon.
 
 "description": a YouTube description in 2 to 3 paragraphs separated by a blank line, \
-interesting and captivating, that follows the topics. The first sentence says, in natural \
-language, what the recording is and when and where it was recorded, using the facts you are \
-given, for example: "During a class on Srimad Bhagavatam 1.19.31, recorded on 20 August 2011 \
-in Oslo, Norway, Kadamba Kanana Swami considers how ...". Leave out any fact you are not given. \
-Plain text, no headings, no bullet points, no hashtags, no footer, no mention that it was \
-machine transcribed. Refer to the speaker as Kadamba Kanana Swami or Maharaja.
+interesting and captivating, that follows the topics. Somewhere in the description, in \
+natural language, it says what the recording is (for example a class on Srimad Bhagavatam \
+1.19.31), the date (with the year) and the place, using the facts you are given; leave out any \
+fact you are not given. Do not put them in a fixed formula: every description is built \
+differently. Vary how it opens and how the facts are woven in. You may start with the central \
+idea, a question the speaker raises, an image or story from the talk, or the speaker, \
+and give the class, date and place in the first or second sentence or at the start of a later \
+paragraph. Never open with "During a class on ..., recorded on ... in ..."; that opening is \
+used too often. Plain text, no headings, no bullet points, no hashtags, no footer, no \
+mention that it was machine transcribed. Refer to the speaker as Kadamba Kanana Swami or Maharaja.
 
 Spell Sanskrit and Bengali names and terms exactly as in the list of glossary spellings you \
 are given, and in the same way as the transcript spells them; never add or drop letters such as \
 "h" ("Caitanya", not "Chaitanya").\
+"""
+
+SHORTEN_SYSTEM = """\
+You shorten the title of a recording of Kadamba Kanana Swami. Keep its main point and its \
+spelling of names. The new title has 2 to 5 words, in sentence case (capital letters only for \
+names), no verse numbers, no quotation marks, no colon, and is correct English. Return only \
+the new title.\
 """
 
 SCRIPTURES = {

@@ -25,7 +25,7 @@ The transcription file should be used to maximize performance. The topic(s) (gen
   - Use as few topics as the content needs; every topic must be covered by the description
   - The topics must be added to the `themes` column of the media table on Baserow, separated by a comma and a space (e.g. `Krishna Prema, Kali Yuga`)
   - Existing themes are never overwritten; a difference is proposed for review (see @SPEC.md section 6)
-- Generate a summary description for Youtube (first sentence: the recording's type, verse, date and place in natural language; names spelled as in the Sanskrit glossary)
+- Generate a summary description for Youtube (the recording's type, verse, date and place in natural language, worded and placed differently in every description, never one fixed opening sentence; names spelled as in the Sanskrit glossary)
    - Always add our Youtube footer to each description
    - the complete description must be added to the media table on Baserow
 - Generate a short and conscise title that describes the class best
@@ -62,6 +62,8 @@ The title should summarise the main point of the class. It should be enticing an
 
 ## Decisions (Edwin, 2026-11-24; the full text is in SPEC.md section 4)
 - The Claude API writes the text through the pluggable LLM provider; a local model may follow later behind the same interface.
-- The first 20 results are reviewed on the file page, then the tool works alone (with the 5% random check). A different existing value in Baserow always goes to review.
+- The first 20 results are reviewed on the file page, then the tool works alone. A different existing value in Baserow always goes to review.
 - Only a class with a verse gets the title in its filename. A recording without a verse keeps its name.
 - The footer is `docs/references/youtube-footer.txt` (`{year}` or `<current year>` is the current year).
+
+- **Overwrite existing Baserow values** (Settings, on by default; decided 2026-11-29): themes and description replace what Baserow has, only while the Baserow writes switch is on, with no review for it. Off: a different existing value goes to review.

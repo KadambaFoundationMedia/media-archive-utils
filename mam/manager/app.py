@@ -274,6 +274,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
         context["code_changed"] = stale.code_changed()
         with session_scope() as session:
             context.setdefault("counts", queries.counts(session))
+            context.setdefault("activity", queries.activity(session))
             if "rows" in context:
                 context["running"] = queries.active_jobs(session)
         if "rows" in context and "active" not in context:
@@ -651,6 +652,50 @@ def create_app(start_queue: bool = True) -> FastAPI:
         ]
         return render(request, "_resources.html", bars=shown)
 
+    @app.get("/nav/usage", response_class=HTMLResponse)
+    def nav_usage(request: Request):
+        """Dollars and tokens spent on the Claude API so far (the header; see _api_usage.html)."""
+        from mam.config import get_settings
+        from mam.helpers.llm.prices import prices_for
+        from mam.helpers.llm.usage import credit_level, usage_total
+        from mam.helpers.local_db.app_settings import tuned
+
+        settings = tuned(get_settings())
+        with session_scope() as s:
+            total = usage_total(s, prices_for(settings.llm_model))
+            credit = credit_level(s, total["cost_usd"], settings.llm_credit_usd)
+        tokens = total["input_tokens"] + total["output_tokens"]
+        compact = (
+            f"{tokens / 1e6:.2f}M"
+            if tokens >= 1e6
+            else f"{tokens / 1e3:.1f}k"
+            if tokens >= 1e3
+            else str(tokens)
+        )
+        return render(
+            request,
+            "_api_usage.html",
+            usd=f"{total['cost_usd']:,.2f}",
+            credit=credit,
+            tokens=compact,
+            tokens_in=f"{total['input_tokens']:,}",
+            tokens_out=f"{total['output_tokens']:,}",
+        )
+
+    @app.get("/nav/credit", response_class=HTMLResponse)
+    def nav_credit(request: Request):
+        """Warning about the Claude API credit, on every page (see _credit_warning.html)."""
+        from mam.config import get_settings
+        from mam.helpers.llm.prices import prices_for
+        from mam.helpers.llm.usage import credit_warning, usage_total
+        from mam.helpers.local_db.app_settings import tuned
+
+        settings = tuned(get_settings())
+        with session_scope() as s:
+            spent = usage_total(s, prices_for(settings.llm_model))["cost_usd"]
+            warning = credit_warning(s, spent, settings.llm_credit_usd)
+        return render(request, "_credit_warning.html", warning=warning)
+
     @app.get("/nav/badges", response_class=HTMLResponse)
     def nav_badges(request: Request):
         """Navbar counts, swapped out of band while jobs run (see _nav_badges.html)."""
@@ -659,6 +704,20 @@ def create_app(start_queue: bool = True) -> FastAPI:
     @app.get("/jobs", response_class=HTMLResponse)
     def jobs_page(request: Request):
         return render(request, "jobs.html", **_jobs_context(request))
+
+    @app.get("/jobs/activity", response_class=HTMLResponse)
+    def jobs_activity(request: Request):
+        """Polled by the live message: which tool is doing what."""
+        with session_scope() as session:
+            data = queries.activity(session)
+        return render(request, "_activity.html", activity=data)
+
+    @app.get("/nav/status", response_class=HTMLResponse)
+    def nav_status(request: Request):
+        """The status banner shown on every page (see _status_banner.html)."""
+        with session_scope() as session:
+            data = queries.activity(session)
+        return render(request, "_status_banner.html", activity=data)
 
     @app.get("/jobs/rows", response_class=HTMLResponse)
     def jobs_rows(request: Request):

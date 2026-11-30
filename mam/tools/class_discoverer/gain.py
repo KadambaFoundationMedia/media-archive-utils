@@ -19,6 +19,14 @@ log = logging.getLogger(__name__)
 TOOL = "class-discoverer"
 
 
+def _measuring(audio: Path):
+    """Progress of the first measurement (2 to 15% of the loudness step)."""
+    from mam.helpers.audio_optimizer import probe
+    from mam.helpers.audio_optimizer.loudness import progress_stage
+
+    return progress_stage(probe(audio).duration, 0.02, 0.15)
+
+
 def apply_gain(
     session: Session, record: m.MediaFile, audio: Path, settings: Settings, *, dry_run: bool
 ) -> dict[str, Any]:
@@ -29,11 +37,15 @@ def apply_gain(
     if media_kind(audio) == "video":
         # a video file is never edited (SPEC.md section 4); its sound is only read
         return {"applied": False, "reason": "video file: never edited"}
-    before = measure(audio)
+    before = measure(audio, _measuring(audio))
     if before.meets_target():
         return {"applied": False, "before": before.integrated, "reason": "already at the target"}
     tmp = audio.with_name(f".{audio.stem}.gain{audio.suffix}")
-    result = normalize_whole(audio, tmp, dry_run=dry_run)
+    try:
+        result = normalize_whole(audio, tmp, dry_run=dry_run, before=before)
+    except BaseException:  # also a stopped job: leave no hidden temporary file behind
+        tmp.unlink(missing_ok=True)
+        raise
     info = {
         "applied": not dry_run,
         "before": result.before.integrated,

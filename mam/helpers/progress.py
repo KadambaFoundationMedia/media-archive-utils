@@ -21,10 +21,16 @@ Reporter = Callable[[str, float | None], None]
 _reporter: ContextVar[Reporter | None] = ContextVar("mam_progress_reporter", default=None)
 
 
-def report(step: str, fraction: float | None = None) -> None:
-    """Say what the job is doing now; `fraction` (0 to 1) is how far the whole job is."""
+def report(step: str, fraction: float | None = None, *, safe_to_stop: bool = True) -> None:
+    """Say what the job is doing now; `fraction` (0 to 1) is how far the whole job is.
+
+    Pass `safe_to_stop=False` for a step that comes after files were changed: a stopped job
+    must finish there, so that the change is recorded.
+    """
     reporter = _reporter.get()
-    if reporter is not None:
+    if reporter is None:
+        return
+    with contextlib.nullcontext() if safe_to_stop else uninterruptible():
         reporter(step, None if fraction is None else max(0.0, min(1.0, fraction)))
 
 
@@ -80,9 +86,30 @@ def clear_cancel(job_id: int) -> None:
         _kill_hooks.pop(job_id, None)
 
 
+_protected: ContextVar[bool] = ContextVar("mam_job_protected", default=False)
+
+
+@contextmanager
+def uninterruptible() -> Iterator[None]:
+    """A stretch of work that must finish once begun (the bookkeeping after a file was
+    written): Stop does not interrupt it, and nothing in it is killed."""
+    token = _protected.set(True)
+    try:
+        yield
+    finally:
+        _protected.reset(token)
+
+
+def is_protected() -> bool:
+    """Inside a stretch of work that a stopped job must finish."""
+    return _protected.get()
+
+
 def check_cancelled() -> None:
     """Raise `JobCancelled` when the running job was stopped (does nothing outside a job)."""
     job_id = _job_id.get()
+    if _protected.get():
+        return
     if job_id is not None and job_id in _cancelled:
         raise JobCancelled("Stopped by the operator")
 
@@ -91,7 +118,7 @@ def kill_on_stop(kill: Callable[[], None]) -> None:
     """Like `killable`, without a block: `kill` stays registered until the job ends (killing a
     program that has already finished does nothing). Pair it with `check_cancelled()`."""
     job_id = _job_id.get()
-    if job_id is None:
+    if job_id is None or _protected.get():
         return
     with _lock:
         _kill_hooks.setdefault(job_id, set()).add(kill)
@@ -108,7 +135,7 @@ def killable(kill: Callable[[], None]) -> Iterator[None]:
     killed never passes for one that failed or finished.
     """
     job_id = _job_id.get()
-    if job_id is None:
+    if job_id is None or _protected.get():
         yield
         return
     with _lock:

@@ -238,7 +238,7 @@ def test_renamer_run_copies_flags_and_reviews(client, archive, reference, no_bas
         assert rec.status == "Renamer Done" and rec.current_name == moved.name
         assert s.get(m.Review, review.id).outcome == "edited"
     assert len(no_baserow) == 2  # written once approved
-    assert no_baserow[0]["live"] is False and no_baserow[1]["live"] is True  # approval is live
+    assert no_baserow[0]["live"] is False and no_baserow[1]["live"] is False  # switch off
 
 
 def test_approving_a_review_in_the_pipeline_says_that_the_next_tool_runs(
@@ -573,7 +573,7 @@ def ids_of_review(review_id):
         return s.get(m.Review, review_id).media_file_id
 
 
-def test_approve_writes_baserow_live_even_in_dry_run_mode(
+def test_approve_writes_baserow_when_the_switch_is_on(
     client, archive, reference, settings, monkeypatch
 ):
     import httpx
@@ -599,7 +599,10 @@ def test_approve_writes_baserow_live_even_in_dry_run_mode(
         review_id = s.scalars(select(m.Review.id)).one()
         # the run itself did not write (the Baserow writes switch is off)
         assert not s.scalars(select(m.BaserowWriteLog)).all()
-    assert "writes the media row live" in client.get(f"/details/{ids_of_review(review_id)}").text
+    assert "Baserow writes is on" in client.get(f"/details/{ids_of_review(review_id)}").text
+    from mam.helpers.local_db.app_settings import set_baserow_writes
+
+    set_baserow_writes(True)
     with respx.mock(base_url="https://baserow.test/api/database") as api:
         create = api.post("/rows/table/1/").mock(return_value=httpx.Response(200, json={"id": 999}))
         response = client.post(
@@ -1060,10 +1063,9 @@ def test_speech_only_option_autosaves_on_the_settings_page(client):
 def test_settings_page_options_autosave(client):
     page = client.get("/settings")
     assert page.status_code == 200
-    assert "Random check rate" in page.text and "Transcription workers" in page.text
-    ok = client.post("/settings/option/spot_check_rate", data={"value": "0.1"})
+    assert "Random check rate" not in page.text and "Transcription workers" in page.text
+    ok = client.post("/settings/option/operator_name", data={"value": "Edwin Test"})
     assert "saved" in ok.text
-    assert 'value="0.1"' in client.get("/settings").text
     bad = client.post("/settings/option/vedabase_delay_s", data={"value": "3"})
     assert "At least 10" in bad.text
     assert "Recorder file name prefixes" in page.text
@@ -1090,7 +1092,7 @@ def _queue_renamer(client):
 def test_stop_one_file_cancels_its_queued_job_and_restores_the_status(client, archive):
     first, second = _queue_renamer(client)
     page = client.get("/", params={"status": "__all"}).text
-    assert f'hx-post="/files/{first}/stop"' in page and "Stop processing" in page
+    assert f'hx-post="/files/{first}/stop"' not in page  # the icon is only for running jobs
     assert client.post(f"/files/{first}/stop", headers={"HX-Request": "true"}).status_code == 204
     with session_scope() as s:
         assert s.get(m.MediaFile, first).status == "Not processed"
@@ -1182,4 +1184,308 @@ def test_the_stop_icon_is_only_in_the_live_message_and_next_to_files(client, arc
     assert 'id="nav-stop"' not in client.get("/").text
     assert 'hx-post="/jobs/cancel"' not in client.get("/").text
     page = client.get("/", params={"msg": "Renamer: 1 file(s) queued", "live": 1}).text
-    assert 'class="flash-stop ms-2" hidden' in page  # no job is running: the icon is hidden
+    # no job is running: the icon is hidden
+    assert 'class="flash-stop flex-shrink-0" hidden' in page
+
+
+def test_stop_during_the_gain_encode_leaves_no_temporary_file(tmp_path, monkeypatch):
+    import mam.tools.class_discoverer.gain as gain_mod
+    from mam.errors import JobCancelled
+
+    (tmp_path / "gain").mkdir()
+    audio = tmp_path / "gain" / "x.mp3"
+    audio.write_bytes(b"x")
+
+    class Before:
+        integrated = -30.0
+
+        def meets_target(self):
+            return False
+
+    monkeypatch.setattr(gain_mod, "measure", lambda path, on_time=None: Before())
+    monkeypatch.setattr(gain_mod, "_measuring", lambda path: None)
+    monkeypatch.setattr(gain_mod, "media_kind", lambda path: "audio")
+
+    def stopped(src, tmp, dry_run, before=None):
+        tmp.write_bytes(b"partial")  # a first pass was written, the next was stopped
+        raise JobCancelled("stop")
+
+    monkeypatch.setattr(gain_mod, "normalize_whole", stopped)
+    with pytest.raises(JobCancelled):
+        gain_mod.apply_gain(None, None, audio, None, dry_run=False)
+    assert [p.name for p in audio.parent.iterdir()] == ["x.mp3"]
+
+
+# ------------------------------------------------------------- what the running job is doing
+def _spy_steps(monkeypatch):
+    steps: list[str] = []
+    real = JobQueue._reporter
+
+    def spy(self, job_id):
+        write = real(self, job_id)
+
+        def record(step, fraction):
+            steps.append(step)
+            write(step, fraction)
+
+        return record
+
+    monkeypatch.setattr(JobQueue, "_reporter", spy)
+    return steps
+
+
+def _import_one(client, name):
+    client.post("/import", data={"root": 0, "path": ""}, follow_redirects=False)
+    run_queue()
+    with session_scope() as s:
+        return next(f.id for f in s.scalars(select(m.MediaFile)) if f.original_path.endswith(name))
+
+
+CLEAN = "KKS_S.B. 1.19.30_28.8.11_Oslo_ .mp3"
+
+
+@pytest.mark.parametrize(
+    ("dry_run", "expected"),
+    [
+        (
+            False,
+            [
+                "Reading the name, folders and tags",
+                "Copying and renaming the file",
+                "Writing the ID3 tags",
+                "Writing the Baserow row",
+            ],
+        ),
+        (True, ["Reading the name, folders and tags", "Working out the new name"]),
+    ],
+)
+def test_the_renamer_says_what_it_is_doing(
+    client, archive, reference, no_baserow, monkeypatch, dry_run, expected
+):
+    file_id = _import_one(client, CLEAN)
+    steps = _spy_steps(monkeypatch)
+    with session_scope() as s:
+        enqueue(s, "renamer", [file_id], dry_run=dry_run)
+    run_queue()
+    assert steps == expected
+
+
+def test_stop_before_the_renamer_copies_changes_nothing(
+    client, archive, reference, no_baserow, settings, monkeypatch
+):
+    from mam.tools.renamer import tool as renamer
+
+    file_id = _import_one(client, CLEAN)
+    queue = JobQueue()
+    real = renamer.resolver
+
+    def stop_then_resolve(*args):
+        queue.cancel_jobs(file_id)  # pressed while the name is being read
+        return real(*args)
+
+    monkeypatch.setattr(renamer, "resolver", stop_then_resolve)
+    with session_scope() as s:
+        enqueue(s, "renamer", [file_id], dry_run=False)
+    job_id = queue.claim("io")
+    queue.execute(job_id)
+    assert not [p for p in settings.media_processed_files_path.rglob("*") if p.is_file()]
+    with session_scope() as s:
+        assert s.get(m.Job, job_id).state == "cancelled"
+        assert s.get(m.MediaFile, file_id).processed_path is None
+
+
+def test_stop_after_the_renamer_copied_lets_it_finish(
+    client, archive, reference, no_baserow, monkeypatch
+):
+    from mam.tools.renamer import tool as renamer
+
+    file_id = _import_one(client, CLEAN)
+    queue = JobQueue()
+    real = renamer.apply_tags
+
+    def stop_then_tag(*args, **kwargs):
+        queue.cancel_jobs(file_id)  # pressed after the file was copied
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(renamer, "apply_tags", stop_then_tag)
+    with session_scope() as s:
+        enqueue(s, "renamer", [file_id], dry_run=False)
+    job_id = queue.claim("io")
+    queue.execute(job_id)
+    with session_scope() as s:
+        assert s.get(m.Job, job_id).state == "done"  # copied, so its record is completed
+        assert s.get(m.MediaFile, file_id).processed_path
+    assert len(no_baserow) == 1
+
+
+def test_a_new_step_is_shown_at_once(settings):
+    with session_scope() as s:
+        s.add(m.Job(tool="renamer", pool="io", state="running"))
+    with session_scope() as s:
+        job_id = s.scalar(select(m.Job.id))
+    write = JobQueue()._reporter(job_id)
+    write("Step one", None)
+    write("Step two", None)  # right after: it must not be swallowed
+    with session_scope() as s:
+        assert s.get(m.Job, job_id).step == "Step two"
+
+
+def _banner(page):
+    return page[page.index('id="flash-activity"') :].split('class="flash-stop')[0]
+
+
+def test_the_banner_says_which_tool_is_doing_what(client, archive):
+    first, second = _queue_renamer(client)
+    live = {"msg": "Full pipeline: 2 file(s) queued", "live": "1"}
+    waiting = client.get("/jobs/activity").text
+    assert "2 waiting in the queue" in waiting and 'hx-get="/jobs/activity"' in waiting
+    job_id = JobQueue().claim("io")
+    with session_scope() as s:
+        s.get(m.Job, job_id).step = "Copying and renaming the file"
+        name = s.get(m.MediaFile, first).original_path.rsplit("/", 1)[-1]
+    for text in (client.get("/jobs/activity").text, _banner(client.get("/", params=live).text)):
+        assert "Renamer: copying and renaming the file" in text
+        assert name.replace("&", "&amp;") in text and "1 waiting in the queue" in text
+    assert "Full pipeline: 2 file(s) queued" in client.get("/", params=live).text
+
+
+def test_the_banner_activity_shows_progress_and_stops_asking_when_idle(client, settings):
+    with session_scope() as s:
+        s.add(
+            m.Job(
+                tool="class-loudness",
+                pool="cpu",
+                state="running",
+                dry_run=False,
+                step="Measuring and adjusting the loudness",
+                progress=0.02,
+            )
+        )
+    text = client.get("/jobs/activity").text
+    assert "Class discoverer: measuring and adjusting the loudness (2%)" in text
+    with session_scope() as s:
+        s.execute(update(m.Job).values(state="done"))
+    idle = client.get("/jobs/activity").text
+    assert "hx-get" not in idle and "Class discoverer" not in idle
+
+
+def test_the_status_banner_is_on_every_page_while_jobs_run(client, archive):
+    """Edwin: after an approval the banner showed, then a click on Files lost it for good."""
+    _queue_renamer(client)
+    job_id = JobQueue().claim("io")
+    with session_scope() as s:
+        s.get(m.Job, job_id).step = "Copying and renaming the file"
+    for page in ("/", "/jobs", "/reviews", "/settings", "/import"):
+        text = client.get(page).text  # a plain visit: no ?msg=...&live=1
+        assert 'id="status-banner"' in text, page
+        assert "Renamer: copying and renaming the file" in text, page
+        assert "Stop processing" in text, page
+    assert "Renamer: copying and renaming the file" in client.get("/nav/status").text
+    with session_scope() as s:
+        s.execute(update(m.Job).values(state="done"))
+    idle = client.get("/").text
+    assert (
+        'id="status-banner"' in idle
+        and "alert-info" not in idle.split('id="status-banner"')[1][:400]
+    )
+
+
+def test_the_live_banner_centres_its_stop_icon_with_the_text(client, archive):
+    _queue_renamer(client)
+    page = client.get("/", params={"msg": "x", "live": "1"}).text
+    opening = page[: page.index('id="flash-live"')].rsplit("<div", 1)[1]
+    opening += page[page.index('id="flash-live"') :].split(">", 1)[0]
+    assert "d-flex" in opening and "align-items-center" in opening
+
+
+def test_short_steps_of_the_renamer():
+    from mam.manager.queries import short_step
+
+    assert short_step("Reading the name, folders and tags") == "Reading"
+    assert short_step("Copying and renaming the file") == "Copying"
+    assert short_step("Moving and renaming the file") == "Moving"
+    assert short_step("Writing the ID3 tags") == "Tags"
+    assert short_step("Writing the Baserow row") == "Baserow"
+    assert short_step("Working out the new name") == "Naming"
+
+
+def test_a_job_waits_while_the_renamer_is_still_working_on_its_file(
+    client, archive, reference, no_baserow, settings
+):
+    """The splitter queues the Renamer and the next pipeline step together; the step must not
+    read the file's path before the Renamer has renamed it (seen on the Oslo sample)."""
+    client.post("/import", data={"root": 0, "path": ""})
+    run_queue()
+    with session_scope() as s:
+        file_id = next(iter(ids(s).values()))
+        enqueue(s, "renamer", [file_id], dry_run=False)
+        enqueue(s, "class-discoverer", [file_id], dry_run=False, pipeline=True)
+    queue = JobQueue()
+    first = queue.claim("io")
+    assert first is not None
+    assert queue.claim("cpu") is None  # the loudness step waits for the running Renamer
+    queue.execute(first)
+    assert queue.claim("cpu") is not None
+
+
+def test_header_shows_what_the_claude_api_has_cost(client):
+    from mam.helpers.llm.usage import add_usage
+    from mam.helpers.local_db import session_scope
+
+    assert "$0.00" in client.get("/nav/usage").text
+    with session_scope() as s:
+        # 1,000,000 tokens in and 100,000 out at $2 / $10 per million: $3.00
+        add_usage(s, 600_000, 50_000, (2.0, 10.0))
+        add_usage(s, 400_000, 50_000, (2.0, 10.0))
+    page = client.get("/nav/usage").text
+    assert "$3.00" in page and "\u20ac" not in page
+
+
+def test_credit_warning_banner(client):
+    from mam.helpers.llm.claude import is_credit_error
+    from mam.helpers.llm.usage import add_usage, set_credit_alert
+    from mam.helpers.local_db import session_scope
+    from mam.helpers.local_db.app_settings import set_option
+
+    assert is_credit_error(400, "Your credit balance is too low to access the Anthropic API.")
+    assert not is_credit_error(400, "max_tokens: too large")
+    assert not is_credit_error(500, "credit balance")
+    assert client.get("/nav/credit").text.strip() == ""
+    set_option("llm_credit_usd", "10")
+    with session_scope() as s:
+        add_usage(s, 3_000_000, 100_000, (2.0, 10.0))  # $7
+    assert "almost used up" not in client.get("/nav/credit").text
+    with session_scope() as s:
+        add_usage(s, 1_000_000, 0, (2.0, 10.0))  # $9
+    assert "almost used up" in client.get("/nav/credit").text
+    with session_scope() as s:
+        set_credit_alert(s, True)
+    assert "credit is used up" in client.get("/nav/credit").text
+    with session_scope() as s:
+        set_credit_alert(s, False)
+    assert "credit is used up" not in client.get("/nav/credit").text
+
+
+def test_header_credit_icon_colors(client):
+    from mam.helpers.llm.usage import add_usage, set_credit_alert
+    from mam.helpers.local_db import session_scope
+    from mam.helpers.local_db.app_settings import set_option
+
+    assert "credit-none" in client.get("/nav/usage").text
+    set_option("llm_credit_usd", "10")
+    with session_scope() as s:
+        add_usage(s, 1_000_000, 0, (2.0, 10.0))  # $2 of $10
+    assert "credit-green" in client.get("/nav/usage").text
+    with session_scope() as s:
+        add_usage(s, 2_000_000, 0, (2.0, 10.0))  # $6
+    assert "credit-lime" in client.get("/nav/usage").text
+    with session_scope() as s:
+        add_usage(s, 1_000_000, 0, (2.0, 10.0))  # $8
+    assert "credit-orange" in client.get("/nav/usage").text
+    with session_scope() as s:
+        add_usage(s, 1_000_000, 0, (2.0, 10.0))  # $10
+    assert "credit-red" in client.get("/nav/usage").text
+    set_option("llm_credit_usd", "100")
+    with session_scope() as s:
+        set_credit_alert(s, True)
+    assert "credit-red" in client.get("/nav/usage").text

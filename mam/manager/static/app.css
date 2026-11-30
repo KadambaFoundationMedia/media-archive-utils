@@ -273,6 +273,9 @@
 
 /* Stop processing: a red circle-stop icon, no button frame (file list, live message, Jobs page) */
 .btn-stop {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle; /* level with the text beside it */
   background: none;
   border: 0;
   padding: 0 0.15rem;
@@ -281,4 +284,17 @@
   color: var(--bs-danger);
   cursor: pointer;
 }
+#flash-live .btn-close { top: 50%; transform: translateY(-50%); } /* level with the Stop icon */
 .btn-stop:hover, .btn-stop:focus-visible { color: var(--bs-danger-text-emphasis, var(--bs-danger)); transform: scale(1.12); }
+.mam-usage { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Credit level icon next to the API usage: green, light green, orange, red (neutral without a credit) */
+.credit-icon { margin-right: .35rem; }
+.credit-none { color: var(--bs-secondary-color); }
+[data-bs-theme="light"] .credit-green { color: #1b6e2d; }
+[data-bs-theme="light"] .credit-lime { color: #5b7c00; }
+[data-bs-theme="light"] .credit-orange { color: #a35200; }
+[data-bs-theme="light"] .credit-red { color: #b3261e; }
+[data-bs-theme="dark"] .credit-green { color: #6fdc8c; }
+[data-bs-theme="dark"] .credit-lime { color: #c4e86a; }
+[data-bs-theme="dark"] .credit-orange { color: #ffb15c; }
+[data-bs-theme="dark"] .credit-red { color: #ffb4ab; }

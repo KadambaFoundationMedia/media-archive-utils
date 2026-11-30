@@ -40,8 +40,9 @@ def test_check_keeps_good_content():
 def test_topics_over_two_words_or_five_are_dropped():
     c = check({**GOOD, "topics": ["a b c", "One", "Two", "Three", "Four", "Five", "Six", "one"]})
     assert c.topics == ["One", "Two", "Three", "Four", "Five"]
-    assert any("more than 2 words" in p for p in c.problems)
-    assert any("first 5" in p for p in c.problems)
+    assert any("more than 2 words" in p for p in c.dropped)
+    assert any("first 5" in p for p in c.dropped)
+    assert not c.problems  # a dropped topic is no reason for a review (decided 2026-11-29)
 
 
 def test_long_title_is_cut_for_the_filename():
@@ -93,7 +94,7 @@ def test_evidence_title_follows_the_renamer_rule():
     ev = content.evidence_for(
         "BG-2-51-Dont-waste-time", VerseRef.from_what("BG-2-51"), "Don't waste"
     )
-    assert ev["what"] == "BG-2-51-Dont-waste-time" and ev["title"] == "BG 2.51 Dont waste"
+    assert ev["what"] == "BG-2-51-Dont-waste-time" and ev["title"] == "BG 2.51 - Dont waste"
 
 
 # ------------------------------------------------------------------- the job
@@ -101,16 +102,16 @@ class FakeProvider:
     name, model = "fake", "fake-1"
 
     def __init__(self, answers):
-        self.answers, self.calls = list(answers), []
+        self.answers, self.calls, self.billed = list(answers), [], []
 
     def complete(self, system, user, *, max_tokens=4000):
         self.calls.append(user)
+        self.billed.append((1000, 200))  # the API bills every answer, usable or not
         return LLMReply(self.answers.pop(0), "fake", "fake-1", 1000, 200)
 
 
 @pytest.fixture
 def prepared(settings, monkeypatch, reference, no_baserow):
-    monkeypatch.setenv("SPOT_CHECK_RATE", "0")
     monkeypatch.setenv("CONTENT_REVIEW_FIRST", "0")
     get_settings.cache_clear()
     monkeypatch.setattr(content, "VedabaseClient", lambda settings=None: object())
@@ -176,6 +177,42 @@ def test_second_run_uses_the_cache(prepared):
 def test_a_bad_answer_is_retried_once(prepared):
     rid, provider = prepared(answers=("not json", json.dumps(GOOD)))
     assert run(rid).state == "done" and len(provider.calls) == 2
+
+
+def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared):
+    long = {**GOOD, "title": "The swollen ego and the cloud over Krishna"}
+    rid, provider = prepared(answers=(json.dumps(long), "Cloud over Krishna"))
+    out = run(rid)
+    assert out.state == "done", out.summary
+    assert len(provider.calls) == 2 and "swollen ego" in provider.calls[1]
+    with session_scope() as s:
+        assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Cloud over Krishna"
+        job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
+        assert job.params["evidence"]["what"].endswith("Cloud-over-Krishna")
+
+
+def test_a_title_that_stays_too_long_still_goes_to_review(prepared):
+    long = {**GOOD, "title": "The swollen ego and the cloud over Krishna"}
+    rid, _ = prepared(
+        answers=(json.dumps(long), "Still the swollen ego and the cloud over Krishna")
+    )
+    assert run(rid).state == "review"
+
+
+def test_every_billed_answer_counts_also_the_unusable_ones(prepared):
+    """The Anthropic Console bills a refused, cut off or unusable answer too: the header total
+    must include them (they are never stored in the cache)."""
+    from mam.helpers.llm.usage import usage_total
+
+    rid, _ = prepared(answers=("not json", json.dumps(GOOD)))
+    run(rid)
+    with session_scope() as s:
+        total = usage_total(s, (2.0, 10.0))
+    assert (total["input_tokens"], total["output_tokens"]) == (2000, 400)  # both calls
+    assert total["cost_usd"] == pytest.approx(2000 * 2 / 1e6 + 400 * 10 / 1e6)
+    run(rid)  # the answer is cached now: nothing is billed again
+    with session_scope() as s:
+        assert usage_total(s, (2.0, 10.0))["input_tokens"] == 2000
 
 
 def test_two_bad_answers_fail_the_job(prepared):
@@ -329,7 +366,7 @@ def test_broad_themes_are_dropped():
     broad = broad_set("Krishna Consciousness, Devotion")
     c = check({**GOOD, "topics": ["krishna-consciousness", "Humble Inquiry"]}, broad)
     assert c.topics == ["Humble Inquiry"]
-    assert any("broad themes" in p for p in c.problems)
+    assert any("broad themes" in p for p in c.dropped) and not c.problems
 
 
 def test_description_must_name_place_and_year():
@@ -455,13 +492,25 @@ def test_trial_review_shows_the_values_already_in_baserow(in_review):
         assert review.proposal["conflicts"]["media_description"][0] == "Old text."
 
 
+def test_approval_with_the_switch_off_writes_nothing(in_review):
+    msg, _ = approve(use_new={"themes", "description"})
+    assert "logged only" in msg
+    assert RowClient.row["themes"] == "Old theme"
+
+
 def test_approval_says_what_baserow_kept(in_review):
+    from mam.helpers.local_db.app_settings import set_baserow_writes
+
+    set_baserow_writes(True)
     msg, _ = approve()
     assert "keeps its own themes and description" in msg and "written" not in msg
     assert RowClient.row["themes"] == "Old theme"
 
 
 def test_approval_says_what_was_written_and_what_kept(in_review):
+    from mam.helpers.local_db.app_settings import set_baserow_writes
+
+    set_baserow_writes(True)
     msg, _ = approve(use_new={"themes"})
     assert "themes written (row 5)" in msg and "keeps its own description" in msg
     assert RowClient.row["themes"] == "Krishna Prema, Kali Yuga, Humility"
@@ -530,3 +579,77 @@ def test_the_title_rename_keeps_the_content_discoverer_status(prepared):
 def test_footer_accepts_current_year_as_the_spec_writes_it(tmp_path):
     out = youtube_description("x", tmp_path / "none", date(2031, 1, 1), "© <current year> X")
     assert out.endswith("© 2031 X")
+
+
+def test_baserow_write_does_not_hold_the_callers_database_lock(prepared, monkeypatch):
+    """A page Save changed the record and then wrote to Baserow, whose log uses its own session:
+    that was 'database is locked' (2026-11-29). write_content releases the caller's session."""
+    from mam.tools.content_discoverer.tool import write_content
+
+    rid, _ = prepared()
+    seen = {}
+
+    class Client:
+        media_table = 1
+
+        def __init__(self, settings=None):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def update_row(self, *a, **k):
+            with session_scope() as other:  # like BaserowClient._log
+                other.add(
+                    m.BaserowWriteLog(table_id=1, row_id=5, action="update", tool="t", dry_run=True)
+                )
+            seen["logged"] = True
+            return type("R", (), {"row_id": 5, "dry_run": True, "conflicts": {}})()
+
+    monkeypatch.setattr("mam.helpers.baserow.BaserowClient", Client)
+    with session_scope() as s:
+        s.connection().exec_driver_sql("PRAGMA busy_timeout=200")
+        record = s.get(m.MediaFile, rid)
+        record.baserow_row_id = 5
+        record.meta = {**(record.meta or {}), "touched": True}  # a pending change in this session
+        s.flush()  # the page's save() has already written: this session holds the lock
+        write_content(record, {"themes": "x"}, get_settings(), dry_run=True)
+    assert seen.get("logged")
+
+
+@pytest.mark.parametrize(("setting", "replaced"), [("true", True), ("false", False)])
+def test_overwrite_setting_decides_whether_baserow_values_are_replaced(
+    prepared, monkeypatch, setting, replaced
+):
+    """Decided 2026-11-29: "Overwrite existing Baserow values" (default on)."""
+    monkeypatch.setenv("CONTENT_OVERWRITE_BASEROW", setting)
+    get_settings.cache_clear()
+    seen = {}
+
+    def fake_write(record, values, settings, *, dry_run, live=False, overwrite=frozenset()):
+        seen["overwrite"] = set(overwrite)
+        return {"action": "update", "row_id": 1, "dry_run": False, "conflicts": {}}
+
+    monkeypatch.setattr(content, "write_content", fake_write)
+    rid, _ = prepared()
+    outcome = run(rid)
+    assert outcome.state == "done"
+    assert seen["overwrite"] == ({"themes", "media_description"} if replaced else set())
+
+
+def test_credit_refusal_sets_and_clears_the_alert(tmp_path):
+    from types import SimpleNamespace
+
+    from mam.helpers.llm import count_billed
+    from mam.helpers.llm.usage import credit_alert
+
+    with session_scope() as s:
+        provider = SimpleNamespace(billed=[], credit_low=True)
+        count_billed(s, provider)
+        assert credit_alert(s)
+        provider.credit_low = False
+        count_billed(s, provider)
+        assert not credit_alert(s)

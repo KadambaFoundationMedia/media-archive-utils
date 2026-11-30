@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from mam.config import Settings, get_settings
 from mam.errors import JobCancelled
@@ -23,7 +23,13 @@ from mam.helpers.local_db import models as m
 from mam.helpers.local_db.app_settings import tuned
 from mam.helpers.local_db.db import session_scope
 from mam.helpers.local_db.repo import set_status
-from mam.helpers.progress import bound_job, clear_cancel, reporting, request_cancel
+from mam.helpers.progress import (
+    bound_job,
+    clear_cancel,
+    is_protected,
+    reporting,
+    request_cancel,
+)
 from mam.manager.tools import PIPELINE_ORDER, TOOLS, JobContext, ToolOutcome, next_in_pipeline
 from mam.statuses import PROCESSING, QUEUED, is_busy
 
@@ -293,9 +299,23 @@ class JobQueue:
     # ----------------------------------------------------------------- jobs
     def claim(self, pool: str) -> int | None:
         with self._claim_lock, session_scope() as session:
+            # A step waits while an earlier Renamer job of the same file is queued or running:
+            # the Renamer renames the file, and a step that read the path first would open a
+            # file that is gone (the splitter queues both at once).
+            earlier = aliased(m.Job)
+            renaming = (
+                select(earlier.id)
+                .where(
+                    earlier.media_file_id == m.Job.media_file_id,
+                    earlier.tool == "renamer",
+                    earlier.state.in_(("queued", "running")),
+                    earlier.id < m.Job.id,
+                )
+                .exists()
+            )
             job_id = session.scalar(
                 select(m.Job.id)
-                .where(m.Job.pool == pool, m.Job.state == "queued")
+                .where(m.Job.pool == pool, m.Job.state == "queued", ~renaming)
                 .order_by(m.Job.id)
                 .limit(1)
             )
@@ -388,20 +408,23 @@ class JobQueue:
             _restore_status(session, follower)
 
     def _reporter(self, job_id: int):
-        """Writes what the running job is doing to the job row, a few times a second at most.
+        """Writes what the running job is doing to the job row: a new step at once, progress
+        within a step a few times a second at most.
 
         It uses its own short transaction and never fails the job: a busy database only means
         one update is skipped.
         """
-        last = [0.0]
+        last: list = [0.0, None]  # when and which step was written last
 
         def write(step: str, fraction: float | None) -> None:
             if job_id in self.stop_requested:
-                raise JobCancelled("Stopped by the operator")
+                if not is_protected():
+                    raise JobCancelled("Stopped by the operator")
+                return  # it has to finish first; the row keeps saying "Stopping"
             moment = time.monotonic()
-            if moment - last[0] < 0.3:
-                return
-            last[0] = moment
+            if step == last[1] and moment - last[0] < 0.3:
+                return  # only the percentage moved: not worth a write
+            last[:] = moment, step
             try:
                 with session_scope() as session:
                     session.execute(

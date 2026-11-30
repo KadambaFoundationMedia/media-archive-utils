@@ -4,13 +4,12 @@ Decisions (Edwin, 2026-11-24, see SPEC.md section 4):
 - The Claude API writes the text (pluggable provider, results cached by input and prompt version).
 - Existing themes or descriptions in Baserow are never overwritten: a difference goes to review.
 - The first N results (Settings: content_review_first, default 0 = never) go to review, then
-  it works alone, with the 5% random check.
+  it works alone.
 """
 
 from __future__ import annotations
 
 import logging
-import random
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -20,7 +19,14 @@ from sqlalchemy.orm import Session
 
 from mam.config import Settings
 from mam.errors import MamError, VedabaseError
-from mam.helpers.llm import LLMError, cached_reply, get_provider, store_reply
+from mam.helpers.llm import (
+    LLMError,
+    cached_reply,
+    count_billed,
+    get_provider,
+    start_counting,
+    store_reply,
+)
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.repo import set_status
 from mam.helpers.progress import report
@@ -36,6 +42,7 @@ from mam.tools.content_discoverer.validate import (
     broad_set,
     check,
     filename_words,
+    title_fits,
     usable,
     youtube_description,
 )
@@ -86,11 +93,14 @@ def plan_name(
     return new, f"The title is added to the filename: {new}."
 
 
+from mam.tools.renamer.titles import build_title  # noqa: E402
+
+
 def evidence_for(new_what: str, verse: VerseRef | None, title: str) -> dict[str, Any]:
     spaced = " ".join(filename_words(title).split("-"))
     return {
         "what": new_what,
-        "title": f"{verse.readable} {spaced}".strip() if verse else spaced,
+        "title": build_title(verse.readable if verse else None, spaced),
         "source": TOOL,
     }
 
@@ -133,11 +143,29 @@ def recording_facts(record: m.MediaFile, ref: VerseRef | None) -> dict[str, str]
 def cost_usd(settings: Settings, usage: dict[str, Any]) -> float | None:
     if usage.get("cached") or not usage.get("input_tokens"):
         return None
+    from mam.helpers.llm.prices import prices_for
+
+    price_in, price_out = prices_for(settings.llm_model)
     return round(
-        usage["input_tokens"] * settings.llm_price_in / 1e6
-        + (usage.get("output_tokens") or 0) * settings.llm_price_out / 1e6,
+        usage["input_tokens"] * price_in / 1e6
+        + (usage.get("output_tokens") or 0) * price_out / 1e6,
         4,
     )
+
+
+def shorten_title(session: Session, provider: Any, title: str, usage: dict[str, Any]) -> str:
+    """Ask the model for a shorter version of a title that does not fit a filename (cached). The
+    original is kept when the answer is no better: it then goes to review as before."""
+    cached = cached_reply(session, provider, P.SHORTEN_VERSION, P.SHORTEN_SYSTEM, title)
+    reply = cached or provider.complete(P.SHORTEN_SYSTEM, title, max_tokens=100)
+    short = reply.text.strip().splitlines()[0].strip().strip("\"'“”") if reply.text.strip() else ""
+    if not short or not title_fits(short):
+        return title
+    if cached is None:
+        store_reply(session, P.SHORTEN_VERSION, P.SHORTEN_SYSTEM, title, reply)
+        session.commit()
+    usage["shortened_from"] = title
+    return short
 
 
 def ask(
@@ -157,27 +185,35 @@ def ask(
         check_facts["place"] = check_facts["place"].split(",")[0].strip()
     usage: dict[str, Any] = {"model": provider.model, "cached": False}
     last_problem = ""
-    for attempt in (1, 2):
-        reply = cached_reply(session, provider, P.PROMPT_VERSION, system, user)
-        if reply is not None:
-            usage["cached"] = True
-        else:
-            reply = provider.complete(system, user, max_tokens=4000)
-        try:
-            content = check(fix_content(P.parse_reply(reply.text), glossary), broad, check_facts)
-        except ValueError as exc:
-            last_problem = str(exc)
-            log.warning("Content answer %s not usable: %s", attempt, exc)
-            continue
-        if not usable(content):
-            last_problem = "; ".join(content.problems) or "empty answer"
-            continue
-        if not usage["cached"]:
-            store_reply(session, P.PROMPT_VERSION, system, user, reply)
-            session.commit()
-        usage.update(input_tokens=reply.input_tokens, output_tokens=reply.output_tokens)
-        usage["cost_usd"] = cost_usd(settings, usage)
-        return content, usage
+    start_counting(session)
+    try:
+        for attempt in (1, 2):
+            reply = cached_reply(session, provider, P.PROMPT_VERSION, system, user)
+            if reply is not None:
+                usage["cached"] = True
+            else:
+                reply = provider.complete(system, user, max_tokens=4000)
+            try:
+                data = fix_content(P.parse_reply(reply.text), glossary)
+                if data.get("title") and not title_fits(data["title"]):
+                    # Too long for a filename: the model shortens it, no review for that
+                    data["title"] = shorten_title(session, provider, str(data["title"]), usage)
+                content = check(data, broad, check_facts)
+            except ValueError as exc:
+                last_problem = str(exc)
+                log.warning("Content answer %s not usable: %s", attempt, exc)
+                continue
+            if not usable(content):
+                last_problem = "; ".join(content.problems) or "empty answer"
+                continue
+            if not usage["cached"]:
+                store_reply(session, P.PROMPT_VERSION, system, user, reply)
+                session.commit()
+            usage.update(input_tokens=reply.input_tokens, output_tokens=reply.output_tokens)
+            usage["cost_usd"] = cost_usd(settings, usage)
+            return content, usage
+    finally:
+        count_billed(session, provider)
     raise LLMError(f"The model's answer could not be used: {last_problem}")
 
 
@@ -202,12 +238,19 @@ def write_content(
     live: bool = False,
     overwrite: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Fill the media row's themes, description and youtube_desc. Runs follow the "Baserow
-    writes" switch; an approval (`live`) always writes. Only empty fields are filled; a field
-    in `overwrite` was chosen by a person."""
+    """Fill the media row's themes, description and youtube_desc. Everything follows the "Baserow
+    writes" switch (decided 2026-11-25), approvals included; `live` forces a write. Only
+    empty fields are filled; a field in `overwrite` was chosen by a person."""
+    from sqlalchemy.orm import object_session
+
     from mam.helpers.baserow import BaserowClient
     from mam.helpers.local_db.app_settings import baserow_writes_enabled
 
+    # The Baserow write log is written through its own session: release the caller's pending
+    # changes first, or SQLite answers "database is locked" (seen on a file page Save, 2026-11-29).
+    caller = object_session(record)
+    if caller is not None:
+        caller.commit()
     row_id = record.baserow_row_id
     if not row_id:
         return {
@@ -339,6 +382,7 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
         "new_what": new_what,
         "name_note": name_note,
         "problems": content.problems,
+        "dropped_topics": content.dropped,
         "usage": usage,
         "took_s": round(time.monotonic() - started, 1),
         "prompt_version": P.PROMPT_VERSION,
@@ -353,6 +397,8 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
             )
         )
     summary = f"Themes: {', '.join(content.topics)}. Title: {content.title}. {name_note}{cost}"
+    if content.dropped:
+        summary += f" Left out: {'; '.join(content.dropped)}."
     if ctx.dry_run:
         data["baserow"] = {"action": "none", "dry_run": True}
         return ToolOutcome("info", f"Would: {summary}", data)
@@ -371,13 +417,6 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
     if content.problems:
         reasons.extend(content.problems)
     spot = False
-    if not reasons and random.random() < settings.spot_check_rate:
-        spot = True
-        reasons.append(
-            "Random check, nothing is wrong: "
-            f"{settings.spot_check_rate:.0%} of the sure results are shown to you anyway. "
-            "Nothing has been written."
-        )
     meta = dict(record.meta or {})
     meta["content_discoverer"] = {**data, "run_at": datetime.now(UTC).isoformat()}
     record.meta = meta
@@ -389,7 +428,12 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
         return ToolOutcome("review", f"{summary} (needs a review)", data)
 
     # Sure: write the themes and description; a different value already in Baserow is a conflict.
-    baserow = write_content(record, values, settings, dry_run=False)
+    replace = (
+        frozenset({"themes", "media_description"})
+        if settings.content_overwrite_baserow
+        else frozenset()
+    )
+    baserow = write_content(record, values, settings, dry_run=False, overwrite=replace)
     data["baserow"] = baserow
     if baserow["conflicts"]:
         shown = ", ".join(baserow["conflicts"])
@@ -522,7 +566,7 @@ def save_content_edit(
         values,
         settings,
         dry_run=False,
-        live=True,
+        live=False,
         overwrite=frozenset(k for k, v in changed.items() if v),
     )
     return f"Themes and description: {baserow_summary(baserow)}"
@@ -571,7 +615,7 @@ def decide_review(
         values,
         settings,
         dry_run=False,
-        live=True,
+        live=False,
         overwrite=overwrite,
     )
     meta = dict(record.meta or {})

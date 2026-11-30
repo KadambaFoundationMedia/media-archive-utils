@@ -25,6 +25,7 @@ from mam.helpers.local_db.app_settings import (
 )
 from mam.helpers.local_db.db import session_scope
 from mam.helpers.local_db.repo import set_status
+from mam.helpers.progress import report
 from mam.helpers.transcriber import follow_audio
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.renamer.dates import DateValue, set_min_year
@@ -37,6 +38,12 @@ from mam.tools.renamer.knowledge import (
 from mam.tools.renamer.naming import build_name, format_where
 from mam.tools.renamer.resolve import Proposal, Resolver
 from mam.tools.renamer.tags import apply_tags
+from mam.tools.renamer.titles import (
+    differs_only_in_separator,
+    is_placeholder_title,
+    is_stem_title,
+    title_from_what,
+)
 
 log = logging.getLogger(__name__)
 TOOL = "renamer"
@@ -140,7 +147,7 @@ def write_baserow(
     live: bool = False,
 ) -> dict[str, Any]:
     """Create or update the media row. Runs follow the "Baserow writes" switch; `live` (a
-    reviewer's approval) always writes for real."""
+    person's save, only passed while the switch is on) makes their values win."""
     from mam.helpers.baserow import BaserowClient
 
     ref = get_reference()
@@ -161,6 +168,15 @@ def write_baserow(
                 # The file location always follows the file; a person's own save (live) also
                 # replaces the other values they set. Tools only fill empty fields.
                 overwrite=LOCATION_FIELDS | (PERSON_FIELDS if live else frozenset()),
+                # A title that only says the type ("SB 3.6.6 class") is completed with the
+                # content discoverer's title; a title that says more is a person's. The same words
+                # with another separator (`SB 3.6.6 Title`) are only corrected.
+                replaceable={
+                    "title": lambda old: (
+                        is_placeholder_title(old, proposal.get("original_path"), ref.matcher)
+                        or differs_only_in_separator(old, values.get("title"))
+                    )
+                },
             )
             action = "update"
         else:
@@ -284,6 +300,8 @@ def apply_tool_evidence(proposal: Proposal, evidence: dict[str, Any], ref: Refer
             verse = find_verse(value)
             if verse and verse.numbers:
                 proposal.verse_tag = verse.tag
+    if evidence.get("what") and not evidence.get("title"):
+        proposal.title = title_from_what(evidence["what"]) or proposal.title
     if evidence:
         source = evidence.get("source", "another tool")
         proposal.notes.append(
@@ -322,7 +340,10 @@ def apply_recording_kind(proposal: Proposal, record: m.MediaFile, ref: Reference
 
 
 def merge_confirmed(
-    proposal: Proposal, confirmed: dict[str, Any], evidence: dict[str, Any]
+    proposal: Proposal,
+    confirmed: dict[str, Any],
+    evidence: dict[str, Any],
+    matcher: Any = None,
 ) -> list[str]:
     """Keep what a person confirmed; fill only what is still missing.
 
@@ -335,6 +356,8 @@ def merge_confirmed(
     conflicts: list[str] = []
     for field_name in MERGED_FIELDS:
         kept, found = confirmed.get(field_name), getattr(proposal, field_name)
+        if field_name == "title" and is_stem_title(kept, proposal.original_path):
+            kept = None  # the filename stem the Renamer used as a title is nobody's decision
         if _empty(field_name, kept):
             if not _empty(field_name, found):
                 enriched.append(field_name)
@@ -402,6 +425,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
         approved = latest_approval(ctx.session, record.id)
         if approved is not None:
             confirmed = {**approved.final, "by": approved.operator}
+    report("Reading the name, folders and tags")
     res = resolver(settings)
     # The name evidence comes from the import path; the file itself (ID3 tags) is read from
     # wherever it is now, because a move or the postfix may have changed its location.
@@ -411,7 +435,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     apply_tool_evidence(proposal, evidence, res.ref)
     enriched: list[str] = []
     if confirmed:
-        enriched = merge_confirmed(proposal, confirmed, evidence)
+        enriched = merge_confirmed(proposal, confirmed, evidence, res.ref.matcher)
         if not enriched and not proposal.flags:
             unchanged = confirmed.get("final_name")
             if unchanged and record.current_name == unchanged:
@@ -429,6 +453,10 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     ctx.session.commit()
     organizer = FileOrganizer(res.ref.matcher, settings)
     move_files, postfix = renamer_move_files(), renamer_postfix()
+    if ctx.dry_run:
+        report("Working out the new name")
+    else:  # the last point where a stopped job may end: nothing has been changed yet
+        report(f"{'Moving' if move_files else 'Copying'} and renaming the file")
     origin = Path(record.original_path)
     folder, _ = organizer.target_folder(folder_what, proposal.category, origin)
     unique, other = reserve_name(record.id, folder, proposal.new_name)
@@ -461,6 +489,8 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
             f"Same name and size as an existing file; saved as {placed.dst.name}."
         )
     data = proposal.to_dict(dry_run=ctx.dry_run, final_name=placed.dst.name, target=str(placed.dst))
+    if not ctx.dry_run:
+        report("Writing the ID3 tags", safe_to_stop=False)
     tagged = apply_tags(
         placed.dst, data, res.ref, dry_run=ctx.dry_run, media_file_id=record.id, tool=TOOL
     )
@@ -513,6 +543,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
                     )
                 )
         if not proposal.flags:
+            report("Writing the Baserow row", safe_to_stop=False)
             data["baserow"] = write_baserow(record, data, placed.dst, settings, dry_run=False)
     else:
         data["baserow"] = {
@@ -543,7 +574,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
         )
     for warning in placed.warnings:
         summary += f"; {warning}"
-    if tagged["tags"]:
+    if tagged["tags"] and (ctx.dry_run or tagged["written"]):
         summary += "; tags " + ("would be written" if ctx.dry_run else "written")
     if tagged["warning"]:
         summary += f"; {tagged['warning']}"

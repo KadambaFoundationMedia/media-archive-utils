@@ -5,7 +5,7 @@ The editable **filename** and the media table fields share their values:
   holds the suggested text) from it;
 - editing Date, Place or Country rewrites that part of the filename.
 
-Saving renames the processed copy, writes the media row live (a person's decision) and
+Saving renames the processed copy, writes the media row when the Baserow writes switch is on and
 records the values as *confirmed*, so later Renamer runs keep them and only fill gaps.
 """
 
@@ -35,6 +35,7 @@ from mam.tools.renamer.knowledge import (
 from mam.tools.renamer.naming import build_name, format_where, problems
 from mam.tools.renamer.parse import parser_from_settings
 from mam.tools.renamer.tags import apply_tags
+from mam.tools.renamer.titles import build_title, is_stem_title, title_from_what
 
 log = logging.getLogger(__name__)
 
@@ -97,11 +98,7 @@ def parse_filename(name: str, ref: Reference) -> dict[str, Any]:
     raw_place = parsed.where_raw or (parsed.places[0].display if parsed.places else "")
     place = exact_place(raw_place, ref)
     match = ref.matcher.match(what)
-    title_words = " ".join(parsed.what_words)
-    if parsed.verse:
-        title = f"{parsed.verse.readable} {title_words}".strip()
-    else:
-        title = title_words
+    title = build_title(parsed.verse.readable if parsed.verse else None, parsed.what_words)
     return {
         "when": when,
         "what": what,
@@ -196,7 +193,9 @@ def check(values: dict[str, Any], ext: str, ref: Reference | None = None) -> dic
     }
 
 
-def remember_place_country(place: Place | None, cc: str | None, ref: Reference) -> dict[str, Any]:
+def remember_place_country(
+    place: Place | None, cc: str | None, ref: Reference, write: bool = True
+) -> dict[str, Any]:
     """Add a place and its country to the Baserow place_country table (a person's save).
 
     No row yet: create it. A row without a country: fill it in. A row with another country
@@ -217,6 +216,8 @@ def remember_place_country(place: Place | None, cc: str | None, ref: Reference) 
     if row and row.get("cc"):
         return {"action": "none" if row["cc"] == cc else "kept", "row_id": row["id"]}
     values = {"place_location": place.name, "country": country, "ccTLD": cc}
+    if not write:
+        return {"action": "none", "reason": "Baserow writes are off", **values}
     try:
         with BaserowClient() as client:
             table = client.place_country_table
@@ -234,10 +235,30 @@ def remember_place_country(place: Place | None, cc: str | None, ref: Reference) 
     return {"action": "update" if row else "create", "row_id": result.row_id, **values}
 
 
+def _with_new_evidence(
+    confirmed: dict[str, Any] | None, proposal: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """The confirmed values, but where they have no WHAT and a later run found one (another
+    tool's evidence), the later WHAT, filename, category, tag and title: otherwise approving a
+    review would rename the file back to the older name (seen on 2008-01-04-2, 2026-11-29)."""
+    if not confirmed or not proposal:
+        return confirmed or proposal
+    if confirmed.get("what") or not proposal.get("what"):
+        return confirmed
+    merged = dict(confirmed)
+    for key in ("what", "category", "verse_tag", "title", "languages"):
+        if proposal.get(key):
+            merged[key] = proposal[key]
+    name = proposal.get("new_name")
+    if name:
+        merged["final_name"] = merged["new_name"] = name
+    return merged
+
+
 def initial_values(record: m.MediaFile) -> dict[str, Any]:
     """Form values: the confirmed values, else the last Renamer proposal, else the filename."""
     meta = record.meta or {}
-    source = meta.get("confirmed") or meta.get("proposal")
+    source = _with_new_evidence(meta.get("confirmed"), meta.get("proposal"))
     ref = get_reference()
     if not source and record.original_path:
         from mam.tools.renamer.tool import resolver
@@ -252,6 +273,8 @@ def initial_values(record: m.MediaFile) -> dict[str, Any]:
     )
     derived = parse_filename(filename, ref)
     title = source.get("title") or derived["title"]
+    if source.get("what") and is_stem_title(title, record.original_path):
+        title = title_from_what(source["what"]) or title  # the file stem is no title
     # A title the Renamer suggested may follow the filename; a title someone saved may not.
     auto_title = derived["title"] if meta.get("confirmed") else title
     return {
@@ -279,7 +302,7 @@ def save(
     operator: str,
     review: m.Review | None = None,
 ) -> dict[str, Any]:
-    """Rename the copy, write the media row live, and confirm the values."""
+    """Rename the copy, write the media row (if the switch is on), and confirm the values."""
     from mam.tools.renamer.tool import (
         _apply_display,
         _learn_alias,
@@ -344,15 +367,18 @@ def save(
         "flags": [],
         "dry_run": False,
     }
-    # A person's decision: write the media row live, also when the Baserow switch is off,
-    # unless they chose not to create or change a row.
+    # Baserow is written only when the "Baserow writes" switch is on (decided 2026-11-25), and
+    # not when the person chose not to create or change a row. A person's own values win then.
+    from mam.helpers.local_db.app_settings import baserow_writes_enabled
+
+    writes = baserow_writes_enabled()
     if skip_row:
         data["baserow"] = {"action": "skip", "row_id": None, "dry_run": True, "skipped": True}
     else:
         data["baserow"] = write_baserow(
-            record, data, placed.dst, settings, dry_run=False, live=True
+            record, data, placed.dst, settings, dry_run=False, live=writes
         )
-    data["place_country"] = remember_place_country(place, cc, ref)
+    data["place_country"] = remember_place_country(place, cc, ref, write=writes)
     tagged = apply_tags(
         placed.dst, data, ref, dry_run=False, media_file_id=record.id, tool="manual-edit"
     )

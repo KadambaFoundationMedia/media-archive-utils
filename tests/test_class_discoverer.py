@@ -226,7 +226,6 @@ def test_transcript_is_written_as_srt(tmp_path):
 # ------------------------------------------------------------------- the job
 @pytest.fixture
 def prepared(settings, monkeypatch, reference, no_baserow):
-    monkeypatch.setenv("SPOT_CHECK_RATE", "0")
     get_settings.cache_clear()
     settings = get_settings()
     calls: list[str] = []

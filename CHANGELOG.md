@@ -7,8 +7,39 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+### Changed
+- Header: the Claude API token count is gone; it shows the dollars and the credit icon only.
+- Header shows dollars only. The Settings options Price per million input/output tokens and Euros per US dollar are gone: prices come from a built-in list per model. The credit option is now called Claude API credit (USD) with a plainer help text.
+
 ### Added
-- Stop icon ("Stop processing") in the top bar, in the live message about queued work and next to each file in the list that has a queued or running job (also on the file page): queued jobs are cancelled at once, a running job ends at the start of its next step, and the file gets its earlier status back. The Jobs page's cancel button now stops running jobs too.
+- Header: a battery icon next to the Claude API total that goes green, light green, orange and red as the credit set in Settings is used up.
+- Claude API credit warning on every page: a red banner when the API refuses a call because the credit is used up (gone after the next successful call), and an orange one when the spend tracked in the portal reaches 80% of the new Settings option Claude API credit loaded (Content discoverer).
+- Header: the total euros and tokens spent on the Claude API by the Content discoverer (all time, every page). The Settings page has a new option, Euros per US dollar, for the conversion.
+
+### Changed
+- Header: the Claude API total shows dollars first, like the Anthropic Console, then euros (`$1.35 (€1.16)`). Edwin compared the euros with the Console's dollars; the dollar totals were already the same. Answers that the API billed but the tool could not use are now counted too.
+- Status banner: it is now on every page while a job is queued or running (it used to exist only on the page that was opened right after an action, and was gone after the first click on a menu link). It also appears by itself when work is queued from elsewhere.
+- Content discoverer: a title that is too long for a filename (more than 7 words) is shortened by asking the model once more, instead of sending the file to review.
+- Review page: Approve, Reject result and Exclude file are disabled once clicked and stay disabled until a field is changed, so a second click no longer asks the server to decide a review that is already decided.
+- Class discoverer: the loudness step shows real progress (measuring, adjusting, checking) from ffmpeg's own progress instead of staying at 2% and then jumping to 100%. The recording is also measured once, not twice.
+- Content discoverer: descriptions no longer all begin "During a class on ..., recorded on ... in ...". The class, date and place are still always in the description, but the opening and the wording vary (prompt `content-5`).
+- A Baserow title that has the right words but no separator (`SB 3.6.6 Why we need culture`) is corrected to `SB 3.6.6 - Why we need culture` when the Renamer writes the row.
+- The random check is gone from every tool (Kirtan splitter, Class discoverer, Content discoverer) and from the Settings page: a result the tool is sure about is no longer sent to review at random.
+- Baserow title is now `SB 3.6.6 - <title>` (the type, then the Content discoverer's title; the same as the ID3 Title). A kirtan split off a class gets `Jaya-radha-madhava - Class on SB 3.6.6` instead of only the mantra.
+
+### Fixed
+- Review form: a title that is only the file name (`2008-01-04-2`) is replaced by one built from the WHAT (`BG 2.51 - The swollen ego ...`), so approving an older review no longer writes it back.
+- Renamer: the original file name used as a title while a name has no WHAT (`2008-01-04-2`) is no longer treated as a value a person confirmed, even after an Approve. The Content discoverer's title now replaces it (before, the file went to review with "maced set it to 2008-01-04-2"), also in Baserow. The review form takes the later WHAT, filename, category, tag and title instead of the older confirmed values, so approving no longer renames the file back.
+- File page: Save no longer fails with "database is locked" (500) when the Content discoverer's themes or description were edited. The Baserow write was made while the page's own database session still held a write lock, so its log entry could not be stored.
+- Content discoverer: a topic that is left out (more than 2 words, too broad, more than 5 topics) no longer sends the file to review; it is noted with the results. The prompt now tells the model never to join two subjects with "and" in one topic (`content-4`).
+- Content discoverer: its title now reaches an existing Baserow row whose title only says the type (`SB 3.6.6 class`, `SB 1.19.31 with Radha Madhava`); before, the row kept the old title because tools only fill empty fields. A title that says more is never replaced.
+- Renamer: `with Radha Madhava` in a source name (the kirtan sung before the class) is no longer part of the Baserow title.
+- Pipeline: a step no longer starts on a file while the Renamer is still queued or running for it. After a split the next step (loudness, then the Class discoverer) opened the old file name and failed with "No such file or directory".
+- Renamer: ID3 tags can be written to .wma files again (the removal of an old field failed with "pop expected at most 1 argument"), and the result no longer says "tags written" when they could not be written.
+
+### Added
+- Settings, block "Content discoverer": **Overwrite existing Baserow values** (on by default). While Baserow writes is on, the Content discoverer replaces themes and description that Baserow already has instead of sending the file to review. Off: the old behaviour.
+- Stop icon ("Stop processing") in the live message about queued work, next to each file in the list that is being processed, on the file page and on the Jobs page: queued jobs are cancelled at once, a running job ends right away (also during ffmpeg or the transcription) without leaving half-written files, and the file gets its earlier status back.
 - File details page: after the Content discoverer ran, the themes and the YouTube description are editable fields in the Name and media table form (growing textarea, footer with the current year); Save stores them and writes them to the Baserow row.
 - Renamer: the ID3 tags also get Publisher (Kadamba Foundation), Copyright (the recording's year and Kadamba Foundation, as ID3 requires: `2015 Kadamba Foundation`) and the Language as an ISO 639-2 code (`eng`).
 - Renamer: writes ID3 tags (title, artist, album, genre, album artist, composer, year, comment) to the processed copy of mp3, m4a and wma files, and updates them whenever the file is renamed again. The genre comes from the new `idv3_genre` column of `category_terms_folder`.
@@ -16,12 +47,16 @@ breaks stored data or commands raises the major number. Each entry names the com
 - The CPU and copy workers scale automatically with the computer's load (Settings: "Scale CPU and copy workers automatically", on by default): one more worker while there is spare CPU and memory and jobs wait, one fewer when it is busy. The worker counts are the maximum.
 
 ### Changed
+- The Stop icon in the live message about queued work now sits on the left, right next to the spinner, instead of at the far right.
+- The live message about queued work says which tool is doing what while it runs, for example `Kirtan splitter: listening to the recording (music or speech)` or `Renamer: copying and renaming the file`, with the file's name and how many jobs wait. The Renamer now reports its steps, and the Stop and close icons are level with the text.
+- Nothing is written to Baserow while the Baserow writes switch is off: this now also holds for saves and approvals on the file page (Renamer, Content discoverer, and adding a place to place_country). They are only logged and the values are kept in the local database. Before, a person's save or approval wrote live and could replace existing values.
 - Content discoverer: "Results checked first" is 0 by default, so no result is forced into review (a reset started the count again).
 - Content discoverer titles: 6 words at most, a 7th only when the grammar needs it (a 7-word title no longer goes to review). New prompt version, so earlier answers are asked again.
 - A tool no longer starts on a file while an earlier tool's review of that file is still open (for example the Content discoverer on a file the Kirtan splitter flagged). The Action menu says how many files were not queued.
 - The Class discoverer's loudness step now runs as its own job on the CPU pool (many files at once) and queues the transcription, which stays one at a time on the ML pool. Loudness no longer waits behind a transcription.
 
 ### Fixed
+- ID3 Comment: the loudness gain, the cuts and the video audio extraction (ffmpeg) turned the Comment into a second `comment` field; the standard Comment (date, place, country) is now kept.
 - Content discoverer: the file details page shows the themes, title and YouTube description after the review is approved (and for results that needed no review).
 - Content discoverer: a review now shows the themes and description Baserow already has, with the "Replace" boxes, also for the first checked results. Before, an approval silently kept the old Baserow values and said the new ones were written; the message now says what was written and what Baserow kept.
 - Content discoverer: adding the title to the filename keeps the status "Content discoverer Done" (it became "Renamer Done"); an unchanged description is no longer recorded as edited; `<current year>` in the YouTube footer is replaced by the year, like `{year}`.

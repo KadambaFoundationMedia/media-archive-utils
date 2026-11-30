@@ -4,14 +4,13 @@ Decisions (Edwin, 2026-11-21, see SPEC.md section 4):
 - Rules first: the spoken announcement, confirmed by the verse's translation on vedabase.io.
 - Sure = announced and confirmed. A sure verse that the filename lacks goes to the Renamer as
   evidence at once; a different verse than the filename's is flagged; everything else (and a
-  5% spot check) goes to review.
+  nothing else) goes to review.
 - No title here (the content-discoverer adds it) and no cutting (only the class-trimmer trims).
 """
 
 from __future__ import annotations
 
 import logging
-import random
 import threading
 import time
 from dataclasses import replace
@@ -418,17 +417,10 @@ def run_class_discoverer(ctx: JobContext) -> ToolOutcome:
     meta["class_discoverer"] = {**data, "run_at": datetime.now(UTC).isoformat()}
     record.meta = meta
 
-    spot = random.random() < settings.spot_check_rate
     unsure_none = decision["action"] == "none" and not decision["sure"]
-    if decision["action"] == "review" or unsure_none or (spot and decision["action"] == "name"):
+    if decision["action"] == "review" or unsure_none:
         reason = "\n".join(decision["reasons"])
-        if spot and decision["sure"]:
-            reason = (
-                "Random check, nothing is wrong: the class discoverer was sure, but "
-                f"{settings.spot_check_rate:.0%} of its sure decisions are shown to you anyway. "
-                "Nothing has been changed. " + reason
-            )
-        _open_review(ctx.session, record, data, reason, spot)
+        _open_review(ctx.session, record, data, reason, False)
         return ToolOutcome("review", f"{summary} (needs a review)", data)
     if decision["action"] == "none" and not _has_what(record):
         reason = (

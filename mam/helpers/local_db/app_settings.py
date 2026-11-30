@@ -272,6 +272,13 @@ OPTIONS: tuple[Option, ...] = (
         100000,
     ),
     Option(
+        "content_overwrite_baserow",
+        "bool",
+        "Overwrite existing Baserow values",
+        "Content discoverer",
+        "On: themes and description replace what Baserow has (only while Baserow writes is on).",
+    ),
+    Option(
         "content_broad_themes",
         "text",
         "Broad themes (never used)",
@@ -288,22 +295,14 @@ OPTIONS: tuple[Option, ...] = (
         "docs/references/youtube-footer.txt is used.",
     ),
     Option(
-        "llm_price_in",
+        "llm_credit_usd",
         "float",
-        "Price per million input tokens (USD)",
+        "Claude API credit (USD)",
         "Content discoverer",
-        "Only used to show what a run cost. Check anthropic.com/pricing for the model.",
+        "How many dollars of credit you bought in the Anthropic Console. You get a warning when "
+        "80% is spent. Leave 0 for no warning.",
         0,
-        1000,
-    ),
-    Option(
-        "llm_price_out",
-        "float",
-        "Price per million output tokens (USD)",
-        "Content discoverer",
-        "Only used to show what a run cost.",
-        0,
-        1000,
+        100000,
     ),
     Option(
         "analysis_early_stop",
@@ -320,15 +319,6 @@ OPTIONS: tuple[Option, ...] = (
         "Analyse in separate processes",
         "Kirtan splitter",
         "Several files at once. Off: in the worker threads.",
-    ),
-    Option(
-        "spot_check_rate",
-        "float",
-        "Random check rate",
-        "Review",
-        "Share of sure decisions that are shown for review anyway (0 = off, 0.05 = 1 in 20).",
-        0,
-        1,
     ),
     Option("operator_name", "text", "Operator name", "General", "Recorded on approvals and saves."),
     Option(

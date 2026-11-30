@@ -1,0 +1,19 @@
+{# The status banner (decided 2026-11-29): while any job is queued or running every page shows
+   which tool is doing what, whichever way the page was reached. It asks again every second while
+   there is work and every 5 s when idle, so it also appears when work is queued elsewhere. #}
+<div id="status-banner" hx-get="/nav/status" hx-swap="outerHTML"
+     hx-trigger="every {{ 1 if activity.running or activity.waiting else 5 }}s">
+  {% if activity.running or activity.waiting %}
+  <div class="alert alert-info d-flex align-items-center gap-2" role="status">
+    <span class="spinner-border spinner-border-sm flex-shrink-0" aria-hidden="true"></span>
+    <span class="flash-stop flex-shrink-0"><button type="button" class="btn-stop" hx-post="/jobs/cancel" hx-swap="none" aria-label="Stop processing" data-bs-toggle="tooltip" data-bs-title="Stop processing"><i class="fa-solid fa-circle-stop"></i></button></span>
+    <div>
+      {% for j in activity.running %}
+      <div class="fw-semibold">{{ j.text }}{% if j.file %} <span class="fw-normal small text-body-secondary text-break ms-1">{{ j.file }}</span>{% endif %}</div>
+      {% endfor %}
+      {% if activity.more %}<div class="small">and {{ activity.more }} more running</div>{% endif %}
+      {% if activity.waiting %}<div class="small text-body-secondary">{{ activity.waiting }} waiting in the queue</div>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>

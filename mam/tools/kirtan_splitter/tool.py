@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import random
 import re
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime
@@ -22,13 +21,14 @@ from mam.helpers.file_organizer.organizer import assert_writable
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.hashing import fingerprint, sha256
 from mam.helpers.local_db.repo import record_event, register_derived, set_status
-from mam.helpers.progress import check_cancelled, report
+from mam.helpers.progress import check_cancelled, report, uninterruptible
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.statuses import SPLITTER_CLASS, SPLITTER_KIRTAN, SPLITTER_NOT_SPLIT, SPLITTER_SPLIT
 from mam.tools.kirtan_splitter import phrases
 from mam.tools.kirtan_splitter.audio import extract_audio
 from mam.tools.kirtan_splitter.detect import Decision, detect, format_time
 from mam.tools.kirtan_splitter.features import Analysis, analyse_audio
+from mam.tools.renamer.titles import kirtan_title
 
 log = logging.getLogger(__name__)
 TOOL = "kirtan-splitter"
@@ -129,7 +129,7 @@ def run_kirtan_splitter(ctx: JobContext) -> ToolOutcome:
         stem = (settings.work_dir / "split" if ctx.dry_run else src.parent) / src.stem
         work_audio = extract_audio(src, stem, dry_run=False)
     ctx.session.commit()  # the analysis takes a while; do not hold the database
-    report("Listening to the recording: music or speech", 0.1)
+    report("Listening to the recording (music or speech)", 0.1)
     try:
         decision, duration = analyse(record, work_audio, settings)
     finally:
@@ -144,17 +144,9 @@ def run_kirtan_splitter(ctx: JobContext) -> ToolOutcome:
     meta = dict(record.meta or {})
     meta["splitter"] = {"proposal": data, "audio": str(work_audio)}
     record.meta = meta
-    spot = random.random() < settings.spot_check_rate
-    if not decision.sure or spot:
+    if not decision.sure:
         reason = "\n".join(decision.reasons)
-        if spot and decision.sure:
-            reason = (
-                "Random check, nothing is wrong: the splitter was sure, but "
-                f"{settings.spot_check_rate:.0%} of its sure decisions are shown to you anyway, "
-                "to see how often it is right. "
-                "Nothing has been changed. What it found: " + reason
-            )
-        _open_review(ctx.session, record, data, reason, decision.score, spot)
+        _open_review(ctx.session, record, data, reason, decision.score, False)
         return ToolOutcome(
             "review", f"{summary} (score {decision.score:.2f}, needs a review)", data
         )
@@ -283,7 +275,12 @@ def apply_split(
     video = record.kind == "video"
     assert_writable(kirtan_dst, settings)
 
-    cmds = stream_cut(audio, kirtan_dst, [(start, split_at)], dry_run=dry_run)
+    try:
+        cmds = stream_cut(audio, kirtan_dst, [(start, split_at)], dry_run=dry_run)
+    except BaseException:  # also a stopped job: no kirtan file without a record
+        if not dry_run:
+            kirtan_dst.unlink(missing_ok=True)
+        raise
     result: dict[str, Any] = {
         "kirtan_file": kirtan_dst.name,
         "class_file": class_dst.name,
@@ -292,8 +289,22 @@ def apply_split(
     if dry_run:
         result["summary"] = f"Would write {kirtan_dst.name} and {class_dst.name}."
         return result
-    stream_cut(audio, class_dst, [(split_at, None)], dry_run=False)
+    try:
+        stream_cut(audio, class_dst, [(split_at, None)], dry_run=False)
+    except BaseException:  # the combined copy is still whole: drop the kirtan cut too
+        kirtan_dst.unlink(missing_ok=True)
+        raise
+    with uninterruptible():  # the files are written: the bookkeeping must finish
+        return _register_split(
+            session, record, audio, kirtan_dst, class_dst, split_at, start, mantra, match,
+            operator, video, result, proposal, settings,
+        )  # fmt: skip
 
+
+def _register_split(
+    session, record, audio, kirtan_dst, class_dst, split_at, start, mantra, match, operator,
+    video, result, proposal, settings,
+):  # fmt: skip
     record_event(
         session,
         action="split",
@@ -306,7 +317,7 @@ def apply_split(
     )
     kirtan = register_derived(session, record, kirtan_dst, "kirtan")
     kirtan.rec_date = record.rec_date
-    kirtan.title = mantra
+    kirtan.title = kirtan_title(mantra, (proposal or {}).get("what"))
     kirtan.location = record.location
     kirtan.category = match.category.name if match else None
     kirtan.sha256 = sha256(kirtan_dst)
@@ -401,7 +412,7 @@ def _write_kirtan_row(
     row = dict(proposal)
     row.update(
         what=mantra,
-        title=mantra,
+        title=kirtan_title(mantra, (proposal or {}).get("what")),
         verse_tag=None,
         baserow_row_id=None,
         notes_text=None,

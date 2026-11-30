@@ -1,0 +1,6 @@
+{# Header: what the Claude API calls of the Content discoverer have cost in total, in dollars like
+   the Anthropic Console, with an icon that goes green, light green, orange, red as the credit
+   set in Settings is used up (grey without a credit; red too when the API refused for credit). #}
+<span class="mam-usage" title="Claude API (Content discoverer), all time: {{ tokens_in }} tokens in, {{ tokens_out }} out">
+  <i class="fa-solid {{ credit.icon }} credit-icon credit-{{ credit.color }}" title="{{ credit.tip }}"></i>${{ usd }}
+</span>

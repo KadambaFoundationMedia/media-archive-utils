@@ -126,7 +126,13 @@ function finishLiveFlash() {
   if (!flash || !poll || poll.dataset.active !== "0") return;
   flash.classList.replace("alert-info", "alert-success");
   flash.querySelector(".flash-spinner")?.setAttribute("hidden", "");
+  // the icon goes away under the pointer: take its tooltip with it
+  flash.querySelectorAll('.flash-stop [data-bs-toggle="tooltip"]').forEach((el) => {
+    window.bootstrap?.Tooltip.getInstance(el)?.dispose();
+  });
   flash.querySelector(".flash-stop")?.setAttribute("hidden", "");
+  flash.querySelector("#flash-activity")?.setAttribute("hidden", "");
+  flash.querySelector(".flash-text")?.classList.remove("small", "text-body-secondary");
   flash.querySelectorAll(".flash-done, .flash-hint").forEach((el) => el.removeAttribute("hidden"));
 }
 document.body.addEventListener("htmx:oobAfterSwap", (event) => {
@@ -189,4 +195,26 @@ document.addEventListener("focusin", lazyTooltip);
 document.addEventListener("click", (event) => {
   const el = event.target.closest?.('[data-bs-toggle="tooltip"]');
   if (el && window.bootstrap) bootstrap.Tooltip.getInstance(el)?.hide();
+});
+
+// A review decision is made once (decided 2026-11-29): a second click on Approve, Reject or
+// Exclude, before the page has moved on or from a page left open, asks the server to decide a
+// review that is already decided, which is an error. After a decision its buttons stay disabled
+// until the form is changed again. The buttons are disabled after the submit has read them, or
+// the clicked one would not be sent.
+document.addEventListener("submit", (event) => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement) || !(form.getAttribute("action") || "").endsWith("/decide")) return;
+  setTimeout(() => {
+    if (event.defaultPrevented) return; // a script waits for something and submits again
+    const buttons = [...form.querySelectorAll('button[name="action"]')];
+    buttons.forEach((b) => { b.disabled = true; });
+    const reopen = () => {
+      buttons.forEach((b) => { b.disabled = false; });
+      form.removeEventListener("input", reopen);
+      form.removeEventListener("change", reopen);
+    };
+    form.addEventListener("input", reopen);
+    form.addEventListener("change", reopen);
+  }, 0);
 });

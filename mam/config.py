@@ -92,6 +92,7 @@ class Settings(BaseSettings):
     # Content discoverer: its first N results are reviewed before it works on its own, and
     # the YouTube footer comes from this file ({year} is the current year).
     content_review_first: int = 0
+    content_overwrite_baserow: bool = True  # write over themes/description already in Baserow
     content_footer_path: Path = REPO_ROOT / "docs" / "references" / "youtube-footer.txt"
     # Settings page, block "Content discoverer": a footer typed there wins over the file; themes
     # that are too broad are never used; prices (USD per million tokens) only for the cost shown.
@@ -100,8 +101,7 @@ class Settings(BaseSettings):
         "Krishna Consciousness, Spiritual Life, Devotion, Devotional Service, Bhakti, "
         "Spirituality, Krishna, God, Philosophy, Religion, Love"
     )
-    llm_price_in: float = 2.0
-    llm_price_out: float = 10.0
+    llm_credit_usd: float = 0.0
 
     # Local state (never on the NAS share)
     local_db_path: Path = DEFAULT_HOME / "mam.sqlite"
@@ -109,7 +109,6 @@ class Settings(BaseSettings):
     log_dir: Path = DEFAULT_HOME / "logs"
 
     # Auto/review decisions (SPEC.md section 10)
-    spot_check_rate: float = 0.05
 
     # Renamer: recorder file names (set on the Settings page)
     recorder_prefixes: str = "ZOOM,STE,DSC,MVI,IMG,REC,DR,LS,VN,WS,TASCAM,DM,MOV"
