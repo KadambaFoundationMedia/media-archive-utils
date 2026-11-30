@@ -1,6 +1,6 @@
 """Audio optimizer helper, part 1: probing, loudness and lossless cuts.
 
-Audience-question detection and interval gain come with the class-trimmer phase.
+Interval gain for audience questions is in `intervals.py`; the detection is the class-trimmer's.
 """
 
 from mam.helpers.audio_optimizer.cutting import stream_cut

@@ -198,3 +198,43 @@ def test_without_the_second_listening_the_result_waits_for_a_person(prepared, mo
 
 def test_the_trimmer_waits_for_the_transcription_worker():
     assert TOOLS["class-trimmer"].pool == "ml"
+
+
+def test_audience_gain_follows_the_trim_and_can_be_undone(prepared):
+    from mam.tools.class_trimmer.audience import AudiencePlan, Turn
+
+    rid, copy = prepared
+    original_hash = sha256(copy)
+    plan = AudiencePlan(cue_at=100.0, reference=-20.0)
+    plan.turns = [Turn(150.0, 160.0, -26.0, 6.0, "Maharaj, why?")]
+    sections = [Section(0, 10, "ambience", False), Section(10, 300, "recording", True)]
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        result = trimmer.apply_trim(
+            s, record, copy, sections, get_settings(), operator="t", audience=plan
+        )
+    assert result["audience_raised"] == 1 and "Raised 1 audience" in result["summary"]
+    assert 289 < probe(copy).duration < 291
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        assert record.sha256 != original_hash
+        assert load_transcript(s, record.sha256) is not None
+        assert record.meta["class_trimmer"]["audience"]["turns"][0]["gain_db"] == 6.0
+        assert s.scalar(select(m.FileEvent).where(m.FileEvent.action == "gain")) is not None
+        trimmer.undo_trim(s, record)
+    assert sha256(copy) == original_hash
+
+
+def test_gain_only_run_needs_no_cut(prepared):
+    from mam.tools.class_trimmer.audience import AudiencePlan, Turn
+
+    rid, copy = prepared
+    plan = AudiencePlan(cue_at=100.0, reference=-20.0)
+    plan.turns = [Turn(150.0, 160.0, -26.0, 6.0, "Maharaj, why?")]
+    with session_scope() as s:
+        result = trimmer.apply_trim(
+            s, s.get(m.MediaFile, rid), copy, [Section(0, 300, "recording", True)],
+            get_settings(), operator="t", audience=plan,
+        )  # fmt: skip
+    assert result["audience_raised"] == 1
+    assert 299 < probe(copy).duration < 301

@@ -17,6 +17,16 @@
         </tbody>
       </table>
     </div>
+    {% if p.audience and p.audience.turns %}
+    <div class="fw-semibold mb-1">Audience questions (reference level {{ p.audience.reference }} dB)</div>
+    <ul class="mb-2">
+      {% for t in p.audience.turns %}
+      <li>{{ t.start | hms }} to {{ t.end | hms }}: {{ t.text }}
+        {% if t.applied %}<span class="text-success">+{{ t.gain_db }} dB with Approve and trim</span>
+        {% else %}<span class="text-warning">no gain: {{ t.note }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
     <label class="form-label" for="note">Note (optional)</label>
     <input class="form-control" id="note" name="note">
   </div>

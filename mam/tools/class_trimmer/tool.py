@@ -1,7 +1,7 @@
 """Class trimmer job: find the sections, snap the cuts into silences, trim by stream copy.
 
 Decided with Edwin 2026-11-30 (SPEC.md section 4, Class-trimmer):
-- Step one trims only (the audience-question gain and the final loudness pass follow later).
+- Step two (audience-question gain, one re-encode, loudness checked afterwards) runs with the trim.
 - It cuts on its own when the verse announcement, the chanting and the translation are all
   found; anything else goes to `Class-trimmer Review`, where the sections can be edited.
 - The trimmed class replaces the processed copy (same name, row and place). The untrimmed copy
@@ -22,7 +22,8 @@ from sqlalchemy.orm import Session
 
 from mam.config import Settings, get_settings
 from mam.errors import CorruptedMedia, MamError
-from mam.helpers.audio_optimizer import probe, stream_cut
+from mam.helpers.audio_optimizer import measure, normalize_whole, probe, stream_cut, verify_decode
+from mam.helpers.audio_optimizer.intervals import Interval, apply_gains, decode_mono
 from mam.helpers.file_organizer.organizer import assert_writable
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.hashing import fingerprint, sha256
@@ -39,6 +40,7 @@ from mam.helpers.vedabase import VedabaseClient, Verse
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
 from mam.tools.class_trimmer import listen
+from mam.tools.class_trimmer.audience import RAMP_S, AudiencePlan, plan_gain
 from mam.tools.class_trimmer.sections import (
     LABELS,
     Detection,
@@ -192,6 +194,8 @@ def run_class_trimmer(ctx: JobContext) -> ToolOutcome:
         detection, duration, transcript = analyse(ctx.session, record, audio, settings)
     except CorruptedMedia as exc:
         return ToolOutcome("corrupted", str(exc), {})
+    report("Looking for audience questions", 0.38)
+    audience = plan_audience(audio, transcript, duration)
     report("Looking for silences at the cuts", 0.4)
     from mam.tools.kirtan_splitter.audio import find_silences
 
@@ -203,20 +207,25 @@ def run_class_trimmer(ctx: JobContext) -> ToolOutcome:
         "duration": duration,
         "audio": str(audio),
         "trimmed_s": round(sum(s.length for s in sections if not s.keep), 3),
+        "audience": audience.to_dict(),
     }
     trimmed = data["trimmed_s"]
+    raised = len(audience.applied)
     what = (
         "nothing to trim"
         if trimmed < 0.5
         else f"{format_time(trimmed)} would be trimmed in "
         f"{sum(1 for s in sections if not s.keep)} section(s)"
     )
-    summary = f"{what}. " + " ".join(detection.reasons)
+    if raised:
+        what += f"; {raised} audience question(s) would be raised"
+    summary = f"{what}. " + " ".join([*detection.reasons, *audience.reasons])
     if ctx.dry_run:
         return ToolOutcome("info", f"Would: {summary}", data)
 
     meta = dict(record.meta or {})
-    if not settings.class_trim_without_review and trimmed >= 0.5 and detection.sure:
+    work = trimmed >= 0.5 or raised > 0
+    if not settings.class_trim_without_review and work and detection.sure:
         # decided 2026-11-30: no cut on its own until the detection is tuned on real classes
         data["reasons"] = [
             *detection.reasons,
@@ -225,12 +234,14 @@ def run_class_trimmer(ctx: JobContext) -> ToolOutcome:
         ]
         _open_review(ctx.session, record, data, "\n".join(data["reasons"]))
         return ToolOutcome("review", f"{summary} (waiting for your approval)", data)
-    if detection.sure or trimmed < 0.5:
-        if trimmed < 0.5:
+    if detection.sure or not work:
+        if not work:
             meta["class_trimmer"] = {**data, "run_at": datetime.now(UTC).isoformat()}
             record.meta = meta
             return ToolOutcome("done", f"Nothing to trim. {' '.join(detection.reasons)}", data)
-        result = apply_trim(ctx.session, record, audio, sections, settings, operator=None)
+        result = apply_trim(
+            ctx.session, record, audio, sections, settings, operator=None, audience=audience
+        )
         data.update(result)
         return ToolOutcome("done", f"{result['summary']} {' '.join(detection.reasons)}", data)
     _open_review(ctx.session, record, data, "\n".join(detection.reasons))
@@ -250,8 +261,10 @@ def apply_trim(
     settings: Settings,
     *,
     operator: str | None,
+    audience: AudiencePlan | None = None,
 ) -> dict[str, Any]:
-    """Cut `audio` (the processed copy) to the kept sections; the result replaces it."""
+    """Cut `audio` (the processed copy) to the kept sections, then raise the audience
+    questions (step two); the result replaces the copy."""
     root = settings.media_processed_files_path.resolve()
     if not audio.resolve().is_relative_to(root):
         raise MamError(f"Refusing to cut {audio}: it is not a processed copy")
@@ -261,7 +274,8 @@ def apply_trim(
         raise MamError("; ".join(problems))
     keep = keep_ranges(sections)
     removed = duration - sum(b - a for a, b in keep)
-    if removed < 0.5:
+    raise_questions = audience is not None and bool(audience.applied)
+    if removed < 0.5 and not raise_questions:
         return {"summary": "Nothing to trim.", "trimmed_s": 0.0}
     old_sha = record.sha256
     backup = backup_path(settings, record, audio)
@@ -269,13 +283,101 @@ def apply_trim(
     if not backup.exists():  # a second trim keeps the very first, untrimmed copy
         report("Keeping the untrimmed copy", 0.5)
         shutil.copy2(audio, backup)
-    report("Cutting the class", 0.6)
     assert_writable(audio, settings)
-    stream_cut(audio, audio, [(a, b) for a, b in keep], dry_run=False)
-    with uninterruptible():  # the file is replaced: the bookkeeping must finish
-        return _register_trim(
-            session, record, audio, backup, keep, sections, duration, old_sha, settings, operator
+    result: dict[str, Any] = {"summary": "Nothing to trim.", "trimmed_s": 0.0}
+    if removed >= 0.5:
+        report("Cutting the class", 0.6)
+        stream_cut(audio, audio, [(a, b) for a, b in keep], dry_run=False)
+        with uninterruptible():  # the file is replaced: the bookkeeping must finish
+            result = _register_trim(
+                session, record, audio, backup, keep, sections, duration, old_sha, settings,
+                operator,
+            )  # fmt: skip
+    if raise_questions and audience is not None:
+        result = _raise_questions(
+            session, record, audio, backup, keep, audience, old_sha, settings, operator, result
         )
+    return result
+
+
+def _raise_questions(
+    session, record, audio, backup, keep, audience, old_sha, settings, operator, result
+) -> dict[str, Any]:  # noqa: ANN001
+    """Step two: gain on the audience questions in one re-encode, then a check of the whole
+    class (-18 LUFS +/-1 LU, -1 dBTP) that corrects only when the result is outside it."""
+    intervals = [
+        Interval(_moved(iv.start, keep), _moved(iv.end, keep), iv.gain_db, RAMP_S)
+        for iv in audience.intervals()
+    ]
+    before_gain = audio.with_name(f".{audio.stem}.before-gain{audio.suffix}")
+    shutil.copy2(audio, before_gain)
+    try:
+        report("Raising the audience questions", 0.8)
+        apply_gains(audio, audio, intervals, dry_run=False)
+        problems = verify_decode(audio)
+        if problems:
+            raise MamError("The file did not decode after the gain: " + "; ".join(problems[:3]))
+        report("Checking the loudness", 0.92)
+        loud = measure(audio)
+        corrected = False
+        if not loud.meets_target():
+            normalize_whole(audio, audio, dry_run=False, before=loud)
+            corrected = True
+            problems = verify_decode(audio)
+            if problems:
+                raise MamError("The file did not decode after leveling: " + "; ".join(problems[:3]))
+    except BaseException:
+        shutil.copy2(before_gain, audio)  # never leave a half-processed copy
+        raise
+    finally:
+        before_gain.unlink(missing_ok=True)
+    with uninterruptible():
+        sha_now = record.sha256
+        stat = audio.stat()
+        record.size, record.mtime = stat.st_size, stat.st_mtime
+        record.fingerprint = fingerprint(audio)
+        record.sha256 = sha256(audio)
+        words = load_transcript(session, sha_now) if sha_now else None
+        if words is not None and record.sha256 != sha_now:
+            words.content_sha256 = record.sha256
+            save_transcript(session, words)
+        record_event(
+            session,
+            action="gain",
+            tool=TOOL,
+            dry_run=False,
+            media_file_id=record.id,
+            src=backup,
+            dst=audio,
+            detail={
+                "intervals": [(i.start, i.end, i.gain_db) for i in intervals],
+                "reference_lufs": audience.reference,
+                "loudness_corrected": corrected,
+                "operator": operator,
+            },
+        )
+        meta = dict(record.meta or {})
+        info = dict(meta.get("class_trimmer") or {})
+        info.setdefault("backup", str(backup))
+        info.setdefault("sha256_before", old_sha)
+        info["audience"] = audience.to_dict()
+        meta["class_trimmer"] = info
+        record.meta = meta
+    note = f"Raised {len(intervals)} audience question(s)."
+    result["summary"] = f"{result.get('summary', '')} {note}".strip()
+    result["audience_raised"] = len(intervals)
+    result["loudness"] = {"integrated": loud.integrated, "true_peak": loud.true_peak}
+    return result
+
+
+def plan_audience(audio: Path, transcript: Transcript, duration: float) -> AudiencePlan:
+    try:
+        return plan_gain(transcript.segments, decode_mono(audio), duration)
+    except MamError as exc:
+        log.warning("Audience questions of %s could not be measured: %s", audio.name, exc)
+        plan = AudiencePlan()
+        plan.reasons.append(f"The audience questions could not be measured ({exc}).")
+        return plan
 
 
 def _register_trim(
@@ -445,7 +547,10 @@ def decide_review(
     same = [(round(s.start, 1), round(s.end, 1), s.keep) for s in sections] == [
         (round(s.start, 1), round(s.end, 1), s.keep) for s in original
     ]
-    result = apply_trim(session, record, audio, sections, settings, operator=operator)
+    audience = AudiencePlan.from_dict(proposal["audience"]) if proposal.get("audience") else None
+    result = apply_trim(
+        session, record, audio, sections, settings, operator=operator, audience=audience
+    )
     review.outcome = "approved" if same else "edited"
     review.final = {"sections": [s.to_dict() for s in sections]}
     set_status(session, record, "Class trimmer Done", TOOL, f"trimmed, approved by {operator}")
