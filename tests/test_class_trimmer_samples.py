@@ -16,6 +16,7 @@ import yaml
 from mam.helpers.transcriber import Segment, Transcript
 from mam.helpers.vedabase import parse_verse_page
 from mam.tools.class_discoverer.announce import best_announcement, find_announcements
+from mam.tools.class_trimmer import focus
 from mam.tools.class_trimmer.listen import Heard
 from mam.tools.class_trimmer.sections import detect_sections
 from tests.conftest import FIXTURES
@@ -31,7 +32,7 @@ PRIVATE = Path(
 )
 
 
-def detect(case):
+def detect(case, word_times=True):
     full = PRIVATE / f"{case['sample']}.json"
     heard = PRIVATE / f"{case['sample']}.heard.json"
     if not full.exists() or not heard.exists():
@@ -49,19 +50,29 @@ def detect(case):
     best, _ = best_announcement(
         find_announcements(Transcript(segments, "en", "", None, "", None, ""))
     )
-    found = detect_sections(
-        segments,
-        duration,
-        verses=[verse],
-        announce_at=best.start if best else None,
-        heard=[Heard.from_dict(h) for h in listened["heard"]],
-    )
+    if not word_times:  # the class discoverer stores segment times only
+        for segment in segments:
+            segment.words = None
+    announce_at = best.start if best else None
+    everything = [Heard.from_dict(h) for h in listened["heard"]]
+
+    def sections(heard):
+        return detect_sections(
+            segments, duration, verses=[verse], announce_at=announce_at, heard=heard
+        )
+
+    # as the job does it: first around the expected boundaries, the rest only when needed
+    wanted = focus.wanted(segments, duration, verses=[verse], announce_at=announce_at)
+    found = sections(focus.restrict(everything, wanted))
+    if wanted is not None and focus.incomplete(found):
+        found = sections(everything)
     return found, cut
 
 
+@pytest.mark.parametrize("word_times", [True, False], ids=["word-times", "segment-times"])
 @pytest.mark.parametrize("case", CASES, ids=[c["verse"] for c in CASES])
-def test_reviewed_boundaries(case):
-    found, cut = detect(case)
+def test_reviewed_boundaries(case, word_times):
+    found, cut = detect(case, word_times)
     got = {s.label: s for s in found.sections if s.label != "ambience"}
     wrong = []
     for want in case["sections"]:
