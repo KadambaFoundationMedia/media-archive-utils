@@ -19,7 +19,14 @@ from sqlalchemy.orm import Session
 
 from mam.config import Settings
 from mam.errors import MamError, VedabaseError
-from mam.helpers.llm import LLMError, cached_reply, get_provider, store_reply
+from mam.helpers.llm import (
+    LLMError,
+    cached_reply,
+    count_billed,
+    get_provider,
+    start_counting,
+    store_reply,
+)
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.repo import set_status
 from mam.helpers.progress import report
@@ -175,31 +182,35 @@ def ask(
         check_facts["place"] = check_facts["place"].split(",")[0].strip()
     usage: dict[str, Any] = {"model": provider.model, "cached": False}
     last_problem = ""
-    for attempt in (1, 2):
-        reply = cached_reply(session, provider, P.PROMPT_VERSION, system, user)
-        if reply is not None:
-            usage["cached"] = True
-        else:
-            reply = provider.complete(system, user, max_tokens=4000)
-        try:
-            data = fix_content(P.parse_reply(reply.text), glossary)
-            if data.get("title") and not title_fits(data["title"]):
-                # Too long for a filename: the model shortens it, no review for that
-                data["title"] = shorten_title(session, provider, str(data["title"]), usage)
-            content = check(data, broad, check_facts)
-        except ValueError as exc:
-            last_problem = str(exc)
-            log.warning("Content answer %s not usable: %s", attempt, exc)
-            continue
-        if not usable(content):
-            last_problem = "; ".join(content.problems) or "empty answer"
-            continue
-        if not usage["cached"]:
-            store_reply(session, P.PROMPT_VERSION, system, user, reply)
-            session.commit()
-        usage.update(input_tokens=reply.input_tokens, output_tokens=reply.output_tokens)
-        usage["cost_usd"] = cost_usd(settings, usage)
-        return content, usage
+    start_counting(session)
+    try:
+        for attempt in (1, 2):
+            reply = cached_reply(session, provider, P.PROMPT_VERSION, system, user)
+            if reply is not None:
+                usage["cached"] = True
+            else:
+                reply = provider.complete(system, user, max_tokens=4000)
+            try:
+                data = fix_content(P.parse_reply(reply.text), glossary)
+                if data.get("title") and not title_fits(data["title"]):
+                    # Too long for a filename: the model shortens it, no review for that
+                    data["title"] = shorten_title(session, provider, str(data["title"]), usage)
+                content = check(data, broad, check_facts)
+            except ValueError as exc:
+                last_problem = str(exc)
+                log.warning("Content answer %s not usable: %s", attempt, exc)
+                continue
+            if not usable(content):
+                last_problem = "; ".join(content.problems) or "empty answer"
+                continue
+            if not usage["cached"]:
+                store_reply(session, P.PROMPT_VERSION, system, user, reply)
+                session.commit()
+            usage.update(input_tokens=reply.input_tokens, output_tokens=reply.output_tokens)
+            usage["cost_usd"] = cost_usd(settings, usage)
+            return content, usage
+    finally:
+        count_billed(session, provider)
     raise LLMError(f"The model's answer could not be used: {last_problem}")
 
 
