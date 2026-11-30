@@ -13,7 +13,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from mam.config import Settings, get_settings
-from mam.errors import MamError
+from mam.errors import BaserowError, MamError
 from mam.helpers.file_organizer import FileOrganizer
 from mam.helpers.file_organizer.organizer import DuplicateResult
 from mam.helpers.local_db import models as m
@@ -157,10 +157,11 @@ def write_baserow(
     with BaserowClient(settings) as client:
         apply = (baserow_writes_enabled() or live) and not dry_run
         row_id = proposal.get("baserow_row_id") or record.baserow_row_id
-        if row_id:
-            result = client.update_row(
+
+        def update(rid):
+            return client.update_row(
                 client.media_table,
-                row_id,
+                rid,
                 values,
                 tool=TOOL,
                 media_file_id=record.id,
@@ -178,6 +179,21 @@ def write_baserow(
                     )
                 },
             )
+
+        result = None
+        if row_id:
+            try:
+                result = update(row_id)
+            except BaserowError as exc:
+                if "ERROR_ROW_DOES_NOT_EXIST" not in str(exc):
+                    raise
+                # The row was deleted in Baserow, but the remembered match came from the cached
+                # media index (a reset keeps it): refresh it and create a new row instead.
+                log.warning("Baserow row %s no longer exists; creating a new row", row_id)
+                get_reference(refresh=True)
+                proposal["baserow_row_id"] = None
+                record.baserow_row_id = None
+        if result is not None:
             action = "update"
         else:
             values.update(
