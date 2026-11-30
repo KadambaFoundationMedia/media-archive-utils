@@ -10,7 +10,8 @@ from pathlib import Path
 
 MAX_TOPICS = 5
 MAX_TOPIC_WORDS = 2
-MAX_TITLE_WORDS = 7  # the prompt asks for 6 and allows a 7th only when the grammar needs it
+MAX_MAIN_WORDS = 6  # nouns, verbs, adjectives, adverbs, pronouns (decided 2026-11-30)
+MAX_SMALL_WORDS = 4  # articles, conjunctions and prepositions are counted on their own
 MAX_TITLE_CHARS = 48  # the whole filename stays between 25 and 128 characters
 
 
@@ -115,10 +116,35 @@ def filename_words(title: str) -> str:
     return "-".join(words)
 
 
+# Counted as small words although title case may capitalise them ("Cloud Over Krishna")
+_COUNTED_SMALL = SMALL_WORDS | {"over", "off", "out", "up", "than", "without", "within", "against"}
+
+
+def _within_limits(words: list[str]) -> bool:
+    small = sum(w.lower() in _COUNTED_SMALL for w in words)
+    return (
+        len(words) - small <= MAX_MAIN_WORDS
+        and small <= MAX_SMALL_WORDS
+        and len(filename_words(" ".join(words))) <= MAX_TITLE_CHARS
+    )
+
+
+def _cut_to_fit(title: str) -> str:
+    """The longest start of the title within the limits, not ending on a small word."""
+    kept: list[str] = []
+    for word in title.split():
+        if not _within_limits([*kept, word]):
+            break
+        kept.append(word)
+    while kept and kept[-1].lower() in _COUNTED_SMALL:
+        kept.pop()
+    return " ".join(kept)
+
+
 def title_fits(raw: object) -> bool:
-    """The title is short enough for a filename (at most 7 words and 48 characters)."""
+    """Short enough for a filename: at most 6 main words, 4 small words and 48 characters."""
     title = re.sub(r"\s+", " ", str(raw or "")).strip().strip("\"'“”")
-    return len(title.split()) <= MAX_TITLE_WORDS and len(filename_words(title)) <= MAX_TITLE_CHARS
+    return _within_limits(title.split())
 
 
 def check_title(raw: object, problems: list[str]) -> tuple[str, str]:
@@ -128,12 +154,9 @@ def check_title(raw: object, problems: list[str]) -> tuple[str, str]:
         return "", ""
     title = title_case(title)
     words = filename_words(title)
-    if len(title.split()) > MAX_TITLE_WORDS or len(words) > MAX_TITLE_CHARS:
+    if not _within_limits(title.split()):
         problems.append(f"The title '{title}' is too long for a filename")
-        kept = words.split("-")[:MAX_TITLE_WORDS]
-        while kept and len("-".join(kept)) > MAX_TITLE_CHARS:
-            kept.pop()
-        words = "-".join(kept)
+        words = filename_words(_cut_to_fit(title))
     return title, words
 
 

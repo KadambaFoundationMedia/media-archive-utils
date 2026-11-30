@@ -11,6 +11,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 - Content discoverer: titles are now in Title Case (Chicago style) and the prompt asks for natural English word pairings (no "swollen ego"); filename titles follow (`Dont-Waste-Time`).
 
 ### Changed
+- Content discoverer titles: the limit counts main words (at most 6: nouns, verbs, adjectives, adverbs, pronouns) and small words (at most 4: articles, conjunctions, prepositions) separately, within 48 characters, so an article that correct English needs is no longer dropped. New prompt version, so earlier answers are asked again.
 - Header: the Claude API token count is gone; it shows the dollars and the credit icon only.
 - Header shows dollars only. The Settings options Price per million input/output tokens and Euros per US dollar are gone: prices come from a built-in list per model. The credit option is now called Claude API credit (USD) with a plainer help text.
 

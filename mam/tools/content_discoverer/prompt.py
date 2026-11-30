@@ -9,8 +9,8 @@ from typing import Any
 
 from mam.helpers.transcriber import Transcript
 
-PROMPT_VERSION = "content-6"
-SHORTEN_VERSION = "shorten-2"
+PROMPT_VERSION = "content-7"
+SHORTEN_VERSION = "shorten-3"
 
 SYSTEM = """\
 You describe recordings of Kadamba Kanana Swami, an ISKCON guru, for the Kadamba Foundation's \
@@ -37,8 +37,10 @@ topics, or keep only the one that gets most time. Not too general: never use \
 a theme from the list of broad themes you are given.
 
 "title": a short title that names the main point of the recording as it is actually spoken. \
-2 to 6 words: six is the most you should use, and a seventh word only when the title would \
-not be correct English without it (never more than seven). Enticing but accurate, not \
+At most 6 main words (nouns, verbs, adjectives, adverbs, pronouns). Articles, conjunctions \
+and prepositions are not counted, but use at most 4 of them, and at most 48 characters in all. \
+Never leave out an article or preposition that correct English needs ("Ego and the Need for a \
+Guru", never "the Need for Guru"); rather use fewer main words. Enticing but accurate, not \
 generic, and built around one of the topics where possible. In Title Case: capital letters \
 on the first and last word and on every noun, verb, adjective and adverb, but not on articles, \
 conjunctions or prepositions ("Humility and the Art of Listening"). \
@@ -66,10 +68,11 @@ are given, and in the same way as the transcript spells them; never add or drop 
 
 SHORTEN_SYSTEM = """\
 You shorten the title of a recording of Kadamba Kanana Swami. Keep its main point and its \
-spelling of names. The new title has 2 to 5 words, in Title Case (articles, conjunctions and \
-prepositions in lower case), no verse numbers, no quotation marks, no colon, and is correct \
-English. Return only \
-the new title.\
+spelling of names. The new title has at most 5 main words and at most 4 articles, conjunctions \
+or prepositions, at most 48 characters, and keeps every article and preposition that correct \
+English needs ("Ego and the Need for a Guru"). It is in Title Case (articles, conjunctions and \
+prepositions in lower case), has no verse numbers, no quotation marks and no colon, and is \
+natural, correct English. Return only the new title.\
 """
 
 SCRIPTURES = {

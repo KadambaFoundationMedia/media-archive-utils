@@ -20,7 +20,7 @@ from mam.helpers.vedabase import VerseRef
 from mam.manager.tools import JobContext
 from mam.tools.content_discoverer import prompt as P
 from mam.tools.content_discoverer import tool as content
-from mam.tools.content_discoverer.validate import check, youtube_description
+from mam.tools.content_discoverer.validate import check, title_fits, youtube_description
 from tests.conftest import make_tone
 
 GOOD = {
@@ -191,11 +191,11 @@ def test_a_bad_answer_is_retried_once(prepared):
 
 
 def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared):
-    long = {**GOOD, "title": "The swollen ego and the cloud over Krishna"}
+    long = {**GOOD, "title": "Great devotees always teach humble young people"}
     rid, provider = prepared(answers=(json.dumps(long), "Cloud Over Krishna"))
     out = run(rid)
     assert out.state == "done", out.summary
-    assert len(provider.calls) == 2 and "swollen ego" in provider.calls[1]
+    assert len(provider.calls) == 2 and "Great devotees" in provider.calls[1]
     with session_scope() as s:
         assert s.get(m.MediaFile, rid).meta["content_discoverer"]["title"] == "Cloud Over Krishna"
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
@@ -203,9 +203,9 @@ def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared)
 
 
 def test_a_title_that_stays_too_long_still_goes_to_review(prepared):
-    long = {**GOOD, "title": "The swollen ego and the cloud over Krishna"}
+    long = {**GOOD, "title": "Great devotees always teach humble young people"}
     rid, _ = prepared(
-        answers=(json.dumps(long), "Still the swollen ego and the cloud over Krishna")
+        answers=(json.dumps(long), "Still great devotees always teach humble young people")
     )
     assert run(rid).state == "review"
 
@@ -824,3 +824,37 @@ def test_approving_replaces_the_name_fields_when_overwrite_is_on(filed, monkeypa
     approve()
     assert RowClient.row["category"] == "Bhagavad-gita"
     assert RowClient.row["title"].startswith("BG 2.51 - ")
+
+
+# ------------------------------------------- length counts main words (2026-11-30)
+@pytest.mark.parametrize(
+    "title,fits",
+    [
+        ("Ego and the Need for a Guru", True),  # 3 main words, 4 small ones
+        ("Humble Questions Open the Heart to Sacred Knowledge", False),  # over 48 characters
+        ("Humble Questions Open the Heart to Wisdom", True),
+        ("Great Devotees Always Teach Humble Young People", False),  # 7 main words
+        ("The Art of the Heart in the Age of Kali", False),  # 5 small words
+    ],
+)
+def test_a_title_is_limited_by_its_main_and_small_words(title, fits):
+    assert title_fits(title) is fits
+
+
+def test_small_words_do_not_make_a_title_too_long():
+    c = check({**GOOD, "title": "Ego and the need for a guru"})
+    assert c.title_words == "Ego-and-the-Need-for-a-Guru" and not c.problems
+
+
+def test_a_cut_title_never_ends_on_a_small_word():
+    c = check({**GOOD, "title": "Great devotees always teach humble young people of the world"})
+    assert c.title_words == "Great-Devotees-Always-Teach-Humble-Young"
+    c = check({**GOOD, "title": "Faith Love Hope Grace Trust and the Mercy of Guru"})
+    assert c.title_words == "Faith-Love-Hope-Grace-Trust-and-the-Mercy"
+
+
+def test_the_prompts_ask_to_keep_the_small_words():
+    for text in (P.SYSTEM, P.SHORTEN_SYSTEM):
+        assert "main words" in text and "the Need for a Guru" in text
+    assert "seventh word" not in P.SYSTEM
+    assert (P.PROMPT_VERSION, P.SHORTEN_VERSION) == ("content-7", "shorten-3")
