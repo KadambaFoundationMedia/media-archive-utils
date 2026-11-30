@@ -638,3 +638,18 @@ def test_overwrite_setting_decides_whether_baserow_values_are_replaced(
     outcome = run(rid)
     assert outcome.state == "done"
     assert seen["overwrite"] == ({"themes", "media_description"} if replaced else set())
+
+
+def test_credit_refusal_sets_and_clears_the_alert(tmp_path):
+    from types import SimpleNamespace
+
+    from mam.helpers.llm import count_billed
+    from mam.helpers.llm.usage import credit_alert
+
+    with session_scope() as s:
+        provider = SimpleNamespace(billed=[], credit_low=True)
+        count_billed(s, provider)
+        assert credit_alert(s)
+        provider.credit_low = False
+        count_billed(s, provider)
+        assert not credit_alert(s)

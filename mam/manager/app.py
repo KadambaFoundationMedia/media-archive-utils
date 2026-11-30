@@ -680,6 +680,19 @@ def create_app(start_queue: bool = True) -> FastAPI:
             tokens_out=f"{total['output_tokens']:,}",
         )
 
+    @app.get("/nav/credit", response_class=HTMLResponse)
+    def nav_credit(request: Request):
+        """Warning about the Claude API credit, on every page (see _credit_warning.html)."""
+        from mam.config import get_settings
+        from mam.helpers.llm.usage import credit_warning, usage_total
+        from mam.helpers.local_db.app_settings import tuned
+
+        settings = tuned(get_settings())
+        with session_scope() as s:
+            spent = usage_total(s, (settings.llm_price_in, settings.llm_price_out))["cost_usd"]
+            warning = credit_warning(s, spent, settings.llm_credit_usd)
+        return render(request, "_credit_warning.html", warning=warning)
+
     @app.get("/nav/badges", response_class=HTMLResponse)
     def nav_badges(request: Request):
         """Navbar counts, swapped out of band while jobs run (see _nav_badges.html)."""

@@ -8,6 +8,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 ## [Unreleased]
 
 ### Added
+- Claude API credit warning on every page: a red banner when the API refuses a call because the credit is used up (gone after the next successful call), and an orange one when the spend tracked in the portal reaches 80% of the new Settings option Claude API credit loaded (Content discoverer).
 - Header: the total euros and tokens spent on the Claude API by the Content discoverer (all time, every page). The Settings page has a new option, Euros per US dollar, for the conversion.
 
 ### Changed

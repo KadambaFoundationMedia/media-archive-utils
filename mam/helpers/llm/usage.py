@@ -66,3 +66,43 @@ def usage_total(session: Session, prices: tuple[float, float]) -> dict[str, Any]
         "output_tokens": int(value.get("output_tokens", 0)),
         "cost_usd": float(value.get("cost_usd", 0.0)),
     }
+
+
+ALERT_KEY = "llm_credit_alert"
+
+
+def set_credit_alert(session: Session, low: bool) -> None:
+    """Remember that the API refused a call for lack of credit (True), or that a call worked
+    again (False). Shown as a warning on every page (decided 2026-11-30)."""
+    from datetime import UTC, datetime
+
+    row = session.get(m.AppSetting, ALERT_KEY)
+    if not low:
+        if row is not None and row.value.get("value"):
+            row.value = {"value": None}
+        return
+    if row is None:
+        row = m.AppSetting(key=ALERT_KEY, value={})
+        session.add(row)
+    if not row.value.get("value"):
+        row.value = {"value": {"since": datetime.now(UTC).isoformat()}}
+
+
+def credit_alert(session: Session) -> dict[str, Any] | None:
+    row = session.get(m.AppSetting, ALERT_KEY)
+    return (row.value.get("value") or None) if row else None
+
+
+def credit_warning(session: Session, spent_usd: float, budget_usd: float) -> dict[str, Any] | None:
+    """What the warning banner shows, or None. `low`: the API refused a call for lack of credit.
+    `near`: the tracked spend reached 80% of the credit the person entered in Settings (0 = off)."""
+    if credit_alert(session):
+        return {"kind": "low"}
+    if budget_usd > 0 and spent_usd >= 0.8 * budget_usd:
+        return {
+            "kind": "near",
+            "spent": f"{spent_usd:,.2f}",
+            "budget": f"{budget_usd:,.2f}",
+            "left": f"{max(0.0, budget_usd - spent_usd):,.2f}",
+        }
+    return None

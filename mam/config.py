@@ -104,6 +104,7 @@ class Settings(BaseSettings):
     llm_price_in: float = 2.0
     llm_price_out: float = 10.0
     llm_usd_to_eur: float = 0.86
+    llm_credit_usd: float = 0.0
 
     # Local state (never on the NAS share)
     local_db_path: Path = DEFAULT_HOME / "mam.sqlite"

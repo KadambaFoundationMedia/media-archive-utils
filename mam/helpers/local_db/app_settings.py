@@ -322,6 +322,16 @@ OPTIONS: tuple[Option, ...] = (
         10,
     ),
     Option(
+        "llm_credit_usd",
+        "float",
+        "Claude API credit loaded (USD, 0 = no warning)",
+        "Content discoverer",
+        "Total credit you added in the Anthropic Console. A warning shows in the header when the "
+        "spend tracked here reaches 80% of it.",
+        0,
+        100000,
+    ),
+    Option(
         "analysis_early_stop",
         "bool",
         "Stop listening once the class is found",

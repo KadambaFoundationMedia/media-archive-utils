@@ -1,0 +1,17 @@
+{# Claude API credit warning (decided 2026-11-30): shown on every page. Auto renew is off, so a
+   used-up balance would otherwise only show as failed Content discoverer jobs. #}
+{% if warning %}
+<div class="alert alert-{{ 'danger' if warning.kind == 'low' else 'warning' }} d-flex align-items-center gap-2" role="alert">
+  <i class="fa-solid fa-triangle-exclamation flex-shrink-0"></i>
+  <div>
+    {% if warning.kind == 'low' %}
+    <strong>Claude API credit is used up.</strong> The Content discoverer cannot run until you add credit in the
+    <a class="alert-link" href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">Anthropic Console</a>.
+    This warning goes away after the next successful call.
+    {% else %}
+    <strong>Claude API credit is almost used up.</strong> ${{ warning.spent }} of ${{ warning.budget }} spent, about ${{ warning.left }} left.
+    Add credit in the <a class="alert-link" href="https://platform.claude.com/settings/billing" target="_blank" rel="noopener">Anthropic Console</a>.
+    {% endif %}
+  </div>
+</div>
+{% endif %}

@@ -1441,3 +1441,28 @@ def test_header_shows_what_the_claude_api_has_cost(client):
     assert (
         "$3.00" in page and "\u20ac2.58" in page and "1.10M tokens" in page
     )  # $3.00 at 0.86 euros per dollar
+
+
+def test_credit_warning_banner(client):
+    from mam.helpers.llm.claude import is_credit_error
+    from mam.helpers.llm.usage import add_usage, set_credit_alert
+    from mam.helpers.local_db import session_scope
+    from mam.helpers.local_db.app_settings import set_option
+
+    assert is_credit_error(400, "Your credit balance is too low to access the Anthropic API.")
+    assert not is_credit_error(400, "max_tokens: too large")
+    assert not is_credit_error(500, "credit balance")
+    assert client.get("/nav/credit").text.strip() == ""
+    set_option("llm_credit_usd", "10")
+    with session_scope() as s:
+        add_usage(s, 3_000_000, 100_000, (2.0, 10.0))  # $7
+    assert "almost used up" not in client.get("/nav/credit").text
+    with session_scope() as s:
+        add_usage(s, 1_000_000, 0, (2.0, 10.0))  # $9
+    assert "almost used up" in client.get("/nav/credit").text
+    with session_scope() as s:
+        set_credit_alert(s, True)
+    assert "credit is used up" in client.get("/nav/credit").text
+    with session_scope() as s:
+        set_credit_alert(s, False)
+    assert "credit is used up" not in client.get("/nav/credit").text

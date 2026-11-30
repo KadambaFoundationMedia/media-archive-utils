@@ -74,11 +74,16 @@ def count_billed(session: Session, provider: object) -> None:
     ones that were refused, cut off or not usable, which are never stored in the cache), and
     commit. The Anthropic Console bills those too."""
     from mam.config import get_settings
-    from mam.helpers.llm.usage import add_usage
+    from mam.helpers.llm.usage import add_usage, set_credit_alert
     from mam.helpers.local_db.app_settings import tuned
 
+    low = getattr(provider, "credit_low", None)
+    if low is not None:
+        set_credit_alert(session, bool(low))
+        provider.credit_low = None
     billed = getattr(provider, "billed", None)
     if not billed:
+        session.commit()
         return
     prices = tuned(get_settings())
     pair = (prices.llm_price_in, prices.llm_price_out)
