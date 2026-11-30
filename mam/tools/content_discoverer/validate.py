@@ -12,12 +12,6 @@ MAX_TOPICS = 5
 MAX_TOPIC_WORDS = 2
 MAX_TITLE_WORDS = 7  # the prompt asks for 6 and allows a 7th only when the grammar needs it
 MAX_TITLE_CHARS = 48  # the whole filename stays between 25 and 128 characters
-# Title case (APA style): these stay lowercase inside a title ...
-MINOR_WORDS = frozenset(
-    ["a", "an", "the", "and", "but", "or", "nor", "for", "as", "at", "of", "to", "per", "via", "vs"]
-)
-# ... and these do too, unless the model capitalized them as part of a verb ("Wake Up").
-PARTICLES = frozenset(["by", "in", "off", "on", "out", "so", "up", "yet"])
 
 
 @dataclass
@@ -78,22 +72,36 @@ def check_topics(
     return topics
 
 
+# Title case (Chicago style, decided 2026-11-30): every word is capitalised except articles,
+# coordinating conjunctions and prepositions; the first and the last word are always
+# capitalised. Words that are often an adverb in a phrasal verb (up, off, out, over) are
+# capitalised, so "Puffed Up with Pride" reads right.
+SMALL_WORDS = frozenset(
+    {
+        *("a", "an", "the", "and", "but", "or", "nor", "for", "so", "yet"),
+        *("as", "at", "by", "in", "of", "on", "to", "per", "via", "with", "from"),
+        *("into", "onto", "upon", "about", "between", "through", "under", "after", "before"),
+    }
+)
+
+
 def title_case(title: str) -> str:
-    """Capitals on every word except articles, short conjunctions and short prepositions; the
-    first and last word always get one. Other letters stay as written (`ISKCON`,
-    `Bhagavad-gita`)."""
-    words = title.split()
-    cased = []
+    """`swollen ego clouds the mind` -> `Swollen Ego Clouds the Mind`. A word that already has a
+    capital inside it (`ISKCON`, `McDonald`) is left as written."""
+    words = title.split(" ")
+    last = len(words) - 1
+    out: list[str] = []
     for i, word in enumerate(words):
-        core = re.sub(r"^\W+|\W+$", "", word)
-        edge = i in (0, len(words) - 1) or words[i - 1].endswith((":", "\u2013", "\u2014", "-"))
-        if not edge and core.lower() in MINOR_WORDS:
-            cased.append(word.lower())
-        elif not edge and core.lower() in PARTICLES and not core[:1].isupper():
-            cased.append(word)
-        else:
-            cased.append(re.sub(r"[^\W_]", lambda m: m.group().upper(), word, count=1))
-    return " ".join(cased)
+        if not word or any(c.isupper() for c in word[1:]):
+            out.append(word)
+            continue
+        parts = word.split("-")
+        fixed = []
+        for part in parts:
+            small = part.lower() in SMALL_WORDS and 0 < i < last and len(parts) == 1
+            fixed.append(part.lower() if small else part[:1].upper() + part[1:])
+        out.append("-".join(fixed))
+    return " ".join(out)
 
 
 def filename_words(title: str) -> str:
@@ -102,7 +110,7 @@ def filename_words(title: str) -> str:
         unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode("ascii")
     ).replace("'", "")
     words = re.findall(r"[A-Za-z0-9]+", ascii_title)
-    if words:  # the casing is the title's own (`SB-9-20-20-Dont-Waste-Time`)
+    if words:  # the first word always starts with a capital
         words[0] = words[0][:1].upper() + words[0][1:]
     return "-".join(words)
 
@@ -118,6 +126,7 @@ def check_title(raw: object, problems: list[str]) -> tuple[str, str]:
     if not title:
         problems.append("The model gave no title")
         return "", ""
+    title = title_case(title)
     words = filename_words(title)
     if len(title.split()) > MAX_TITLE_WORDS or len(words) > MAX_TITLE_CHARS:
         problems.append(f"The title '{title}' is too long for a filename")
@@ -160,9 +169,7 @@ def check(
     topics = check_topics(data.get("topics"), problems, broad, dropped)
     if not topics:
         problems.append("No usable topic")
-    # A generated title gets title case; a title a person types is kept as typed.
-    written = str(data.get("title") or "").strip().strip("\"'\u201c\u201d")
-    title, words = check_title(title_case(written), problems)
+    title, words = check_title(data.get("title"), problems)
     description = check_description(data.get("description"), problems)
     if description and facts:
         check_facts(description, facts, problems)

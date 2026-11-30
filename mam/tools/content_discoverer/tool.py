@@ -36,7 +36,6 @@ from mam.helpers.vedabase import VedabaseClient, VerseRef
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
 from mam.tools.content_discoverer import prompt as P
-from mam.tools.content_discoverer.kirtan import update_kirtan_title
 from mam.tools.content_discoverer.spelling import fix_content, terms_in
 from mam.tools.content_discoverer.validate import (
     Content,
@@ -446,13 +445,65 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
             False,
         )
         return ToolOutcome("review", f"{summary} Existing {shown} differ (needs a review)", data)
-    kirtan_note = update_kirtan_title(session, record, ref, settings)
     if new_what:
         data["renamer_queued"] = queue_name(session, record, new_what, ref, content.title)
-    done = f"{summary} {baserow_summary(baserow)}."
-    if kirtan_note:
-        done += f" {kirtan_note}"
-    return ToolOutcome("done", done, data)
+    data["kirtan_rows"] = update_kirtan_rows(session, record, ref, settings)
+    return ToolOutcome("done", f"{summary} {baserow_summary(baserow)}.", data)
+
+
+def update_kirtan_rows(
+    session: Session, record: m.MediaFile, ref: VerseRef | None, settings: Settings
+) -> list[int]:
+    """The kirtan split off this class says which class it was sung before (`Jaya-radha-madhava -
+    Class on BG 2.51`). When the split ran the verse was often unknown, so the kirtan only has the
+    mantra: once the verse is known its title (and Baserow row) is completed (decided 2026-11-30).
+    A title a person changed (anything but the mantra alone) is left alone."""
+    from mam.tools.renamer.titles import SEPARATOR, kirtan_title
+
+    if ref is None:
+        return []
+    owners = {record.id, record.parent_id} - {None}
+    kirtans = session.scalars(
+        select(m.MediaFile).where(
+            m.MediaFile.parent_id.in_(owners), m.MediaFile.derivation == "kirtan"
+        )
+    ).all()
+    done: list[int] = []
+    for kirtan in kirtans:
+        old = (kirtan.title or "").strip()
+        if not old or SEPARATOR in old:
+            continue
+        new = kirtan_title(old, ref.what)
+        if new == old:
+            continue
+        kirtan.title = new
+        if kirtan.baserow_row_id:
+            _write_title(kirtan, new, old, settings)
+        done.append(kirtan.id)
+    return done
+
+
+def _write_title(kirtan: m.MediaFile, title: str, old: str, settings: Settings) -> None:
+    """Baserow `title` of the kirtan row; follows the Baserow writes switch. The old title is
+    the mantra alone, which this tool wrote, so it may be replaced."""
+    from sqlalchemy.orm import object_session
+
+    from mam.helpers.baserow import BaserowClient
+    from mam.helpers.local_db.app_settings import baserow_writes_enabled
+
+    caller = object_session(kirtan)
+    if caller is not None:
+        caller.commit()
+    with BaserowClient(settings) as client:
+        client.update_row(
+            client.media_table,
+            kirtan.baserow_row_id,
+            {"title": title},
+            tool=TOOL,
+            media_file_id=kirtan.id,
+            dry_run=not baserow_writes_enabled(),
+            overwrite=frozenset({"title"}),
+        )
 
 
 def queue_name(
@@ -639,16 +690,13 @@ def decide_review(
     what = current_what(record)
     category = ((record.meta or {}).get("proposal") or {}).get("category")
     new_what, _ = plan_name(what, category, words, ref)
-    kirtan_ref = filename_verse(record) or ref
-    kirtan_note = update_kirtan_title(session, record, kirtan_ref, settings)
     queued = queue_name(session, record, new_what, ref, new_title) if new_what else []
+    update_kirtan_rows(session, record, ref, settings)
     review.outcome = "edited" if edited else "approved"
     review.final = {"topics": new_topics, "title": new_title, "new_what": new_what}
     review.operator, review.note, review.decided_at = operator, note, datetime.now(UTC)
     set_status(session, record, "Content discoverer Done", TOOL, f"approved by {operator}")
     suffix = " The Renamer is queued with the title." if queued else ""
-    if kirtan_note:
-        suffix += f" {kirtan_note}"
     return f"Approved. {baserow_summary(baserow)}.{suffix}"
 
 

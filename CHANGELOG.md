@@ -6,9 +6,10 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Content discoverer: the kirtan split off a class gets "Class on <verse>" in its title (and Baserow row) once the verse is known, also when the split ran before.
+- Content discoverer: titles are now in Title Case (Chicago style) and the prompt asks for natural English word pairings (no "swollen ego"); filename titles follow (`Dont-Waste-Time`).
 
 ### Changed
-- Content discoverer: generated titles are in title case (`Why We Need Institution and Culture`), also in the filename, and the model is told to write natural, grammatically correct English. New prompt version, so earlier answers are asked again.
 - Header: the Claude API token count is gone; it shows the dollars and the credit icon only.
 - Header shows dollars only. The Settings options Price per million input/output tokens and Euros per US dollar are gone: prices come from a built-in list per model. The credit option is now called Claude API credit (USD) with a plainer help text.
 
@@ -29,7 +30,6 @@ breaks stored data or commands raises the major number. Each entry names the com
 - Baserow title is now `SB 3.6.6 - <title>` (the type, then the Content discoverer's title; the same as the ID3 Title). A kirtan split off a class gets `Jaya-radha-madhava - Class on SB 3.6.6` instead of only the mantra.
 
 ### Fixed
-- Content discoverer: a kirtan split off the class before its verse was known now gets `<mantra> - Class on <verse>` as its title, also in its Baserow row (while Baserow writes are on; a title a person wrote stays).
 - Review form: a title that is only the file name (`2008-01-04-2`) is replaced by one built from the WHAT (`BG 2.51 - The swollen ego ...`), so approving an older review no longer writes it back.
 - Renamer: the original file name used as a title while a name has no WHAT (`2008-01-04-2`) is no longer treated as a value a person confirmed, even after an Approve. The Content discoverer's title now replaces it (before, the file went to review with "maced set it to 2008-01-04-2"), also in Baserow. The review form takes the later WHAT, filename, category, tag and title instead of the older confirmed values, so approving no longer renames the file back.
 - File page: Save no longer fails with "database is locked" (500) when the Content discoverer's themes or description were edited. The Baserow write was made while the page's own database session still held a write lock, so its log entry could not be stored.

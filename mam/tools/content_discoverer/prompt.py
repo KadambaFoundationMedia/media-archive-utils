@@ -39,15 +39,13 @@ a theme from the list of broad themes you are given.
 "title": a short title that names the main point of the recording as it is actually spoken. \
 2 to 6 words: six is the most you should use, and a seventh word only when the title would \
 not be correct English without it (never more than seven). Enticing but accurate, not \
-generic, and built around one of the topics where possible. In title case: capital letters \
-on nouns, pronouns, verbs, adjectives and adverbs, and on the first and last word; lowercase \
-for articles, short conjunctions and short prepositions (a, an, the, and, but, or, of, to, \
-in, on) elsewhere. It must be natural, grammatically correct English that makes sense on its \
-own, as a native speaker would say it: combine words the way they are really used (pride or \
-ego is "inflated" or "puffed up", not "swollen"), and give a verb an object that fits it (ego \
-can cloud our vision of Krishna, but it cannot "cloud Krishna"). Read the title back; if it \
-sounds odd, say it more plainly. A clear title is better than a clever image. No verse \
-numbers, no place, no date, no quotation marks, no colon.
+generic, and built around one of the topics where possible. In Title Case: capital letters \
+on the first and last word and on every noun, verb, adjective and adverb, but not on articles, \
+conjunctions or prepositions ("Humility and the Art of Listening"). \
+It must be correct, natural English that says something true: use idiomatic word pairings \
+that a native speaker would use ("inflated ego", "puffed up with pride"; never "swollen ego", \
+because an ego is not swollen), and check that each verb can really take its subject. No \
+verse numbers, no place, no date, no quotation marks, no colon.
 
 "description": a YouTube description in 2 to 3 paragraphs separated by a blank line, \
 interesting and captivating, that follows the topics. Somewhere in the description, in \
@@ -68,10 +66,10 @@ are given, and in the same way as the transcript spells them; never add or drop 
 
 SHORTEN_SYSTEM = """\
 You shorten the title of a recording of Kadamba Kanana Swami. Keep its main point and its \
-spelling of names. The new title has 2 to 5 words, in title case (lowercase only for articles, \
-short conjunctions and short prepositions inside it), no verse numbers, no quotation marks, \
-no colon, and is natural, grammatically correct English that makes sense to a native speaker. \
-Return only the new title.\
+spelling of names. The new title has 2 to 5 words, in Title Case (articles, conjunctions and \
+prepositions in lower case), no verse numbers, no quotation marks, no colon, and is correct \
+English. Return only \
+the new title.\
 """
 
 SCRIPTURES = {

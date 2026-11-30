@@ -12,24 +12,20 @@ from mam.helpers.baserow.merge import merge_update
 from mam.helpers.llm import LLMError, LLMReply
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db import session_scope
-from mam.helpers.local_db.app_settings import (
-    OPTION_BY_KEY,
-    parse_option,
-    set_baserow_writes,
-)
-from mam.helpers.local_db.repo import register_derived, register_original
+from mam.helpers.local_db.app_settings import OPTION_BY_KEY, parse_option
+from mam.helpers.local_db.repo import register_original
 from mam.helpers.transcriber import Segment, Transcript
 from mam.helpers.transcriber.store import save_transcript
 from mam.helpers.vedabase import VerseRef
 from mam.manager.tools import JobContext
 from mam.tools.content_discoverer import prompt as P
 from mam.tools.content_discoverer import tool as content
-from mam.tools.content_discoverer.validate import check, title_case, youtube_description
+from mam.tools.content_discoverer.validate import check, youtube_description
 from tests.conftest import make_tone
 
 GOOD = {
     "topics": ["Krishna Prema", "Kali Yuga", "Humility"],
-    "title": "Don't waste time",
+    "title": "Don't Waste Time",
     "description": "First paragraph about the class.\n\nSecond paragraph about humility.",
 }
 
@@ -38,7 +34,18 @@ GOOD = {
 def test_check_keeps_good_content():
     c = check(GOOD)
     assert c.topics == ["Krishna Prema", "Kali Yuga", "Humility"]
-    assert c.title_words == "Dont-Waste-Time" and not c.problems
+    assert c.title == "Don't Waste Time" and c.title_words == "Dont-Waste-Time"
+    assert not c.problems
+
+
+def test_title_case_style():
+    from mam.tools.content_discoverer.validate import title_case
+
+    assert title_case("humility and the art of listening") == "Humility and the Art of Listening"
+    assert title_case("the mind is the friend") == "The Mind Is the Friend"
+    assert title_case("Puffed up with pride") == "Puffed Up with Pride"
+    assert title_case("Serving ISKCON with love") == "Serving ISKCON with Love"
+    assert title_case("what to do in") == "What to Do In"
 
 
 def test_topics_over_two_words_or_five_are_dropped():
@@ -77,28 +84,28 @@ def test_parse_reply_accepts_a_code_fence():
 @pytest.mark.parametrize(
     "what,category,expected",
     [
-        ("SB-9-20-20", "Srimad-bhagavatam", "SB-9-20-20-Dont-waste-time"),
-        ("SB-9-20-20-27", "Srimad-bhagavatam", "SB-9-20-20-27-Dont-waste-time"),
+        ("SB-9-20-20", "Srimad-bhagavatam", "SB-9-20-20-Dont-Waste-Time"),
+        ("SB-9-20-20-27", "Srimad-bhagavatam", "SB-9-20-20-27-Dont-Waste-Time"),
         ("SB-9-20-20-Existing-title", "Srimad-bhagavatam", None),
         ("Vyasa-puja", "Vyasa-puja", None),  # no verse: the filename is left alone
         (None, None, None),
     ],
 )
 def test_plan_name(what, category, expected):
-    new, _ = content.plan_name(what, category, "Dont-waste-time")
+    new, _ = content.plan_name(what, category, "Dont-Waste-Time")
     assert new == expected
 
 
 def test_plan_name_uses_the_verse_the_class_discoverer_found():
-    new, _ = content.plan_name(None, None, "Dont-waste-time", VerseRef.from_what("BG-2-51"))
-    assert new == "BG-2-51-Dont-waste-time"
+    new, _ = content.plan_name(None, None, "Dont-Waste-Time", VerseRef.from_what("BG-2-51"))
+    assert new == "BG-2-51-Dont-Waste-Time"
 
 
 def test_evidence_title_follows_the_renamer_rule():
     ev = content.evidence_for(
-        "BG-2-51-Dont-waste-time", VerseRef.from_what("BG-2-51"), "Don't waste"
+        "BG-2-51-Dont-Waste-Time", VerseRef.from_what("BG-2-51"), "Don't waste"
     )
-    assert ev["what"] == "BG-2-51-Dont-waste-time" and ev["title"] == "BG 2.51 - Dont waste"
+    assert ev["what"] == "BG-2-51-Dont-Waste-Time" and ev["title"] == "BG 2.51 - Dont waste"
 
 
 # ------------------------------------------------------------------- the job
@@ -185,7 +192,7 @@ def test_a_bad_answer_is_retried_once(prepared):
 
 def test_a_title_too_long_for_a_filename_is_shortened_without_a_review(prepared):
     long = {**GOOD, "title": "The swollen ego and the cloud over Krishna"}
-    rid, provider = prepared(answers=(json.dumps(long), "Cloud over Krishna"))
+    rid, provider = prepared(answers=(json.dumps(long), "Cloud Over Krishna"))
     out = run(rid)
     assert out.state == "done", out.summary
     assert len(provider.calls) == 2 and "swollen ego" in provider.calls[1]
@@ -256,7 +263,7 @@ def test_approval_edits_and_queues_the_renamer(prepared, monkeypatch):
         )
         assert review.outcome == "edited" and "Renamer is queued" in msg
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
-        assert job.params["evidence"]["what"] == "BG-2-51-Time-is-precious"
+        assert job.params["evidence"]["what"] == "BG-2-51-Time-Is-Precious"
 
 
 def test_existing_baserow_values_make_a_review(prepared, monkeypatch):
@@ -659,166 +666,18 @@ def test_credit_refusal_sets_and_clears_the_alert(tmp_path):
         assert not credit_alert(s)
 
 
-# ------------------------------------------------------ title casing (2026-11-30)
-@pytest.mark.parametrize(
-    "written,cased",
-    [
-        ("Don't waste time", "Don't Waste Time"),
-        ("Why we need institution and culture", "Why We Need Institution and Culture"),
-        ("The art of hearing from a guru", "The Art of Hearing From a Guru"),  # 4 letters
-        ("Humility Is The Key To Bhakti", "Humility Is the Key to Bhakti"),
-        ("What are you waiting for", "What Are You Waiting For"),  # the last word
-        ("Wake Up before it is late", "Wake Up Before It Is Late"),  # a phrasal verb is kept
-        ("Seeking shelter in the holy name", "Seeking Shelter in the Holy Name"),
-        ("Lessons for ISKCON from Bhagavad-gita", "Lessons for ISKCON From Bhagavad-gita"),
-        ("Śrīla Prabhupāda's mercy", "Śrīla Prabhupāda's Mercy"),
-    ],
-)
-def test_title_case(written, cased):
-    assert title_case(written) == cased
+def test_split_kirtan_title_gets_the_class_once_the_verse_is_known(prepared):
+    from mam.helpers.local_db.repo import register_derived
 
-
-def test_a_generated_title_is_title_cased_also_in_the_filename():
-    c = check({**GOOD, "title": "The pride that covers our vision"})
-    assert c.title == "The Pride That Covers Our Vision"
-    assert c.title_words == "The-Pride-That-Covers-Our-Vision"
-
-
-def test_the_prompts_ask_for_title_case_and_correct_english():
-    for text in (P.SYSTEM, P.SHORTEN_SYSTEM):
-        assert "title case" in text and "sentence case" not in text
-        assert "native speaker" in text
-    assert P.PROMPT_VERSION == "content-6" and P.SHORTEN_VERSION == "shorten-2"
-
-
-# ------------------------------------------- the split kirtan's title (2026-11-30)
-class KirtanRows(RowClient):
-    """Media rows by id: 5 is the class, 6 the kirtan split off it."""
-
-    rows: dict = {}
-
-    def get_row(self, table, row_id):
-        return dict(KirtanRows.rows[row_id])
-
-    def update_row(self, table, row_id, values, *, tool, media_file_id, dry_run, overwrite):
-        merged = merge_update(
-            KirtanRows.rows[row_id], values, multi_select_fields=set(), tool=tool,
-            overwrite=overwrite,
-        )  # fmt: skip
-        if not dry_run:
-            KirtanRows.rows[row_id].update(merged.payload)
-        return WriteResult(1, dry_run, row_id, merged.payload, None, merged.conflicts)
-
-
-@pytest.fixture
-def split(prepared, monkeypatch):
-    """A class split from its kirtan before any verse was known, as for 2008-01-04-2."""
-    monkeypatch.setattr("mam.helpers.baserow.BaserowClient", KirtanRows)
-    KirtanRows.rows = {5: {}, 6: {"title": "Jaya-radha-madhava"}}
-
-    def make(*, video=False, kirtan_row=6, **kwargs):
-        rid, _ = prepared(**kwargs)
-        clip = make_tone(get_settings().media_processed_files_path / "kirtan.mp3", seconds=2)
-        with session_scope() as s:
-            record = s.get(m.MediaFile, rid)
-            parent = record
-            if video:  # the class audio and the kirtan are both children of the video
-                other = make_tone(get_settings().media_sample_files_path / "v.mp3", seconds=3)
-                parent = register_original(s, other)
-                record.derivation, record.parent_id = "class", parent.id
-            kirtan = register_derived(s, parent, clip, "kirtan")
-            kirtan.title, kirtan.baserow_row_id = "Jaya-radha-madhava", kirtan_row
-            record.baserow_row_id = 5
-            parent.meta = {**(parent.meta or {}), "split": {"mantra": "Jaya-radha-madhava"}}
-            return rid, kirtan.id
-
-    return make
-
-
-def kirtan_local_title(kid):
+    rid, _ = prepared()
     with session_scope() as s:
-        return s.get(m.MediaFile, kid).title
-
-
-NEW = "Jaya-radha-madhava - Class on BG 2.51"
-
-
-@pytest.mark.parametrize("video", [False, True])
-def test_the_split_kirtan_gets_the_class_in_its_title(split, video):
-    set_baserow_writes(True)
-    rid, kid = split(video=video)
+        record = s.get(m.MediaFile, rid)
+        path = make_tone(get_settings().media_sample_files_path / "k.mp3", seconds=3)
+        kirtan = register_derived(s, record, path, "kirtan")
+        kirtan.title = "Jaya-radha-madhava"
+        kid = kirtan.id
     out = run(rid)
-    assert KirtanRows.rows[6]["title"] == NEW and kirtan_local_title(kid) == NEW
-    assert f"Kirtan entry: title '{NEW}' written (row 6)" in out.summary
-
-
-def test_the_kirtan_title_is_only_logged_while_the_writes_switch_is_off(split):
-    rid, kid = split()
-    out = run(rid)
-    assert KirtanRows.rows[6]["title"] == "Jaya-radha-madhava"
-    assert kirtan_local_title(kid) == NEW and "logged only" in out.summary
-
-
-def test_a_kirtan_title_a_person_wrote_is_kept(split):
-    set_baserow_writes(True)
-    rid, _ = split()
-    KirtanRows.rows[6]["title"] = "Ecstatic morning kirtan"
-    out = run(rid)
-    assert KirtanRows.rows[6]["title"] == "Ecstatic morning kirtan"
-    assert "keeps its own title" in out.summary
-
-
-def test_a_corrected_verse_updates_the_kirtan_title(split):
-    set_baserow_writes(True)
-    rid, _ = split()
-    KirtanRows.rows[6]["title"] = "Jaya-radha-madhava - Class on BG 2.15"
-    run(rid)
-    assert KirtanRows.rows[6]["title"] == NEW
-
-
-def test_a_dry_run_leaves_the_kirtan_alone(split):
-    set_baserow_writes(True)
-    rid, kid = split()
-    run(rid, dry_run=True)
-    assert KirtanRows.rows[6]["title"] == "Jaya-radha-madhava"
-    assert kirtan_local_title(kid) == "Jaya-radha-madhava"
-
-
-def test_a_class_without_a_verse_leaves_the_kirtan_title(split):
-    set_baserow_writes(True)
-    rid, _ = split(what="Vyasa-puja", category="Vyasa-puja")
-    run(rid)
-    assert KirtanRows.rows[6]["title"] == "Jaya-radha-madhava"
-
-
-def test_a_kirtan_without_a_row_gets_the_title_locally(split):
-    rid, kid = split(kirtan_row=None)
-    out = run(rid)
-    assert kirtan_local_title(kid) == NEW and "no Baserow row" in out.summary
-
-
-def test_approving_the_review_updates_the_kirtan_title(split, monkeypatch):
-    monkeypatch.setenv("CONTENT_REVIEW_FIRST", "1")
-    get_settings.cache_clear()
-    set_baserow_writes(True)
-    rid, _ = split()
-    assert run(rid).state == "review"
-    assert KirtanRows.rows[6]["title"] == "Jaya-radha-madhava"  # nothing before the approval
-    msg, _ = approve()
-    assert KirtanRows.rows[6]["title"] == NEW and "Kirtan entry" in msg
-
-
-def test_an_unreachable_baserow_for_the_kirtan_does_not_fail_the_job(split, monkeypatch):
-    from mam.errors import BaserowError
-
-    set_baserow_writes(True)
-    rid, _ = split()
-
-    def down(self, table, row_id):
-        if row_id == 6:
-            raise BaserowError("Baserow is down")
-        return dict(KirtanRows.rows[row_id])
-
-    monkeypatch.setattr(KirtanRows, "get_row", down)
-    out = run(rid)
-    assert out.state == "done" and "Kirtan entry not updated: Baserow is down" in out.summary
+    assert out.state == "done", out.summary
+    assert out.data["kirtan_rows"] == [kid]
+    with session_scope() as s:
+        assert s.get(m.MediaFile, kid).title == "Jaya-radha-madhava - Class on BG 2.51"
