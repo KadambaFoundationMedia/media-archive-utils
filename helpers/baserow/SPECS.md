@@ -18,7 +18,6 @@
 This helper is responsible for connecting to Baserow and performing CRUD actions when called by other tools. This helper should keep an activity log and should report errors. It should also be resilient against disconnects and other network problems. The Baserow credentials are available in /.env.
 
 ## Requirements
-- A media row that no longer exists (a person deleted it, also while an older copy of the table is still cached) never makes a tool fail: the Renamer unlinks the file, creates a new row (logged only while writes are off) and says so; the Content discoverer unlinks the file and asks to run the Renamer first (decided 2026-11-30).
 - Connect to our Baserow media database. The credentials, media database and tables are available in .env
 - Read, Create, Update and Delete media items in the media table
 - add a dry-run mode

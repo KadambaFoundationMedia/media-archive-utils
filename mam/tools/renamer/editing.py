@@ -22,7 +22,6 @@ from sqlalchemy.orm import Session
 
 from mam.config import get_settings
 from mam.errors import MamError
-from mam.helpers.baserow.rows import gone_rows
 from mam.helpers.file_organizer import FileOrganizer
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.repo import set_status
@@ -288,14 +287,7 @@ def initial_values(record: m.MediaFile) -> dict[str, Any]:
         "place": source.get("place_name") or source.get("place") or derived["place"] or "",
         "cc": source.get("cc") or derived["cc"] or "",
         "languages": source.get("languages") or ["English"],
-        "baserow_row_id": next(
-            (
-                r
-                for r in (source.get("baserow_row_id"), record.baserow_row_id)
-                if r and r not in gone_rows(record)
-            ),
-            "",
-        ),
+        "baserow_row_id": source.get("baserow_row_id") or record.baserow_row_id or "",
         "notes": source.get("notes_text") or "",
     }
 

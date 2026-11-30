@@ -56,9 +56,6 @@ Get them here: https://www.kksblog.com/shop
 Copyrights ℗ & © <current year> Kadamba Foundation – Amsterdam, The Netherlands
 All music and videos are the property of Kadamba Foundation
 
-## Overwriting Baserow values
-With the setting on, the themes, description, title, category, date, tag, place and country replace what the media row has (SPEC.md section 4).
-
 ## Generating a title
 The title should summarise the main point of the class. It should be enticing and not too general. The main point of the class is one of the generated topics
 

@@ -18,8 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mam.config import Settings
-from mam.errors import BaserowRowMissing, MamError, VedabaseError
-from mam.helpers.baserow.rows import forget_row
+from mam.errors import MamError, VedabaseError
 from mam.helpers.llm import (
     LLMError,
     cached_reply,
@@ -230,39 +229,6 @@ def content_values(content: Content, settings: Settings) -> dict[str, Any]:
     }
 
 
-# The media row's name fields the overwrite setting also replaces (decided 2026-11-30)
-NAME_FIELDS = ("title", "category", "date", "tag", "place_location", "country")
-GENERAL_CATEGORIES = frozenset({"unknown", "various", "class"})
-
-
-def name_values(record: m.MediaFile, ref: VerseRef | None, new_title: str) -> dict[str, Any]:
-    """What the portal knows about the recording, for the row's name fields. Only values that
-    say something: a general category (Unknown, Various, Class) or an unknown date, place or
-    country is left out, so it never replaces what Baserow has. The title is sent only for a
-    class with a verse: the new title, or the one already in the filename."""
-    from mam.tools.renamer.knowledge import get_reference
-
-    reference = get_reference()
-    proposal = (record.meta or {}).get("proposal") or {}
-    values: dict[str, Any] = {}
-    what = current_what(record)
-    new_what, _ = plan_name(what, proposal.get("category"), filename_words(new_title), ref)
-    if new_what:
-        values["title"] = evidence_for(new_what, ref, new_title)["title"]
-    elif split_what(what)[0] and split_what(what)[1]:
-        values["title"] = proposal.get("title")
-    category = proposal.get("category")
-    if category in reference.category_options and category.lower() not in GENERAL_CATEGORIES:
-        values["category"] = category
-    if P.spoken_date(proposal.get("when")):  # a complete date
-        values["date"] = proposal["when"]
-    values["tag"] = proposal.get("verse_tag") or (ref.tag if ref else None)
-    if proposal.get("place_name") in reference.place_options:
-        values["place_location"] = proposal["place_name"]
-    values["country"] = reference.country_option(proposal.get("cc"))
-    return {k: v for k, v in values.items() if v}
-
-
 def write_content(
     record: m.MediaFile,
     values: dict[str, Any],
@@ -272,10 +238,9 @@ def write_content(
     live: bool = False,
     overwrite: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Fill the media row's themes, description and youtube_desc (and the name fields when they
-    are in `values`). Everything follows the "Baserow writes" switch (decided 2026-11-25),
-    approvals included; `live` forces a write. Only empty fields are filled; a field in
-    `overwrite` is replaced (chosen by a person, or the overwrite setting)."""
+    """Fill the media row's themes, description and youtube_desc. Everything follows the "Baserow
+    writes" switch (decided 2026-11-25), approvals included; `live` forces a write. Only
+    empty fields are filled; a field in `overwrite` was chosen by a person."""
     from sqlalchemy.orm import object_session
 
     from mam.helpers.baserow import BaserowClient
@@ -295,34 +260,22 @@ def write_content(
             "conflicts": {},
             "note": "The file has no Baserow row yet (the Renamer writes it first).",
         }
-    try:
-        with BaserowClient(settings) as client:
-            apply = (baserow_writes_enabled() or live) and not dry_run
-            result = client.update_row(
-                client.media_table,
-                row_id,
-                values,
-                tool=TOOL,
-                media_file_id=record.id,
-                dry_run=not apply,
-                overwrite=overwrite,
-            )
-    except BaserowRowMissing:
-        forget_row(record, row_id)
-        return {
-            "action": "none",
-            "row_id": None,
-            "dry_run": True,
-            "conflicts": {},
-            "note": f"Row {row_id} no longer exists in Baserow, so the file is unlinked from it. "
-            "Run the Renamer to create its row again, then run the Content discoverer.",
-        }
+    with BaserowClient(settings) as client:
+        apply = (baserow_writes_enabled() or live) and not dry_run
+        result = client.update_row(
+            client.media_table,
+            row_id,
+            values,
+            tool=TOOL,
+            media_file_id=record.id,
+            dry_run=not apply,
+            overwrite=overwrite,
+        )
     return {
         "action": "update",
         "row_id": result.row_id,
         "dry_run": result.dry_run,
         "conflicts": {k: list(v) for k, v in (result.conflicts or {}).items() if k != "notes"},
-        "fields": [k for k in NAME_FIELDS if k in (result.payload or {})],
     }
 
 
@@ -336,11 +289,8 @@ def existing_conflicts(
 
     if not record.baserow_row_id:
         return {}
-    try:
-        with BaserowClient(settings) as client:
-            row = client.get_row(client.media_table, record.baserow_row_id)
-    except BaserowRowMissing:
-        return {}  # write_content unlinks the file and says so
+    with BaserowClient(settings) as client:
+        row = client.get_row(client.media_table, record.baserow_row_id)
     compared = {k: values[k] for k in ("themes", "media_description")}
     merged = merge_update(row, compared, multi_select_fields=set(), tool=TOOL)
     return {k: list(v) for k, v in merged.conflicts.items()}
@@ -357,23 +307,18 @@ def kept_by_baserow(baserow: dict[str, Any]) -> list[str]:
 
 def baserow_summary(baserow: dict[str, Any] | None) -> str:
     if not baserow or baserow.get("action") == "none":
-        note = (baserow or {}).get("note", "")
-        if "no longer exists" in note:
-            return f"Baserow: {note[:1].lower()}{note[1:].rstrip('.')}"
         return "Baserow: no row yet, the results are kept with the file"
     if baserow.get("dry_run"):
         return "Baserow: themes and description logged only (Baserow writes are off)"
     kept = kept_by_baserow(baserow)
     row = baserow["row_id"]
-    names = baserow.get("fields") or []
-    also = f"; also replaced: {', '.join(names)}" if names else ""
     if not kept:
-        return f"Baserow: themes and description written (row {row}){also}"
+        return f"Baserow: themes and description written (row {row})"
     own = f"keeps its own {' and '.join(kept)} (not replaced)"
     written = [label for label in FIELD_LABELS.values() if label not in kept]
     if written:
-        return f"Baserow: {written[0]} written (row {row}); it {own}{also}"
-    return f"Baserow: row {row} {own}{also}"
+        return f"Baserow: {written[0]} written (row {row}); it {own}"
+    return f"Baserow: row {row} {own}"
 
 
 # --------------------------------------------------------------------- the job
@@ -488,9 +433,6 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
         if settings.content_overwrite_baserow
         else frozenset()
     )
-    if settings.content_overwrite_baserow:
-        named = name_values(record, ref, content.title)
-        values, replace = {**values, **named}, replace | frozenset(named)
     baserow = write_content(record, values, settings, dry_run=False, overwrite=replace)
     data["baserow"] = baserow
     if baserow["conflicts"]:
@@ -724,14 +666,9 @@ def decide_review(
         {"themes": "themes", "description": "media_description"}[k] for k in use_new
     )
     values = content_values(content, settings)
-    ref = VerseRef.from_what(proposal.get("verse"))
-    written = values
-    if settings.content_overwrite_baserow:
-        named = name_values(record, ref, new_title)
-        written, overwrite = {**values, **named}, overwrite | frozenset(named)
     baserow = write_content(
         record,
-        written,
+        values,
         settings,
         dry_run=False,
         live=False,
@@ -749,6 +686,7 @@ def decide_review(
         },
     }
     record.meta = meta
+    ref = VerseRef.from_what(proposal.get("verse"))
     what = current_what(record)
     category = ((record.meta or {}).get("proposal") or {}).get("category")
     new_what, _ = plan_name(what, category, words, ref)
