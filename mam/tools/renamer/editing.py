@@ -374,6 +374,9 @@ def save(
     writes = baserow_writes_enabled()
     if skip_row:
         data["baserow"] = {"action": "skip", "row_id": None, "dry_run": True, "skipped": True}
+    elif not data["what"] and not data["baserow_row_id"] and not record.baserow_row_id:
+        # No row without a WHAT (decided 2026-11-30); a row the person links is still updated.
+        data["baserow"] = {"action": "none", "dry_run": True, "held": True}
     else:
         data["baserow"] = write_baserow(
             record, data, placed.dst, settings, dry_run=False, live=writes
