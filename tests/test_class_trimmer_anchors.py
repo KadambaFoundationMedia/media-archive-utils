@@ -109,8 +109,8 @@ def test_every_boundary_of_a_full_class():
     det, by = run()
     assert [s.label for s in det.sections] == [
         "ambience", "intro-mantra", "book-verse-intro", "ambience", "sanskrit-verse-speaker",
-        "sanskrit-verse-repeated", "synonyms", "translation", "purport", "oblations",
-        "class-and-questions", "ambience",
+        "sanskrit-verse-repeated", "synonyms", "ambience", "translation", "purport", "ambience",
+        "oblations", "class-and-questions", "ambience",
     ]  # fmt: skip
     near(by["intro-mantra"].start, 10.0)
     near(by["book-verse-intro"].start, 33.0)  # where the announcement starts
@@ -121,7 +121,8 @@ def test_every_boundary_of_a_full_class():
     near(by["translation"].start, 220.0)
     near(by["purport"].start, 239.0)
     near(by["oblations"].start, 305.0)
-    near(by["oblations"].end, 350.3)
+    near(by["oblations"].end, 355.0)  # about a second before the class is spoken again
+    near(by["class-and-questions"].start, 355.0)
     near(by["class-and-questions"].end, 2908.0)  # one second after the last "ki jaya"
     assert det.sections[-1].end == DURATION and not det.sections[-1].keep
     assert det.sure, det.reasons
@@ -158,14 +159,14 @@ def test_oblations_start_after_the_pause_even_when_the_first_words_are_garbled()
     near(by["oblations"].start, 303.0)
 
 
-def test_oblations_end_with_the_last_hare_krishna():
+def test_a_class_that_follows_at_once_starts_after_the_last_hare_krishna():
     klass = [piece(350.6, 380.0, "now let us discuss what this means for us today")]
     _, by = run(opening(klass=klass))
     near(by["oblations"].end, 350.3)
 
 
 def test_the_end_is_kept_without_ki_jaya():
-    _, by = run(end=[piece(2990.0, 2996.0, "thank you very much see you")])
+    _, by = run(end=[piece(2990.0, 2996.0, "see you all tomorrow")])
     assert by["class-and-questions"].end == DURATION
 
 
@@ -304,7 +305,7 @@ def test_oblations_are_found_from_the_prayer_as_whisper_spells_it():
     ]
     _, by = run(opening(oblations=prayer))
     near(by["oblations"].start, 305.0)
-    near(by["oblations"].end, 350.3)
+    near(by["oblations"].end, 355.0)
 
 
 def test_a_short_noise_does_not_hide_the_pause_before_the_oblations():
@@ -317,7 +318,7 @@ def test_a_short_noise_does_not_hide_the_pause_before_the_oblations():
 def test_a_garbled_end_of_the_maha_mantra_belongs_to_the_oblations():
     tail = piece(350.8, 355.0, "Hale Rama Hale Rama Rama Rama Hale Hale")
     _, by = run(opening(klass=[tail, piece(361.0, 380.0, "now let us discuss this")]))
-    near(by["oblations"].end, 355.3)
+    near(by["oblations"].end, 360.0)
 
 
 def test_the_verse_whose_meaning_is_explained_is_the_class_verse():
@@ -357,13 +358,6 @@ def test_without_a_verse_noise_and_the_last_of_the_singing_are_not_speech():
     near(det.sections[0].end, 19.5)
 
 
-def test_a_faint_last_syllable_after_the_mantra_belongs_to_the_oblations():
-    tail = piece(351.9, 352.6, "you")
-    talk = piece(354.2, 380.0, "so the teacher explained that we should discuss this")
-    _, by = run(opening(klass=[tail, talk]))
-    near(by["oblations"].end, 352.9)
-
-
 def test_english_in_the_purport_is_not_taken_for_a_prayer():
     # consonants running from a short noise into English can look like a line of the prayers
     odd = [
@@ -380,3 +374,93 @@ def test_synonyms_opening_a_piece_start_with_the_piece():
              Word(203.5, 204.0, "lantern")]  # fmt: skip
     _, by = run(opening(synonyms=[Piece(200.0, 204.0, words), SYNONYMS[1]]))
     near(by["synonyms"].start, 200.0, 0.35)
+
+
+def test_calls_and_fillers_before_the_class_belong_to_the_oblations():
+    between = [
+        piece(351.5, 354.0, "Srila Prabhupada ki jaya"),
+        piece(356.0, 356.8, "yeah"),
+        piece(358.0, 359.0, "thank you"),
+    ]
+    talk = piece(364.0, 390.0, "now let us discuss what this means for us today")
+    _, by = run(opening(klass=[*between, talk]))
+    near(by["oblations"].end, 363.0)
+    near(by["class-and-questions"].start, 363.0)
+
+
+def test_without_a_clear_sentence_soon_after_the_oblations_nothing_more_is_trimmed():
+    talk = piece(390.0, 420.0, "now let us discuss what this means for us today")
+    _, by = run(opening(klass=[piece(356.0, 356.8, "yeah"), talk]))
+    near(by["oblations"].end, 350.3)
+
+
+def test_the_noise_whisper_turns_into_a_long_sentence_is_not_the_class():
+    noise = piece(353.0, 353.4, "this is a long sentence that nobody could say in so little")
+    talk = piece(360.0, 390.0, "now let us discuss what this means for us today")
+    _, by = run(opening(klass=[noise, talk]))
+    near(by["oblations"].end, 359.0)
+
+
+def test_thank_you_very_much_closes_a_recording_without_a_heard_ki_jaya():
+    end = [
+        piece(2950.0, 2954.0, "thank you very much and see you"),
+        piece(2956.0, 2957.0, "thank you"),
+    ]
+    _, by = run(end=end)
+    near(by["class-and-questions"].end, 2955.0)
+
+
+def test_thank_you_very_much_before_more_talk_is_not_the_end():
+    end = [
+        piece(2870.0, 2874.0, "thank you very much for that question"),
+        piece(
+            2880.0, 2900.0, "now the answer to it is in the second part of the story that we read"
+        ),
+    ]
+    _, by = run(end=end)
+    assert by["class-and-questions"].end == DURATION
+
+
+def test_a_ki_jaya_before_the_closing_minutes_never_ends_the_class():
+    early = piece(1500.0, 1503.0, "Srila Prabhupada ki jaya")
+    parts = [*opening(), early]
+    _, by = run(parts, end=[piece(2990.0, 2996.0, "see you all tomorrow")])
+    assert by["class-and-questions"].end == DURATION
+
+
+def gaps(det):
+    return [(round(s.start, 1), round(s.end, 1)) for s in det.sections
+            if s.label == "ambience" and 90 < s.start < 1000]  # fmt: skip
+
+
+def test_a_long_gap_between_main_sections_is_trimmed_keeping_a_second():
+    purport = [piece(247.0, 265.0, PURPORT[0].text), PURPORT[1]]
+    det, by = run(opening(purport=purport))
+    # translation ends at 237: half a second is kept on each side
+    assert (237.5, 246.5) in gaps(det), gaps(det)
+    near(by["purport"].start, 246.5)
+
+
+def test_a_gap_of_two_seconds_between_sections_stays():
+    det, _ = run()  # translation ends 237, purport starts 239
+    assert not any(236.0 < a < 240.0 for a, _ in gaps(det)), gaps(det)
+
+
+def test_a_pause_inside_a_section_is_left_alone():
+    purport = [PURPORT[0], piece(280.0, 300.0, PURPORT[1].text)]  # 15 s within the purport
+    det, _ = run(opening(purport=purport))
+    assert not any(264.0 < a < 281.0 for a, _ in gaps(det)), gaps(det)
+
+
+def test_a_short_wait_of_more_than_two_seconds_before_the_chanting_is_trimmed():
+    chant = [piece(42.8, 49.0, L1), *FIRST_PASS[1:]]  # the announcement ends at 40
+    det, by = run(opening(chatter=[], first=chant))
+    assert any(s.label == "ambience" and 40.0 < s.start < 42.8 for s in det.sections)
+    near(by["sanskrit-verse-speaker"].start, 42.5)
+
+
+def test_a_marker_heard_in_the_plural_still_starts_its_section():
+    cough = piece(237.8, 238.6, "yes")  # without the marker the purport would start here
+    purport = piece(240.0, 265.0, "Purports so here we see how the author explains this")
+    _, by = run(opening(purport=[cough, purport, PURPORT[1]]))
+    near(by["purport"].start, 240.0)

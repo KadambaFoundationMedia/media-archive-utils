@@ -55,7 +55,7 @@ def test_golden_like_sections():
     by = {s.label: s for s in det.sections}
     assert abs(by["intro-mantra"].end - 32.0) < 1.0
     assert abs(by["oblations"].start - 699.5) < 1.0
-    assert abs(by["oblations"].end - 750.5) < 1.0
+    assert abs(by["oblations"].end - 759.0) < 1.0  # a second before the class resumes
     ranges = keep_ranges(det.sections)
     assert ranges[-1][1] == 4010.0
 

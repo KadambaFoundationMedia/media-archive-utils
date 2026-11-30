@@ -35,12 +35,19 @@ MAHA_AFTER_S = 5 * 60.0
 PRAYER_SPAN_S = 120.0  # a second prayer line this soon confirms the first
 PRAYER_GAP_S = 20.0
 END_S = 150.0
+CLASS_WITHIN_S = 20.0  # the class is spoken again this soon after the last prayer
 SAME_WORD_S = 3.0
 
 _BOOK_WORD = re.compile(
     r"bhagavatam|bhagavadgita|bhagavad|gita|cantos?|kant[a-z]*|kanchu|chapter|reading|"
     r"c[h]?aritamrta|charitamrita|lila"
 )
+_THANKS = re.compile(r"\bthank you very much\b")
+# words that alone are not the class: fillers, and the calls and names of the prayers
+_FILLER = {
+    "yeah", "yes", "okay", "ok", "thank", "you", "very", "much", "amen", "uh", "um", "hm",
+    "oh", "alright", "all", "right", "wow", "bye", "so",
+}  # fmt: skip
 _KI_JAYA = re.compile(r"\bki\s+ja[a-z]*\b|\bkij[a-z]*\b|\b(?:maharaja?|prabhupada)\s+ki\b")
 _MAHA = {"hare", "hari"}
 _MAHA_NAMES = {"hare", "hari", "hale", "krishna", "krsna", "rama", "lama"}
@@ -375,7 +382,7 @@ def spoken(sources: list[Text], word: str, lo: float, hi: float) -> float | None
         w.start
         for text in sources
         for w in text.words
-        if lo <= w.start < hi and normalize_words(w.text)[:1] == [word]
+        if lo <= w.start < hi and normalize_words(w.text)[:1] in ([word], [f"{word}s"])
     )
     if not times:
         return None
@@ -500,16 +507,58 @@ def find_oblations(text: Text, lo: float) -> tuple[float, float] | None:
     return start, end
 
 
+def _is_talk(piece: Piece) -> bool:
+    """A piece in which somebody says something: not a filler, a call, a prayer, or the words
+    Whisper invents over a short noise."""
+    length, words = piece.end - piece.start, normalize_words(piece.text)
+    if length < 0.6 or len(words) > 6 * length or set(words) <= _FILLER | _MAHA_NAMES:
+        return False
+    if _maha_mantra(piece) or _KI_JAYA.search(" ".join(words)):
+        return False
+    if sum(w in _MAHA_NAMES for w in words) * 2 >= len(words):
+        return False
+    return _is_english(piece) or not phrases.is_oblation(piece.text)
+
+
+def class_resumes(text: Text, after: float) -> float | None:
+    """When the class is spoken again after the oblations that end at `after`."""
+    for p in text.pieces:
+        if p.start > after + CLASS_WITHIN_S:
+            break
+        if p.start >= after - 0.3 and _is_talk(p):
+            return p.start
+    return None
+
+
+# --------------------------------------------------------------- between sections
+def pause_before(text: Text, onset: float) -> tuple[float, float] | None:
+    """(end of the sound before, start of the sound) around a section that starts at `onset`,
+    when it starts with a new piece."""
+    for i, p in enumerate(text.pieces):
+        if p.start >= onset - 0.1:
+            if i == 0 or p.start - onset > 0.6:
+                return None
+            return text.pieces[i - 1].end, p.start
+    return None
+
+
 # ------------------------------------------------------------------ the end
 def closing(segments: list[Segment], text: Text, duration: float) -> float | None:
-    """When the last 'ki jaya' of the closing minutes ends."""
-    ends = [
-        p.end
-        for source in (from_segments(segments), text.pieces)
-        for p in source
-        if p.start >= duration - END_S and _KI_JAYA.search(" ".join(normalize_words(p.text)))
-    ]
-    return max(ends) if ends else None
+    """When the closing words end: the last "ki jaya" of the closing minutes, or a "thank you
+    very much" there with no more talk after it. Earlier calls never count."""
+    ends = []
+    for source in (from_segments(segments), text.pieces):
+        for p in source:
+            if p.start < duration - END_S:
+                continue
+            words = " ".join(normalize_words(p.text))
+            if _KI_JAYA.search(words) or _THANKS.search(words) and not _talk_after(text, p.end):
+                ends.append(p.end)
+    return max(ends, default=None)
+
+
+def _talk_after(text: Text, at: float) -> bool:
+    return any(p.start >= at and len(p.words) >= 8 and _is_english(p) for p in text.pieces)
 
 
 # ------------------------------------------------------------------ no verse
