@@ -200,13 +200,18 @@
           <input class="form-check-input" type="checkbox" id="caches" name="caches">
           <label class="form-check-label" for="caches">Also clear caches ({{ info.cached }} entries: transcripts, vedabase, LLM, Baserow reference data)</label>
         </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="baserow_rows" name="baserow_rows" {% if not info.baserow_created %}disabled{% endif %}>
+          <label class="form-check-label" for="baserow_rows">Also delete the <strong>{{ info.baserow_created }}</strong> Baserow media row(s) this portal created <span class="text-danger">(live Baserow; cannot be undone from the portal)</span>{% if not baserow_on %}; needs the Baserow writes switch on{% endif %}</label>
+          {% if info.baserow_created %}<details class="small text-body-secondary"><summary>Row ids</summary>{{ info.baserow_created_ids | join(', ') }}</details>{% endif %}
+        </div>
         <div class="form-check mb-3">
           <input class="form-check-input" type="checkbox" id="old_backups" name="old_backups">
           <label class="form-check-label" for="old_backups">Also delete all earlier database backups (<strong>{{ info.backups }}</strong>, {{ info.backup_bytes | filesize }}); the backup made by this reset is kept</label>
         </div>
         <ul class="text-body-secondary">
           <li>Originals (sample files, trimming samples, inbox, NAS) are never touched.</li>
-          <li>Baserow is not changed.{% if info.baserow_live %} <strong class="text-danger">{{ info.baserow_live }} live Baserow write(s)</strong> stay in Baserow; undo them first if needed, because their undo log is only kept in the backup.{% endif %}</li>
+          <li>Baserow is not changed unless you tick the option to delete the rows this portal created.{% if info.baserow_live %} <strong class="text-danger">{{ info.baserow_live }} live Baserow write(s)</strong> stay in Baserow; undo them first if needed, because their undo log is only kept in the backup.{% endif %}</li>
           <li>A full backup of the database is saved in <code>{{ settings.local_db_path.parent }}/backups</code> first. Restore it with <code>uv run mam db import &lt;backup folder&gt;</code>.</li>
         </ul>
         {% if info.active_jobs %}<div class="alert alert-warning py-2">{{ info.active_jobs }} job(s) are queued or running. Wait or <a href="/jobs">cancel them</a> before resetting.</div>{% endif %}
