@@ -61,11 +61,12 @@ def store_reply(
 def start_counting(session: Session) -> None:
     """Start the total from the cache before a new answer is stored (see usage.ensure_total)."""
     from mam.config import get_settings
+    from mam.helpers.llm.prices import prices_for
     from mam.helpers.llm.usage import ensure_total
     from mam.helpers.local_db.app_settings import tuned
 
     prices = tuned(get_settings())
-    ensure_total(session, (prices.llm_price_in, prices.llm_price_out))
+    ensure_total(session, prices_for(prices.llm_model))
     session.commit()
 
 
@@ -74,6 +75,7 @@ def count_billed(session: Session, provider: object) -> None:
     ones that were refused, cut off or not usable, which are never stored in the cache), and
     commit. The Anthropic Console bills those too."""
     from mam.config import get_settings
+    from mam.helpers.llm.prices import prices_for
     from mam.helpers.llm.usage import add_usage, set_credit_alert
     from mam.helpers.local_db.app_settings import tuned
 
@@ -86,7 +88,7 @@ def count_billed(session: Session, provider: object) -> None:
         session.commit()
         return
     prices = tuned(get_settings())
-    pair = (prices.llm_price_in, prices.llm_price_out)
+    pair = prices_for(prices.llm_model)
     for tokens_in, tokens_out in billed:
         add_usage(session, tokens_in, tokens_out, pair)
     billed.clear()

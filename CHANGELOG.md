@@ -7,7 +7,12 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+### Changed
+- Header: the Claude API token count is gone; it shows the dollars and the credit icon only.
+- Header shows dollars only. The Settings options Price per million input/output tokens and Euros per US dollar are gone: prices come from a built-in list per model. The credit option is now called Claude API credit (USD) with a plainer help text.
+
 ### Added
+- Header: a battery icon next to the Claude API total that goes green, light green, orange and red as the credit set in Settings is used up.
 - Claude API credit warning on every page: a red banner when the API refuses a call because the credit is used up (gone after the next successful call), and an orange one when the spend tracked in the portal reaches 80% of the new Settings option Claude API credit loaded (Content discoverer).
 - Header: the total euros and tokens spent on the Claude API by the Content discoverer (all time, every page). The Settings page has a new option, Euros per US dollar, for the conversion.
 

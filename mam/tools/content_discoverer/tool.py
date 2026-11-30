@@ -143,9 +143,12 @@ def recording_facts(record: m.MediaFile, ref: VerseRef | None) -> dict[str, str]
 def cost_usd(settings: Settings, usage: dict[str, Any]) -> float | None:
     if usage.get("cached") or not usage.get("input_tokens"):
         return None
+    from mam.helpers.llm.prices import prices_for
+
+    price_in, price_out = prices_for(settings.llm_model)
     return round(
-        usage["input_tokens"] * settings.llm_price_in / 1e6
-        + (usage.get("output_tokens") or 0) * settings.llm_price_out / 1e6,
+        usage["input_tokens"] * price_in / 1e6
+        + (usage.get("output_tokens") or 0) * price_out / 1e6,
         4,
     )
 
