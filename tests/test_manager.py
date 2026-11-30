@@ -877,6 +877,31 @@ def ids_other(file_id):
         return s.scalars(select(m.MediaFile.id).where(m.MediaFile.id != file_id)).first()
 
 
+def test_approving_a_name_with_no_what_writes_no_baserow_row(
+    client, archive, reference, no_baserow
+):
+    from mam.helpers.local_db.app_settings import set_baserow_writes
+
+    client.post("/import", data={"root": 0, "path": ""})
+    run_queue()
+    with session_scope() as s:
+        file_id = ids(s)["R09_0004.MP3"]
+    client.post("/actions", data={"tool": "renamer", "ids": [file_id], "mode": "run"})
+    run_queue()
+    set_baserow_writes(True)
+    with session_scope() as s:
+        review_id = s.scalars(select(m.Review.id)).one()
+    # no Baserow call is made (respx would fail on an unmocked request)
+    client.post(
+        f"/review/{review_id}/decide",
+        data=approve_form("2012-07-11_KKS.mp3", baserow_row_id="new"),
+        follow_redirects=False,
+    )
+    with session_scope() as s:
+        assert not s.scalars(select(m.BaserowWriteLog)).all()
+        assert s.get(m.MediaFile, file_id).baserow_row_id is None
+
+
 def test_do_not_create_row_follows_the_baserow_switch_and_skips_the_write(
     client, archive, reference, no_baserow
 ):
