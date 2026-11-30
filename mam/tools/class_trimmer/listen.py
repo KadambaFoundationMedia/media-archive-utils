@@ -180,24 +180,64 @@ def windows(
     return [(start, end), tail]
 
 
+def pieces_in(samples: np.ndarray, window: tuple[float, float]) -> list[tuple[float, float]]:
+    """(start, end) of the utterances of `window`, in the recording's time."""
+    lo, hi = window
+    part = samples[int(lo * SR) : int(hi * SR)]
+    scale = 32768.0 if part.dtype == np.int16 else 1.0
+    return [(lo + a, lo + b) for a, b in utterances(part.astype("float32") / scale)]
+
+
+def cover(
+    spans: list[tuple[float, float]], wanted: list[tuple[float, float]]
+) -> list[tuple[tuple[float, float], list[tuple[float, float]]]]:
+    """For each wanted stretch, the pieces that touch it, whole: [(covered stretch, pieces)].
+    Stretches that come to overlap are joined."""
+    out: list[tuple[tuple[float, float], list[tuple[float, float]]]] = []
+    for lo, hi in sorted(wanted):
+        chosen = [s for s in spans if s[1] > lo and s[0] < hi]
+        if not chosen:
+            continue
+        lo, hi = min(lo, chosen[0][0]), max(hi, chosen[-1][1])
+        if out and lo < out[-1][0][1]:
+            (before_lo, before_hi), before = out[-1]
+            joined = before + [s for s in chosen if s not in before]
+            out[-1] = ((min(before_lo, lo), max(before_hi, hi)), joined)
+        else:
+            out.append(((lo, hi), chosen))
+    return out
+
+
+def _key(start: float, end: float) -> tuple[float, float]:
+    return round(start, 2), round(end, 2)
+
+
+def known_pieces(heard: list[Heard]) -> dict[tuple[float, float], Piece]:
+    """Pieces already transcribed, to be used again."""
+    return {_key(p.start, p.end): p for h in heard for p in h.pieces}
+
+
 def transcribe_pieces(
     samples: np.ndarray,
     window: tuple[float, float],
     hear: Callable[[int, float, float], dict[str, Any]],
     *,
     first_index: int = 0,
+    spans: list[tuple[float, float]] | None = None,
+    known: dict[tuple[float, float], Piece] | None = None,
+    total: int | None = None,
 ) -> Heard:
-    """Split `window` of `samples` at its pauses and transcribe each piece with `hear(index,
-    start, end)`, which answers like Whisper with times relative to `start`."""
-    lo, hi = window
-    part = samples[int(lo * SR) : int(hi * SR)]
-    scale = 32768.0 if part.dtype == np.int16 else 1.0
-    spans = utterances(part.astype("float32") / scale)
+    """Transcribe each utterance of `window` (or each of `spans`) with `hear(index, start,
+    end)`, which answers like Whisper with times relative to `start`."""
+    spans = pieces_in(samples, window) if spans is None else spans
     pieces = []
     for n, (a, b) in enumerate(spans):
         check_cancelled()
-        start = max(0.0, lo + a - PAD_BEFORE_S)
-        result = hear(first_index + n, start, lo + b + PAD_AFTER_S)
+        if known and _key(a, b) in known:
+            pieces.append(known[_key(a, b)])
+            continue
+        start = max(0.0, a - PAD_BEFORE_S)
+        result = hear(first_index + n, start, b + PAD_AFTER_S)
         words: list[Word] = []
         for seg in result.get("segments", []):
             if seg.get("words"):
@@ -209,10 +249,40 @@ def transcribe_pieces(
                 text = (seg.get("text") or "").strip()
                 if text:
                     words += spread_words(text, start + seg["start"], start + seg["end"])
-        pieces.append(Piece(lo + a, lo + b, words))
-        if n % 10 == 0:
-            report(f"Listening to the edges: piece {n + 1} of {len(spans)}")
+        pieces.append(Piece(a, b, words))
+        if (first_index + n) % 10 == 0:
+            report(f"Listening to the edges: piece {first_index + n + 1} of {total or len(spans)}")
     return Heard(window, pieces)
+
+
+def transcribe(
+    samples: np.ndarray,
+    scans: list[tuple[float, float]],
+    hear: Callable[[int, float, float], dict[str, Any]],
+    *,
+    wanted: list[tuple[float, float]] | None = None,
+    known: dict[tuple[float, float], Piece] | None = None,
+) -> list[Heard]:
+    """Listen within `scans`: everything, or only the pieces that touch a `wanted` stretch.
+    The pauses are found over the whole scan either way, so a piece is the same piece."""
+    groups = []
+    for lo, hi in scans:
+        spans = pieces_in(samples, (lo, hi))
+        if wanted is None:
+            groups.append(((lo, hi), spans))
+        else:
+            inside = [(max(a, lo), min(b, hi)) for a, b in wanted if b > lo and a < hi]
+            groups += cover(spans, inside)
+    total = sum(len(spans) for _, spans in groups)
+    out, index = [], 0
+    for window, spans in groups:
+        out.append(
+            transcribe_pieces(
+                samples, window, hear, first_index=index, spans=spans, known=known, total=total
+            )
+        )
+        index += len(spans)
+    return out
 
 
 def decode(audio: Path) -> np.ndarray:
@@ -229,9 +299,16 @@ def decode(audio: Path) -> np.ndarray:
 
 
 def listen(
-    audio: Path, spans: list[tuple[float, float]], settings: Settings, language: str = "en"
+    audio: Path,
+    spans: list[tuple[float, float]],
+    settings: Settings,
+    language: str = "en",
+    *,
+    wanted: list[tuple[float, float]] | None = None,
+    known: dict[tuple[float, float], Piece] | None = None,
 ) -> list[Heard]:
-    """Transcribe the pieces of every window, with mlx-whisper or whisper.cpp."""
+    """Transcribe pieces within `spans` (all, or those touching `wanted`), with mlx-whisper or
+    whisper.cpp."""
     from mam.helpers.transcriber.backends import _cpp_fallback_for, pick_backend
     from mam.helpers.transcriber.mlx_runner import REPAIR_OPTIONS, MlxRunner
 
@@ -264,13 +341,8 @@ def listen(
         def hear(index: int, start: float, end: float) -> dict[str, Any]:
             return chunk(start, end)
 
-    out, index = [], 0
     try:
-        for window in spans:
-            heard = transcribe_pieces(samples, window, hear, first_index=index)
-            index += len(heard.pieces)
-            out.append(heard)
+        return transcribe(samples, spans, hear, wanted=wanted, known=known)
     finally:
         if runner is not None:
             runner.stop()
-    return out

@@ -18,7 +18,7 @@ from mam.helpers.transcriber import Segment, Transcript, load_transcript, save_t
 from mam.helpers.vedabase import Verse
 from mam.manager.tools import TOOLS, JobContext
 from mam.tools.class_trimmer import tool as trimmer
-from mam.tools.class_trimmer.listen import Heard
+from mam.tools.class_trimmer.listen import Heard, Piece, Word
 from mam.tools.class_trimmer.sections import Section
 from tests.conftest import make_tone
 
@@ -173,14 +173,15 @@ def test_the_edges_are_listened_to_once_and_kept(prepared, monkeypatch):
     rid, copy = prepared
     asked = []
 
-    def fake(audio, spans, settings, language="en"):
+    def fake(audio, spans, settings, language="en", **kwargs):
         asked.append((audio, spans, language))
         return [Heard(span, []) for span in spans]
 
     monkeypatch.setattr("mam.tools.class_trimmer.listen.listen", fake)
     run(rid, dry_run=True)
+    first = len(asked)
     run(rid, dry_run=True)
-    assert len(asked) == 1, "the second run reads the kept result"
+    assert first >= 1 and len(asked) == first, "the second run reads the kept results"
     assert asked[0][0] == copy and asked[0][1][0][0] == 0.0 and asked[0][2] == "en"
 
 
@@ -238,3 +239,22 @@ def test_gain_only_run_needs_no_cut(prepared):
         )  # fmt: skip
     assert result["audience_raised"] == 1
     assert 299 < probe(copy).duration < 301
+
+
+@pytest.mark.parametrize("missing, expected", [(True, [[(0.0, 20.0)], None]),
+                                               (False, [[(0.0, 20.0)]])])  # fmt: skip
+def test_the_rest_is_listened_to_only_when_a_part_is_missing(
+    prepared, monkeypatch, missing, expected
+):
+    rid, _ = prepared
+    asked = []
+
+    def fake(audio, spans, settings, language="en", *, wanted=None, known=None):
+        asked.append(wanted)
+        return [Heard((0.0, 20.0), [Piece(1.0, 2.0, [Word(1.0, 2.0, "om")])])]
+
+    monkeypatch.setattr("mam.tools.class_trimmer.listen.listen", fake)
+    monkeypatch.setattr("mam.tools.class_trimmer.focus.wanted", lambda *a, **k: [(0.0, 20.0)])
+    monkeypatch.setattr("mam.tools.class_trimmer.focus.incomplete", lambda det: missing)
+    run(rid, dry_run=True)
+    assert asked == expected

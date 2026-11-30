@@ -39,7 +39,7 @@ from mam.helpers.transcriber import (
 from mam.helpers.vedabase import VedabaseClient, Verse
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
-from mam.tools.class_trimmer import listen
+from mam.tools.class_trimmer import focus, listen
 from mam.tools.class_trimmer.audience import RAMP_S, AudiencePlan, plan_gain
 from mam.tools.class_trimmer.sections import (
     LABELS,
@@ -126,20 +126,35 @@ def discovered(record: m.MediaFile) -> dict[str, Any]:
 
 
 def listened(
-    audio: Path, spans: list[tuple[float, float]], settings: Settings, language: str, sha: str
+    audio: Path,
+    spans: list[tuple[float, float]],
+    wanted: list[tuple[float, float]] | None,
+    settings: Settings,
+    language: str,
+    sha: str,
 ) -> list[listen.Heard]:
-    """The short-piece listening at `spans`, kept in the work folder so a dry run, a run and a
-    run after a rejected result listen only once."""
+    """The short-piece listening within `spans` (all of it, or the `wanted` stretches), kept in
+    the work folder: a dry run and a run listen once, and a piece is never transcribed twice."""
     path = settings.work_dir / "class-trimmer" / "heard" / f"{sha}.json"
-    wanted = {"spans": [[round(a, 1), round(b, 1)] for a, b in spans], "language": language}
+    asked = {
+        "spans": [[round(a, 1), round(b, 1)] for a, b in spans],
+        "language": language,
+        "wanted": None if wanted is None else [[round(a, 1), round(b, 1)] for a, b in wanted],
+    }
+    results = []
     if path.exists():
-        kept = json.loads(path.read_text(encoding="utf-8"))
-        if kept.get("asked") == wanted:
-            return [listen.Heard.from_dict(h) for h in kept["heard"]]
-    heard = listen.listen(audio, spans, settings, language)
+        results = json.loads(path.read_text(encoding="utf-8")).get("results", [])
+    known: dict = {}
+    for kept in results:
+        before = [listen.Heard.from_dict(h) for h in kept["heard"]]
+        if kept["asked"] == asked:
+            return before
+        if kept["asked"]["language"] == language:
+            known.update(listen.known_pieces(before))
+    heard = listen.listen(audio, spans, settings, language, wanted=wanted, known=known)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"asked": wanted, "heard": [h.to_dict() for h in heard]}
-    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    results.append({"asked": asked, "heard": [h.to_dict() for h in heard]})
+    path.write_text(json.dumps({"results": results}, ensure_ascii=False), encoding="utf-8")
     return heard
 
 
@@ -159,19 +174,30 @@ def analyse(
     spans = listen.windows(
         transcript.segments, duration, announce_at=announce_at, has_verse=bool(verses)
     )
-    heard, problem = None, None
-    try:
-        heard = listened(audio, spans, settings, transcript.language or "en", sha)
-    except MamError as exc:
-        log.warning("Listening to %s failed: %s", audio.name, exc)
-        problem = (
-            f"The opening could not be listened to again ({exc}), so the boundaries come from "
-            "the transcript alone and are less exact."
+    # first only around the places where a cut is decided, as the transcript places them
+    wanted = focus.wanted(transcript.segments, duration, verses=verses, announce_at=announce_at)
+
+    def attempt(stretches):
+        heard, problem = None, None
+        try:
+            language = transcript.language or "en"
+            heard = listened(audio, spans, stretches, settings, language, sha)
+        except MamError as exc:
+            log.warning("Listening to %s failed: %s", audio.name, exc)
+            problem = (
+                f"The opening could not be listened to again ({exc}), so the boundaries come "
+                "from the transcript alone and are less exact."
+            )
+        report("Finding the sections", 0.35)
+        found = detect_sections(
+            transcript.segments, duration, verses=verses, announce_at=announce_at, heard=heard
         )
-    report("Finding the sections", 0.35)
-    detection = detect_sections(
-        transcript.segments, duration, verses=verses, announce_at=announce_at, heard=heard
-    )
+        return found, problem
+
+    detection, problem = attempt(wanted)
+    if wanted is not None and problem is None and focus.incomplete(detection):
+        report("Listening to the rest of the opening", 0.2)
+        detection, problem = attempt(None)
     if problem:
         detection.sure = False
         detection.reasons.insert(0, problem)
