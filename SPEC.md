@@ -99,7 +99,7 @@ Pipeline order: **renamer → kirtan-splitter → class-discoverer → content-d
   - It fills WHERE only when the filename has no place.
   - It never overrides the filename or the folder.
 - **The Renamer flags a file for review when:**
-  - the filename is non-descriptive
+  - the filename is non-descriptive (gives no WHAT), only when the Renamer option *Review files with no WHAT* is on; it is **off by default (decided 2026-11-30)**: the Renamer is only the first tool, so it files the recording without a WHAT (in `unprocessed-files/`) and notes it, and the later tools find the WHAT (the class-discoverer sends a file to review when it still has no WHAT after listening)
   - the date format cannot be determined, even with the travel schedule and the media table
   - a new place or country is needed. The flag reads "New place 'X' is not in Baserow. Add it as a place_location option in Baserow, or correct it" (never the travel schedule, which is not written); saving the file with that place and its country adds it to `place_country`.
 - **The Renamer also flags a file when:**
