@@ -1,0 +1,29 @@
+{# The class trimmer's review: the sections it found, with times and keep boxes to edit. #}
+<form method="post" action="/review/{{ review.id }}/decide" class="card mb-3">
+  <div class="card-header">Sections of the class</div>
+  <div class="card-body small">
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-2">
+        <thead><tr><th>Section</th><th>From</th><th>To</th><th class="text-center">Keep</th></tr></thead>
+        <tbody>
+        {% for s in p.sections %}
+        <tr>
+          <td>{{ trimmer_labels.get(s.label, s.label) }}<input type="hidden" name="label" value="{{ s.label }}"></td>
+          <td><input class="form-control form-control-sm font-monospace" name="start" value="{{ s.start | hms }}" style="min-width:8.5em"></td>
+          <td><input class="form-control form-control-sm font-monospace" name="end" value="{{ s.end | hms }}" style="min-width:8.5em"></td>
+          <td class="text-center"><input class="form-check-input" type="checkbox" name="keep" value="{{ loop.index0 }}" {{ 'checked' if s.keep }}></td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <label class="form-label" for="note">Note (optional)</label>
+    <input class="form-control" id="note" name="note">
+  </div>
+  <div class="card-footer d-flex flex-wrap gap-2">
+    <button class="btn btn-success btn-sm" name="action" value="trim" data-bs-toggle="tooltip" data-bs-title="Trim the class to the kept sections. The untrimmed copy is kept.">Approve and trim</button>
+    <button class="btn btn-outline-secondary btn-sm" name="action" value="no_trim" data-bs-toggle="tooltip" data-bs-title="Leave the class as it is.">Do not trim</button>
+    <button class="btn btn-outline-danger btn-sm" name="action" value="reject" data-bs-toggle="tooltip" data-bs-title="Discard this result. The file can be run again." onclick="return confirm('Discard this result?')">Reject result</button>
+    <button class="btn btn-outline-danger btn-sm" name="action" value="exclude" data-bs-toggle="tooltip" data-bs-title="Stop all processing of this file." onclick="return confirm('Stop all processing of this file?')">Exclude file</button>
+  </div>
+</form>

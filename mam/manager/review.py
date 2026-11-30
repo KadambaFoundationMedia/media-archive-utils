@@ -133,8 +133,39 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
                         )
                     ):
                         resumed = resume_after_review(session, record, review.tool)
+                elif review.tool == "class-trimmer" and action in ("trim", "no_trim"):
+                    from mam.tools.class_trimmer import tool as trimmer
+
+                    record = session.get(m.MediaFile, review.media_file_id)
+                    sections = (
+                        trimmer.sections_from_form(
+                            [str(v) for v in form.getlist("start")],
+                            [str(v) for v in form.getlist("end")],
+                            [str(v) for v in form.getlist("label")],
+                            {str(v) for v in form.getlist("keep")},
+                        )
+                        if action == "trim"
+                        else None
+                    )
+                    result_msg = trimmer.decide_review(
+                        session, review, sections=sections, operator=operator, note=note
+                    )
+                    if session.scalar(
+                        select(m.Job.id).where(
+                            m.Job.media_file_id == record.id,
+                            m.Job.tool == review.tool,
+                            m.Job.pipeline.is_(True),
+                        )
+                    ):
+                        resumed = resume_after_review(session, record, review.tool)
                 elif (
-                    review.tool in ("class-discoverer", "content-discoverer") and action == "reject"
+                    review.tool
+                    in (
+                        "class-discoverer",
+                        "content-discoverer",
+                        "class-trimmer",
+                    )
+                    and action == "reject"
                 ):
                     from datetime import UTC, datetime
 
