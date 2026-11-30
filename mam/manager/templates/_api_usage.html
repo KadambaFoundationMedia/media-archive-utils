@@ -1,4 +1,5 @@
-{# Header: what the Claude API calls of the Content discoverer have cost in total. #}
-<span class="mam-usage" title="Claude API (Content discoverer), all time: {{ tokens_in }} tokens in, {{ tokens_out }} out, ${{ usd }}">
-  <i class="fa-solid fa-coins me-1"></i>€{{ euros }} <span class="text-body-secondary">&middot; {{ tokens }} tokens</span>
+{# Header: what the Claude API calls of the Content discoverer have cost in total. The dollars are
+   first because the Anthropic Console shows dollars; the euros follow. #}
+<span class="mam-usage" title="Claude API (Content discoverer), all time: {{ tokens_in }} tokens in, {{ tokens_out }} out. The Anthropic Console shows the dollars.">
+  <i class="fa-solid fa-coins me-1"></i>${{ usd }} <span class="text-body-secondary">(€{{ euros }}) &middot; {{ tokens }} tokens</span>
 </span>

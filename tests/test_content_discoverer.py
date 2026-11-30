@@ -102,10 +102,11 @@ class FakeProvider:
     name, model = "fake", "fake-1"
 
     def __init__(self, answers):
-        self.answers, self.calls = list(answers), []
+        self.answers, self.calls, self.billed = list(answers), [], []
 
     def complete(self, system, user, *, max_tokens=4000):
         self.calls.append(user)
+        self.billed.append((1000, 200))  # the API bills every answer, usable or not
         return LLMReply(self.answers.pop(0), "fake", "fake-1", 1000, 200)
 
 
@@ -196,6 +197,22 @@ def test_a_title_that_stays_too_long_still_goes_to_review(prepared):
         answers=(json.dumps(long), "Still the swollen ego and the cloud over Krishna")
     )
     assert run(rid).state == "review"
+
+
+def test_every_billed_answer_counts_also_the_unusable_ones(prepared):
+    """The Anthropic Console bills a refused, cut off or unusable answer too: the header total
+    must include them (they are never stored in the cache)."""
+    from mam.helpers.llm.usage import usage_total
+
+    rid, _ = prepared(answers=("not json", json.dumps(GOOD)))
+    run(rid)
+    with session_scope() as s:
+        total = usage_total(s, (2.0, 10.0))
+    assert (total["input_tokens"], total["output_tokens"]) == (2000, 400)  # both calls
+    assert total["cost_usd"] == pytest.approx(2000 * 2 / 1e6 + 400 * 10 / 1e6)
+    run(rid)  # the answer is cached now: nothing is billed again
+    with session_scope() as s:
+        assert usage_total(s, (2.0, 10.0))["input_tokens"] == 2000
 
 
 def test_two_bad_answers_fail_the_job(prepared):

@@ -1429,16 +1429,15 @@ def test_a_job_waits_while_the_renamer_is_still_working_on_its_file(
 
 
 def test_header_shows_what_the_claude_api_has_cost(client):
-    from mam.helpers.llm import LLMReply, store_reply
+    from mam.helpers.llm.usage import add_usage
     from mam.helpers.local_db import session_scope
 
-    assert "&euro;0.00".replace("&euro;", "€") in client.get("/nav/usage").text
+    assert "$0.00" in client.get("/nav/usage").text
     with session_scope() as s:
         # 1,000,000 tokens in and 100,000 out at $2 / $10 per million: $3.00
-        store_reply(s, "v1", "sys", "one", LLMReply("a", "fake", "fake-1", 600_000, 50_000))
-        store_reply(s, "v1", "sys", "two", LLMReply("b", "fake", "fake-1", 400_000, 50_000))
-        store_reply(
-            s, "v1", "sys", "two", LLMReply("b", "fake", "fake-1", 400_000, 50_000)
-        )  # cached
+        add_usage(s, 600_000, 50_000, (2.0, 10.0))
+        add_usage(s, 400_000, 50_000, (2.0, 10.0))
     page = client.get("/nav/usage").text
-    assert "€2.58" in page and "1.10M tokens" in page  # $3.00 at 0.86 euros per dollar
+    assert (
+        "$3.00" in page and "\u20ac2.58" in page and "1.10M tokens" in page
+    )  # $3.00 at 0.86 euros per dollar

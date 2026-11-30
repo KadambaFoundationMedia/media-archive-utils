@@ -18,6 +18,9 @@ class ClaudeProvider:
         self.effort = settings.llm_effort
         self._client = client
         self._settings = settings
+        # (input, output) tokens of every response the API billed, also one that was refused,
+        # cut off or empty; `mam.helpers.llm.count_billed` moves them into the total
+        self.billed: list[tuple[int, int]] = []
 
     @property
     def client(self):
@@ -53,6 +56,10 @@ class ClaudeProvider:
             raise LLMError(
                 f"The Claude API refused the request ({exc.status_code}): {exc.message}"
             ) from exc
+        usage = response.usage
+        self.billed.append(
+            (getattr(usage, "input_tokens", 0) or 0, getattr(usage, "output_tokens", 0) or 0)
+        )
         if response.stop_reason == "refusal":
             raise LLMError("The model declined to write about this recording")
         text = "".join(b.text for b in response.content if b.type == "text").strip()
@@ -60,7 +67,6 @@ class ClaudeProvider:
             raise LLMError("The model returned no text")
         if response.stop_reason == "max_tokens":
             raise LLMError("The model's answer was cut off (max_tokens)")
-        usage = response.usage
         return LLMReply(
             text,
             self.name,

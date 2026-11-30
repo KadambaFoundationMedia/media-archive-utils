@@ -22,11 +22,9 @@ def _cost_usd(tokens_in: int, tokens_out: int, price_in: float, price_out: float
     return tokens_in * price_in / 1e6 + tokens_out * price_out / 1e6
 
 
-def add_usage(
-    session: Session, tokens_in: int | None, tokens_out: int | None, prices: tuple[float, float]
-) -> None:
-    """Count one billed answer, in the caller's session (committed with it). Call it before the
-    answer itself is added to `llm_cache`, so that the first call can start from the cache."""
+def ensure_total(session: Session, prices: tuple[float, float]) -> m.AppSetting:
+    """The stored total. The first time it is started from what `llm_cache` holds (every answer
+    in it was billed once), so call this before a new answer is stored."""
     row = session.get(m.AppSetting, KEY)
     if row is None:
         past_in, past_out = session.execute(
@@ -43,6 +41,15 @@ def add_usage(
         }
         row = m.AppSetting(key=KEY, value={"value": total})
         session.add(row)
+        session.flush()
+    return row
+
+
+def add_usage(
+    session: Session, tokens_in: int | None, tokens_out: int | None, prices: tuple[float, float]
+) -> None:
+    """Count one billed answer, in the caller's session (committed with it)."""
+    row = ensure_total(session, prices)
     total = dict(row.value.get("value") or {})
     t_in, t_out = int(tokens_in or 0), int(tokens_out or 0)
     total["input_tokens"] = int(total.get("input_tokens", 0)) + t_in
@@ -53,22 +60,9 @@ def add_usage(
 
 def usage_total(session: Session, prices: tuple[float, float]) -> dict[str, Any]:
     """`input_tokens`, `output_tokens` and `cost_usd` of every billed answer so far."""
-    row = session.get(m.AppSetting, KEY)
-    if row is not None:
-        value = row.value.get("value") or {}
-        return {
-            "input_tokens": int(value.get("input_tokens", 0)),
-            "output_tokens": int(value.get("output_tokens", 0)),
-            "cost_usd": float(value.get("cost_usd", 0.0)),
-        }
-    past_in, past_out = session.execute(
-        select(
-            func.coalesce(func.sum(m.LlmCache.input_tokens), 0),
-            func.coalesce(func.sum(m.LlmCache.output_tokens), 0),
-        )
-    ).one()
+    value = ensure_total(session, prices).value.get("value") or {}
     return {
-        "input_tokens": int(past_in),
-        "output_tokens": int(past_out),
-        "cost_usd": _cost_usd(int(past_in), int(past_out), *prices),
+        "input_tokens": int(value.get("input_tokens", 0)),
+        "output_tokens": int(value.get("output_tokens", 0)),
+        "cost_usd": float(value.get("cost_usd", 0.0)),
     }

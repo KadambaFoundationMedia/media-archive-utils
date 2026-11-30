@@ -45,17 +45,6 @@ def store_reply(
 ) -> None:
     key = cache_key(reply.provider, reply.model, prompt_version, system, user)
     if session.get(m.LlmCache, key) is None:
-        from mam.config import get_settings
-        from mam.helpers.llm.usage import add_usage
-        from mam.helpers.local_db.app_settings import tuned
-
-        prices = tuned(get_settings())
-        add_usage(
-            session,
-            reply.input_tokens,
-            reply.output_tokens,
-            (prices.llm_price_in, prices.llm_price_out),
-        )
         session.add(
             m.LlmCache(
                 key=key,
@@ -69,4 +58,42 @@ def store_reply(
         )
 
 
-__all__ = ["LLMError", "LLMProvider", "LLMReply", "get_provider", "cached_reply", "store_reply"]
+def start_counting(session: Session) -> None:
+    """Start the total from the cache before a new answer is stored (see usage.ensure_total)."""
+    from mam.config import get_settings
+    from mam.helpers.llm.usage import ensure_total
+    from mam.helpers.local_db.app_settings import tuned
+
+    prices = tuned(get_settings())
+    ensure_total(session, (prices.llm_price_in, prices.llm_price_out))
+    session.commit()
+
+
+def count_billed(session: Session, provider: object) -> None:
+    """Add every answer the provider was billed for since the last call to the total (also the
+    ones that were refused, cut off or not usable, which are never stored in the cache), and
+    commit. The Anthropic Console bills those too."""
+    from mam.config import get_settings
+    from mam.helpers.llm.usage import add_usage
+    from mam.helpers.local_db.app_settings import tuned
+
+    billed = getattr(provider, "billed", None)
+    if not billed:
+        return
+    prices = tuned(get_settings())
+    pair = (prices.llm_price_in, prices.llm_price_out)
+    for tokens_in, tokens_out in billed:
+        add_usage(session, tokens_in, tokens_out, pair)
+    billed.clear()
+    session.commit()
+
+
+__all__ = [
+    "LLMError",
+    "LLMProvider",
+    "LLMReply",
+    "get_provider",
+    "cached_reply",
+    "store_reply",
+    "count_billed",
+]
