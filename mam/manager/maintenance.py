@@ -202,6 +202,25 @@ def _check_processed_roots(settings: Settings) -> list[Path]:
     return roots
 
 
+def clear_trimmer_work(settings: Settings, options: ResetOptions, result: ResetResult) -> None:
+    """The class trimmer's work files belong to file records that are gone now. The untrimmed
+    copies go with the processed copies (kept while those are kept), what was heard with the
+    caches. Never below an originals folder."""
+    folder = (settings.work_dir / "class-trimmer").resolve()
+    if any(folder == o or o in folder.parents for o in settings.read_only_roots):
+        log.warning("Not clearing %s: it lies in an originals folder", folder)
+        return
+    if options.processed_files and folder.is_dir():
+        for copy in folder.glob("*-untrimmed.*"):
+            if copy.is_file() or copy.is_symlink():
+                copy.unlink()
+                result.files_deleted += 1
+    heard = folder / "heard"
+    if options.caches and heard.is_dir() and not heard.is_symlink():
+        result.files_deleted += sum(1 for p in heard.rglob("*") if p.is_file())
+        shutil.rmtree(heard)
+
+
 def reset(options: ResetOptions, settings: Settings | None = None) -> ResetResult:
     settings = settings or get_settings()
     roots = _check_processed_roots(settings) if options.processed_files else []
@@ -283,5 +302,6 @@ def reset(options: ResetOptions, settings: Settings | None = None) -> ResetResul
             else:
                 child.unlink()
                 result.files_deleted += 1
+    clear_trimmer_work(settings, options, result)
     log.warning("Media manager reset: %s", result.to_dict())
     return result

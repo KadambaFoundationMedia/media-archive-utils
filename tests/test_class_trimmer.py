@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -258,3 +259,72 @@ def test_the_rest_is_listened_to_only_when_a_part_is_missing(
     monkeypatch.setattr("mam.tools.class_trimmer.focus.incomplete", lambda det: missing)
     run(rid, dry_run=True)
     assert asked == expected
+
+
+# ------------------------------------------------------------- the untrimmed copy
+CUT = [Section(0, 10, "ambience", False), Section(10, 300, "recording", True)]
+
+
+def trim_now(rid, copy, sections=CUT):
+    with session_scope() as s:
+        trimmer.apply_trim(s, s.get(m.MediaFile, rid), copy, sections, get_settings(), operator="t")
+    with session_scope() as s:
+        return s.get(m.MediaFile, rid).meta["class_trimmer"]
+
+
+def undo(rid):
+    with session_scope() as s:
+        trimmer.undo_trim(s, s.get(m.MediaFile, rid))
+
+
+def stale_copy(tmp_name):
+    """Another recording's file where an old untrimmed copy was left (before a reset)."""
+    return make_tone(get_settings().work_dir / "class-trimmer" / tmp_name, seconds=7)
+
+
+def test_an_old_copy_of_another_recording_is_never_reused(prepared):
+    rid, copy = prepared
+    before = sha256(copy)
+    stale = stale_copy(f"{rid}-untrimmed.mp3")  # the name used until now
+    info = trim_now(rid, copy)
+    assert info["backup"] != str(stale)
+    assert sha256(Path(info["backup"])) == before == info["sha256_before"]
+    undo(rid)
+    assert sha256(copy) == before
+
+
+def test_a_second_trim_keeps_the_first_untrimmed_copy(prepared):
+    rid, copy = prepared
+    before = sha256(copy)
+    first = trim_now(rid, copy)
+    second = trim_now(
+        rid, copy, [Section(0, 200, "recording", True), Section(200, 290, "ambience", False)]
+    )
+    assert second["backup"] == first["backup"] and second["sha256_before"] == before
+    undo(rid)
+    assert sha256(copy) == before
+
+
+def test_undo_refuses_a_copy_that_is_not_this_recording(prepared):
+    rid, copy = prepared
+    info = trim_now(rid, copy)
+    trimmed = sha256(copy)
+    shutil.copy2(stale_copy("other.mp3"), info["backup"])
+    with pytest.raises(MamError, match="not this recording"):
+        undo(rid)
+    assert sha256(copy) == trimmed and Path(info["backup"]).exists()
+    with session_scope() as s:
+        assert s.get(m.MediaFile, rid).meta["class_trimmer"]  # nothing was changed
+
+
+def test_a_run_with_nothing_to_trim_keeps_the_undo(prepared, monkeypatch):
+    rid, copy = prepared
+    info = trim_now(rid, copy)
+    nothing = trimmer.Detection([Section(0, 290, "recording", True)], True, [], {})
+    with session_scope() as s:
+        words = load_transcript(s, s.get(m.MediaFile, rid).sha256)
+    monkeypatch.setattr(trimmer, "analyse", lambda *a: (nothing, 290.0, words))
+    assert run(rid).state == "done"
+    with session_scope() as s:
+        assert s.get(m.MediaFile, rid).meta["class_trimmer"]["backup"] == info["backup"]
+    undo(rid)

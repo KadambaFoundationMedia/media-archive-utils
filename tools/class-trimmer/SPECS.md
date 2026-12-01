@@ -56,11 +56,19 @@ When the file example is edited these sections should remain
 ## Increase audibility of audience questions
 Usually after the verse discussion is over the speaker will inquire from the audience if there are questions about his class. The gain level of those questions is usually much lower compared to the speaker. The goals is to increase the gain level of the questions to the same level as the speaker to make it more audible.
 
+## Where a recording ends
+Decided 2026-12-01 on a talk that ends in applause (`2012-01-02_KKS_CC-Talk_Simhachalam_de.mp3`): "Srila Prabhupada ki jaya" at 01:01:48.933 closes it, and the recording should end at 01:01:51.562 (times on the original, kirtan included).
+
+- Words that Whisper writes over applause, noise or silence are not talk. Applause is never speech.
+- The recording ends 1 to 2 seconds after the last real talk or closing call.
+- Each part of a recording is recognised by its own evidence; any part may be missing.
+
 ## Implementation notes
 Built in two steps (decided 2026-11-30). Step one trims the sections above; the audience-question gain is step two. The decisions (when it cuts on its own, where the result is saved, how a trim is undone) are in SPEC.md section 4, Class-trimmer.
 
 - The finding rules and the second listening are described in SPEC.md section 4; the code is `anchors.py` (rules), `listen.py` (short pieces cut at pauses) and `sections.py` (assembly).
-- Tuning data: reviewed times only, in `tests/fixtures/golden.yaml` (`class_trimmer`). Transcripts and audio are private and never committed.
+- Tuning data: reviewed times only, in `tests/fixtures/golden.yaml` (`class_trimmer`, `class_trimmer_ending`). Transcripts and audio are private and never committed.
+- The golden standard is the Oslo class SB 1.19.31: it has every regular part.
 - Not covered yet: a filename that names only the first verse of a recording that chants a later one; classes whose opening is not in English; whisper.cpp (Windows) for the second listening is untested and slow, because the model is loaded for every piece.
 
 ## Trimming Sample 1

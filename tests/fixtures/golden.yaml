@@ -108,6 +108,15 @@ class_trimmer:
       - {start: 1997.054, end: 1998.834, label: ambience, keep: false}
       - {start: 1998.834, end: 5975.654, label: class-and-questions, keep: true}
 
+class_trimmer_ending:
+  # Where a recording without a verse ends (kirtan included, seconds on the original).
+  # Reviewed by Edwin 2026-12-01: "Srila Prabhupada ki jaya" at 01:01:48.933 closes the
+  # class, applause follows, and the recording ends at 01:01:51.562. Whisper misheard the call.
+  - file: trimming-samples/2012-01-02_KKS_CC-Talk_Simhachalam_de.mp3
+    sample: 2012-01-02_KKS_CC-Talk_Simhachalam_de
+    closing: 3708.933
+    ends: 3711.562
+
 audio_optimizer:
   - file: sample-files/2012/Radhadesh Jan 2012/2012-01-22_KKS_CC-Madhya-20-154_Radhadesh_be.mp3
     questions_called: 3622.064  # "Ok, Questions"

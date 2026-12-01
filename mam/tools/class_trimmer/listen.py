@@ -36,7 +36,7 @@ MIN_PIECE_S = 0.25
 PAD_BEFORE_S, PAD_AFTER_S = 0.15, 0.2  # audio given to Whisper around a piece
 
 END_S = 150.0  # the last minutes: the closing "ki jaya"
-NO_VERSE_S = 240.0  # without a verse only the opening mantra and ambience matter
+NO_VERSE_S = 240.0  # without a verse: the opening mantra and ambience, plus the end
 LEAD_S = 180.0  # the opening mantra comes before the announcement
 AFTER_ANNOUNCE_S = 12 * 60.0  # the oblations usually end within this
 UNANNOUNCED_S = 15 * 60.0
@@ -161,8 +161,9 @@ def windows(
     segs: list[Segment], duration: float, *, announce_at: float | None, has_verse: bool
 ) -> list[tuple[float, float]]:
     """Which stretches to listen to again, from the transcript of the whole recording."""
-    if not has_verse:
-        return [(0.0, min(NO_VERSE_S, duration))]
+    if not has_verse:  # the opening, and the end where the talk stops
+        opening, tail = min(NO_VERSE_S, duration), max(0.0, duration - END_S)
+        return [(0.0, duration)] if tail <= opening else [(0.0, opening), (tail, duration)]
     base = announce_at or 0.0
     start = max(0.0, base - LEAD_S)
     end = base + (AFTER_ANNOUNCE_S if announce_at is not None else UNANNOUNCED_S)
