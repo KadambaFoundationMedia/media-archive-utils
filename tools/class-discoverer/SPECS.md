@@ -32,6 +32,7 @@ All recordings are from ISKCON temples, (the International Society for Krishna c
 - See @docs/references/verse-structure.md for the default verse structure
 - See @docs/references/editing-standard.md for insights into the recording and editing standards
 - Use @docs/references/sanskrit-glossary.json for sanskrit terms and matching words during transcription
+- Never present a guess as what was said: words Whisper was not sure of are written as `[unclear]` in the transcript file (see @SPEC.md section 5, decided 2026-12-01)
 
 ## Evidence and confidence
 - The filename always takes precedence over other evidence

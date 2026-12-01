@@ -434,9 +434,14 @@ def remap_segments(segs: list[Segment], keep: list[tuple[float, float]]) -> list
             a, b = max(s.start, start), min(s.end, end)
             if b - a <= 0.05:
                 continue
-            out.append(
-                Segment(a - start + offset, b - start + offset, s.text, s.language, s.confidence)
-            )
+            # the certainty of the words moves along; their old times would be wrong
+            words = [
+                {k: v for k, v in w.items() if k not in ("s", "e")}
+                for w in s.words or []
+                if w.get("p") is not None
+            ]
+            moved = (a - start + offset, b - start + offset)
+            out.append(Segment(*moved, s.text, s.language, s.confidence, words or None))
         offset += end - start
     return out
 

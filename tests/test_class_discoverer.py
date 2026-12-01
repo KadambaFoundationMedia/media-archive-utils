@@ -207,6 +207,7 @@ def test_transcript_is_cached_by_content(monkeypatch, settings):
         return fake_transcript("one", "two")
 
     monkeypatch.setattr("mam.helpers.transcriber.store.run_backend", backend)
+    settings = settings.model_copy(update={"transcribe_unclear_below": 0.0})  # no word certainty
     with session_scope() as s:
         first, cached1 = transcribe(s, Path("a.mp3"), "abc", settings)
         again, cached2 = transcribe(s, Path("other.mp3"), "abc", settings)

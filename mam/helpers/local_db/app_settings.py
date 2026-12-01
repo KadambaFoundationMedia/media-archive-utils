@@ -160,6 +160,17 @@ OPTIONS: tuple[Option, ...] = (
         "Slower. Segment timestamps are enough for the tools.",
     ),
     Option(
+        "transcribe_unclear_below",
+        "float",
+        "Mark [unclear] below certainty",
+        "Class discoverer",
+        "Words Whisper was less sure of than this (0 to 0.9) show as [unclear] in the "
+        "transcript file instead of a guess. Higher hides more. 0 turns it off. Transcription "
+        "takes longer while it is on.",
+        0,
+        0.9,
+    ),
+    Option(
         "transcribe_chunk_s",
         "int",
         "Chunk length (s)",
