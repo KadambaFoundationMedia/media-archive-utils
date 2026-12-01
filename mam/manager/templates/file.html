@@ -102,6 +102,11 @@
           {% endif %}
           <dt class="col-4">Baserow row</dt><dd class="col-8">{{ f.baserow_row_id or '–' }}</dd>
           <dt class="col-4">Fingerprint</dt><dd class="col-8 font-monospace text-break">{{ f.fingerprint }}</dd>
+          {% set quality = (f.meta or {}).get('audio_quality') %}
+          {% if quality %}
+          <dt class="col-4">Audio clarity</dt>
+          <dd class="col-8">{{ quality.score }}/100, {{ (quality.unclear_share * 100) | round(1) }}% unclear{% if quality.poor %} <span class="badge text-bg-warning">Poor audio</span>{% endif %}</dd>
+          {% endif %}
           {% if f.meta and f.meta.loudness %}
           <dt class="col-4">Loudness</dt>
           <dd class="col-8">{{ f.meta.loudness.integrated }} LUFS, peak {{ f.meta.loudness.true_peak }} dBTP</dd>

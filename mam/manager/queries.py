@@ -45,6 +45,7 @@ class FileFilter:
     kind: str = ""
     category: str = ""
     folder: str = ""
+    audio: str = ""  # "poor": only recordings marked poor audio
     sort: str = "path"
     desc: bool = False
     size: int = PAGE_SIZE
@@ -73,6 +74,7 @@ class FileFilter:
             kind=get("kind"),
             category=get("category"),
             folder=get("folder"),
+            audio="poor" if get("audio") == "poor" else "",
             sort=sort if sort in SORTS else "path",
             desc=get("desc") in ("1", "true", "on"),
             size=size if size in PAGE_SIZES else default_size,
@@ -87,6 +89,7 @@ class FileFilter:
             "kind": self.kind,
             "category": self.category,
             "folder": self.folder,
+            "audio": self.audio,
             "sort": self.sort,
             "desc": "1" if self.desc else "",
             "size": self.size,
@@ -120,6 +123,8 @@ class FileFilter:
             stmt = stmt.where(m.MediaFile.kind == self.kind)
         if self.category:
             stmt = stmt.where(category_expr == self.category)
+        if self.audio:
+            stmt = stmt.where(m.MediaFile.meta["audio_quality"]["poor"].as_boolean().is_(True))
         if self.folder:
             stmt = stmt.where(m.MediaFile.original_path.like(f"{self.folder.rstrip('/')}/%"))
         return stmt

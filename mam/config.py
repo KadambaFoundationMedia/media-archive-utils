@@ -79,6 +79,10 @@ class Settings(BaseSettings):
     transcribe_words: bool = False  # word timestamps cost speed; segment timestamps suffice
     # words Whisper was less sure of than this show as [unclear]; 0 turns it off
     transcribe_unclear_below: float = 0.4
+    # a recording is marked poor audio when this many 5-minute stretches (after the first 10
+    # minutes) have more than this percentage of unclear words
+    poor_audio_unclear_percent: float = 5.0
+    poor_audio_stretches: int = 2
 
     # Vedabase (robots.txt asks for a 10 s crawl delay; verse pages are cached for good)
     vedabase_url: str = "https://vedabase.io"

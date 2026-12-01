@@ -3,7 +3,7 @@
 <form id="filters" class="row g-2 align-items-end mb-3" method="get" action="/"
       hx-get="/" hx-select="#file-table" hx-target="#file-table" hx-swap="outerHTML" hx-indicator="#list-loading"
       hx-select-oob="#file-count,#scope-all" hx-trigger="change, keyup changed delay:400ms from:#q" hx-push-url="true">
-  <div class="col-12 col-lg-3">
+  <div class="col-12 col-lg-2">
     <label class="form-label small mb-0" for="q">Search</label>
     <div class="input-group input-group-sm">
       <input class="form-control" id="q" name="q" value="{{ flt.q }}" placeholder="name, path, title, place">
@@ -43,6 +43,16 @@
       <option value="video" {% if flt.kind == 'video' %}selected{% endif %}>Video</option>
     </select>
     <button type="button" class="btn btn-outline-secondary clear-filter" {% if not flt.kind %}disabled{% endif %} data-target="kind" data-default="" title="Clear type" aria-label="Clear type"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-lg-1">
+    <label class="form-label small mb-0" for="audio">Audio</label>
+    <div class="input-group input-group-sm">
+    <select class="form-select" id="audio" name="audio">
+      <option value="">All</option>
+      <option value="poor" {% if flt.audio == 'poor' %}selected{% endif %}>Poor</option>
+    </select>
+    <button type="button" class="btn btn-outline-secondary clear-filter" {% if not flt.audio %}disabled{% endif %} data-target="audio" data-default="" title="Clear audio" aria-label="Clear audio"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </div>
   <div class="col-6 col-md-6 col-lg-2">

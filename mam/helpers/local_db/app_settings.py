@@ -171,6 +171,25 @@ OPTIONS: tuple[Option, ...] = (
         0.9,
     ),
     Option(
+        "poor_audio_unclear_percent",
+        "float",
+        "Poor audio: unclear words (%)",
+        "Class discoverer",
+        "A 5-minute stretch with more unclear words than this (in percent) counts as poor.",
+        0.5,
+        50,
+    ),
+    Option(
+        "poor_audio_stretches",
+        "int",
+        "Poor audio: stretches",
+        "Class discoverer",
+        "A recording is marked poor audio when this many poor stretches come after the first "
+        "10 minutes.",
+        1,
+        20,
+    ),
+    Option(
         "transcribe_chunk_s",
         "int",
         "Chunk length (s)",
