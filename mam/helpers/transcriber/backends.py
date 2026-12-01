@@ -45,6 +45,16 @@ def pick_backend(settings: Settings) -> str:
 
 
 # ------------------------------------------------------------------------- mlx
+def _timed_word(w: dict[str, Any]) -> dict[str, Any]:
+    text = w.get("word", "")
+    word = {"w": text.strip(), "s": w.get("start"), "e": w.get("end")}
+    if w.get("probability") is not None:
+        word["p"] = round(float(w["probability"]), 3)
+    if text and not text.startswith(" "):
+        word["glue"] = True
+    return word
+
+
 def _mlx_segments(result: dict[str, Any], with_words: bool) -> list[Segment]:
     language = result.get("language")
     segments = []
@@ -53,12 +63,9 @@ def _mlx_segments(result: dict[str, Any], with_words: bool) -> list[Segment]:
         if not text or float(seg["end"]) - float(seg["start"]) < 0.02:
             continue  # empty, or a zero-length segment of a stuck decode
         logprob = seg.get("avg_logprob")
-        words = None
+        words = seg.get("certainty") or None  # [{"w", "p"}] when word timestamps are off
         if with_words and seg.get("words"):
-            words = [
-                {"w": w.get("word", "").strip(), "s": w.get("start"), "e": w.get("end")}
-                for w in seg["words"]
-            ]
+            words = [_timed_word(w) for w in seg["words"]]
         segments.append(
             Segment(
                 start=float(seg["start"]),
@@ -90,7 +97,13 @@ def _cpp_fallback_for(audio: Path, settings: Settings, language: str | None):
         return {
             "language": t.language,
             "segments": [
-                {"start": x.start, "end": x.end, "text": x.text, "avg_logprob": None}
+                {
+                    "start": x.start,
+                    "end": x.end,
+                    "text": x.text,
+                    "avg_logprob": None,
+                    "certainty": x.words,
+                }
                 for x in t.segments
             ],
         }
@@ -145,6 +158,7 @@ def transcribe_mlx(audio: Path, settings: Settings, language: str | None) -> Tra
             float(settings.transcribe_chunk_s),
             prompt,
             settings.transcribe_speech_only,
+            settings.transcribe_unclear_below > 0,
         ),
         float(settings.transcribe_chunk_timeout_s),
         _cpp_fallback_for(audio, settings, language),
@@ -208,6 +222,17 @@ def whisper_cli_path(settings: Settings) -> str:
     return found
 
 
+def _cpp_words(tokens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The words of a segment from the tokens in whisper-cli's full JSON (`-ojf`)."""
+    from mam.helpers.transcriber.unclear import group_words
+
+    return group_words(
+        (t["text"], [] if t.get("p") is None else [float(t["p"])])
+        for t in tokens
+        if t.get("text") and not t["text"].startswith("[_")  # [_BEG_], [_TT_150]
+    )
+
+
 def cpp_segments(data: dict[str, Any]) -> tuple[list[Segment], str | None]:
     """Normalize whisper-cli's `-oj` JSON (millisecond offsets) into segments."""
     language = (data.get("result") or {}).get("language")
@@ -223,6 +248,7 @@ def cpp_segments(data: dict[str, Any]) -> tuple[list[Segment], str | None]:
                 end=off.get("to", 0) / 1000,
                 text=text,
                 language=language,
+                words=_cpp_words(item.get("tokens") or []) or None,
             )
         )
     return segments, language
@@ -246,11 +272,13 @@ def transcribe_whispercpp(audio: Path, settings: Settings, language: str | None)
         threads = max(2, min(8, (os.cpu_count() or 4) - 2))
         limit = float(settings.transcribe_chunk_timeout_s) * 4 + 600  # a whole recording
 
+        full = ["-ojf"] if settings.transcribe_unclear_below > 0 else []  # with the tokens
+
         def attempt(extra: list[str]) -> subprocess.CompletedProcess:
             try:
                 cmd = [cli, "-m", str(model), "-f", str(wav), "-oj", "-of", str(out),
                        "-l", language or "auto", "-t", str(threads), "-tp", "0.0", "-mc", "0",
-                       *extra]  # fmt: skip
+                       *full, *extra]  # fmt: skip
                 popen = subprocess.Popen(
                     cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
                 )
@@ -272,7 +300,9 @@ def transcribe_whispercpp(audio: Path, settings: Settings, language: str | None)
             proc = attempt(["-ng"])  # no GPU: local CPU
         if proc.returncode != 0:
             raise MamError(f"whisper-cli failed: {proc.stderr[-300:]}")
-        data = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+        # a token can hold half a letter (ṛ is several bytes), so bad bytes are replaced
+        raw = out.with_suffix(".json").read_text(encoding="utf-8", errors="replace")
+        data = json.loads(raw)
     segments, detected = cpp_segments(data)
     ver = subprocess.run([cli, "--help"], capture_output=True, text=True, check=False)
     return Transcript(

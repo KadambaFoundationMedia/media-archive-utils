@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     transcribe_glossary_prompt: bool = False  # give Whisper the glossary terms as its prompt
     transcribe_speech_only: bool = False  # only speech goes to Whisper (Settings page option)
     transcribe_words: bool = False  # word timestamps cost speed; segment timestamps suffice
+    # words Whisper was less sure of than this show as [unclear]; 0 turns it off
+    transcribe_unclear_below: float = 0.4
 
     # Vedabase (robots.txt asks for a 10 s crawl delay; verse pages are cached for good)
     vedabase_url: str = "https://vedabase.io"

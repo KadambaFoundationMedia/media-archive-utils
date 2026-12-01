@@ -36,6 +36,7 @@ from mam.helpers.transcriber import (
     transcript_file,
     write_srt,
 )
+from mam.helpers.transcriber.unclear import marked_transcript
 from mam.helpers.vedabase import VedabaseClient, Verse
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
@@ -445,7 +446,7 @@ def _register_trim(
             languages=old.languages,
         )
         save_transcript(session, mapped)
-        write_srt(mapped, transcript_file(settings, audio))
+        write_srt(marked_transcript(mapped, settings), transcript_file(settings, audio))
     meta = dict(record.meta or {})
     disc = dict(meta.get("class_discoverer") or {})
     if disc.get("class_start") is not None:
@@ -503,7 +504,7 @@ def undo_trim(session: Session, record: m.MediaFile, settings: Settings | None =
     record.sha256 = info.get("sha256_before") or sha256(audio)
     old = load_transcript(session, record.sha256)
     if old is not None:
-        write_srt(old, transcript_file(settings, audio))
+        write_srt(marked_transcript(old, settings), transcript_file(settings, audio))
     meta = dict(record.meta or {})
     meta.pop("class_trimmer", None)
     record.meta = meta

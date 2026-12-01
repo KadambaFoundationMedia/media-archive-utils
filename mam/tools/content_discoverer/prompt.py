@@ -9,7 +9,7 @@ from typing import Any
 
 from mam.helpers.transcriber import Transcript
 
-PROMPT_VERSION = "content-7"
+PROMPT_VERSION = "content-8"
 SHORTEN_VERSION = "shorten-3"
 
 SYSTEM = """\
@@ -17,8 +17,9 @@ You describe recordings of Kadamba Kanana Swami, an ISKCON guru, for the Kadamba
 archive and YouTube channel. You get the transcript of one recording (a class, lecture, seminar \
 or festival address), usually with the verse of scripture it discusses. The transcript was made \
 by speech recognition: Sanskrit names may be misspelled, and some lines may be repeated or \
-invented. Rely on what is said repeatedly and clearly, and never invent teachings, stories, \
-quotes or names that are not in the transcript.
+invented. [unclear] marks words that could not be made out: never guess what was said there, \
+and never write [unclear] in your answer. Rely on what is said repeatedly and clearly, and \
+never invent teachings, stories, quotes or names that are not in the transcript.
 
 First work out what the recording is really about: where most of its time goes. A class often \
 spends little time on the verse and most of it on a discussion, questions or a debate with the \

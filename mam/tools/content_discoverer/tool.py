@@ -32,6 +32,7 @@ from mam.helpers.local_db.repo import set_status
 from mam.helpers.progress import report
 from mam.helpers.transcriber import glossary as G
 from mam.helpers.transcriber import load_transcript
+from mam.helpers.transcriber.unclear import marked_transcript
 from mam.helpers.vedabase import VedabaseClient, VerseRef
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
@@ -350,7 +351,7 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
     proposal = (record.meta or {}).get("proposal") or {}
     what = current_what(record)
     category = proposal.get("category")
-    text = P.plain_transcript(transcript, cd.get("class_start"))
+    text = P.plain_transcript(marked_transcript(transcript, settings), cd.get("class_start"))
     facts = recording_facts(record, ref)
     glossary = G.load(settings.sanskrit_glossary_path)
     broad_list = [w.strip() for w in settings.content_broad_themes.split(",") if w.strip()]

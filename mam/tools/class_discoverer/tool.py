@@ -34,6 +34,7 @@ from mam.helpers.transcriber import (
     transcript_quality,
     write_srt,
 )
+from mam.helpers.transcriber.unclear import marked_transcript
 from mam.helpers.vedabase import VedabaseClient, VerseRef
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.announce import (
@@ -411,7 +412,8 @@ def run_class_discoverer(ctx: JobContext) -> ToolOutcome:
     if ctx.dry_run:
         return ToolOutcome("info", f"Would: {summary}", data)
 
-    path = write_srt(transcript, transcript_path(settings, record, audio))
+    shown = marked_transcript(transcript, settings)
+    path = write_srt(shown, transcript_path(settings, record, audio))
     data["transcript_file"] = str(path)
     meta = dict(record.meta or {})
     meta["class_discoverer"] = {**data, "run_at": datetime.now(UTC).isoformat()}
