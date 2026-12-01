@@ -9,7 +9,7 @@ from typing import Any
 
 from mam.helpers.transcriber import Transcript
 
-PROMPT_VERSION = "content-8"
+PROMPT_VERSION = "content-9"
 SHORTEN_VERSION = "shorten-3"
 
 SYSTEM = """\
@@ -46,9 +46,11 @@ generic, and built around one of the topics where possible. In Title Case: capit
 on the first and last word and on every noun, verb, adjective and adverb, but not on articles, \
 conjunctions or prepositions ("Humility and the Art of Listening"). \
 It must be correct, natural English that says something true: use idiomatic word pairings \
-that a native speaker would use ("inflated ego", "puffed up with pride"; never "swollen ego", \
-because an ego is not swollen), and check that each verb can really take its subject. No \
-verse numbers, no place, no date, no quotation marks, no colon.
+that a native speaker would use ("puffed up with pride"), and check that each verb can really \
+take its subject. Words the speaker actually used are kept as spoken: a phrase of theirs such \
+as "swollen ego" stays "swollen ego" in the title, the topics and the description, never \
+swapped for a more usual one. No verse numbers, no place, no date, no quotation marks, no \
+colon.
 
 "description": a YouTube description in 2 to 3 paragraphs separated by a blank line, \
 interesting and captivating, that follows the topics. Somewhere in the description, in \

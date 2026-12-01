@@ -6,6 +6,8 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Renamer: when a later tool finds the verse or title of a file that has no Baserow row yet, the existing row is searched again with it, so a recording is not given a second row. A file that already has a row is never moved to another.
+- Content discoverer: words the speaker actually used (such as "swollen ego") are kept as spoken in titles, topics and descriptions (prompt `content-9`). A re-run asks the model again.
 - Audio quality: the score now follows the share of [unclear] words (100 minus 35 per percent above 1.9%), fitted to your by-ear scores of four recordings; it is provisional until more files are scored.
 - Audio quality: the score now also reaches Baserow when the media row is created after the Class discoverer ran (the Renamer includes it).
 - Audio quality: the class discoverer gives each recording a clarity score (0 to 100) from how sure Whisper was of the words, marks recordings with many [unclear] stretches as poor audio, shows both on the file page, adds an Audio: Poor filter to the file list and writes the score to the Baserow `audio_quality` column when it exists. No extra processing time.

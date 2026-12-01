@@ -473,6 +473,17 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
                     {"kept": unchanged, "continue_pipeline": True},
                 )
 
+    linked = (confirmed or {}).get("baserow_row_id") or record.baserow_row_id
+    if linked:  # a file is never moved to another row by a name that matches it better
+        res.keep_row(proposal, linked)
+    elif any(evidence.get(k) for k in ("what", "verse_tag", "title")):
+        others = ctx.session.scalars(
+            select(m.MediaFile.baserow_row_id).where(
+                m.MediaFile.id != record.id, m.MediaFile.baserow_row_id.is_not(None)
+            )
+        )
+        res.match_row_again(proposal, set(others))
+
     kirtan_only = apply_recording_kind(proposal, record, res.ref)
     # With a kirtan recording the folder comes from the Kirtan category, not from the WHAT.
     folder_what = None if kirtan_only else proposal.what
