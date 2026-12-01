@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from mam.config import Settings
-from mam.helpers.audio_quality import assess
+from mam.helpers.audio_quality import assess, score_from_share
 from mam.helpers.transcriber import Segment, Transcript
 
 WORDS = [
@@ -46,7 +46,7 @@ def test_a_clear_recording_scores_high_and_is_not_poor():
     t = transcript(stretch(0, 100, 0.9, 0.0) + stretch(700, 100, 0.9, 0.0))
     q = assess(t, Settings())
     assert q is not None
-    assert q.score == 90 and q.unclear_share == 0 and not q.poor
+    assert q.score == 100 and q.unclear_share == 0 and not q.poor
 
 
 def test_two_muddled_stretches_after_ten_minutes_mark_poor_audio():
@@ -128,3 +128,11 @@ def test_the_renamer_writes_the_score_with_the_media_row(
     assert RowClient.sent["values"].get("audio_quality") == expected
     if row:
         assert "audio_quality" in RowClient.sent["overwrite"]
+
+
+def test_the_score_follows_the_unclear_share_and_reproduces_the_by_ear_scores():
+    # Edwin's by-ear scores (2026-12-01) against the measured unclear share of the whole file
+    assert abs(score_from_share(0.0311) - 60) <= 3  # BG 2.51: 60
+    assert abs(score_from_share(0.0192) - 100) <= 3  # Simhachalam and Sweden: 100
+    assert abs(score_from_share(0.0254) - 70) <= 10  # Oslo (with kirtan): 70
+    assert score_from_share(0) == 100 and score_from_share(0.2) == 0

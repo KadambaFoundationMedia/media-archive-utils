@@ -5,7 +5,11 @@ already stored with every word (`mam.helpers.transcriber.unclear`). Trying to im
 first (ffmpeg filters, UVR5 vocal separation) was tested on 2026-12-01 and dropped: no reliable
 gain in the transcript, and an hour per file for UVR.
 
-- **Score:** 100 times the average certainty of the spoken words (muffled speech scores lower).
+- **Score (provisional, decided 2026-12-01):** `100 - 35 x (unclear % - 1.9)`, kept between 0 and
+  100. It was fitted to Edwin's by-ear scores of four recordings (BG 2.51 60, Simhachalam 100,
+  Sweden SB 3.6.6 100, Oslo 70) and reproduces them within 8 points on whole files (Oslo is
+  high because of the kirtan in it); four files are thin evidence, so the constants are to be
+  retuned as more files are scored. 1.9% unclear is what clear speech scores.
 - **Unclear share:** the share of words that show as `[unclear]`.
 - **Poor audio:** at least `poor_audio_stretches` stretches of 5 minutes, after the first
   10 minutes, with more than `poor_audio_unclear_percent` percent of their words unclear. The
@@ -25,6 +29,8 @@ STRETCH_S = 300.0  # the length of a stretch that is judged on its own
 SKIP_S = 600.0  # the first 10 minutes are not judged
 MIN_WORDS = 50  # a stretch with fewer words says too little
 DEFAULT_BELOW = 0.4  # the certainty under which a word counts as unclear (as marking)
+CLEAR_UNCLEAR_PERCENT = 1.9  # the unclear share of clear speech: full marks up to here
+POINTS_PER_PERCENT = 35.0  # points lost for each further percent of unclear words
 COLUMN = "audio_quality"  # a number column in the Baserow media table
 
 
@@ -55,13 +61,18 @@ class Quality:
         return f"{self.score}/100 ({self.unclear_share * 100:.1f}% unclear)"
 
 
+def score_from_share(share: float) -> int:
+    """The 0 to 100 score for a share (0 to 1) of unclear words."""
+    points = 100 - POINTS_PER_PERCENT * (share * 100 - CLEAR_UNCLEAR_PERCENT)
+    return round(max(0.0, min(100.0, points)))
+
+
 def assess(transcript: Transcript, settings: Settings) -> Quality | None:
     """The quality of the speech in a transcript, or None when its words carry no certainty
     (a transcript made before [unclear] marking, or with it off, or by a model that gives none)."""
     below = settings.transcribe_unclear_below or DEFAULT_BELOW
     limit = settings.poor_audio_unclear_percent / 100
     total = unclear = 0
-    certainty = 0.0
     known = 0
     stretches: dict[int, list[int]] = {}  # index -> [words, unclear words]
     for seg in transcript.segments:
@@ -77,7 +88,6 @@ def assess(transcript: Transcript, settings: Settings) -> Quality | None:
                 unclear += 1
                 bucket[1] += 1
             if word.get("p") is not None:
-                certainty += word["p"]
                 known += 1
     if not total or not known:
         return None
@@ -87,7 +97,7 @@ def assess(transcript: Transcript, settings: Settings) -> Quality | None:
         if index * STRETCH_S >= SKIP_S and n >= MIN_WORDS and bad / n > limit
     )
     return Quality(
-        score=round(100 * certainty / known),
+        score=score_from_share(unclear / total),
         unclear_share=round(unclear / total, 4),
         poor_stretches=poor_stretches,
         poor=poor_stretches >= max(1, settings.poor_audio_stretches),
