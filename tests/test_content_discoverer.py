@@ -752,3 +752,9 @@ def test_renamer_replaces_name_fields_only_when_overwrite_is_on(prepared, monkey
     with session_scope() as s:
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
         assert (job is not None and job.params.get("overwrite_baserow") is True) is overwrite
+
+
+def test_the_prompt_keeps_the_words_the_speaker_used():
+    assert "Words the speaker actually used are kept as spoken" in P.SYSTEM
+    assert "idiomatic word pairings" in P.SYSTEM and 'never "swollen ego"' not in P.SYSTEM
+    assert P.PROMPT_VERSION == "content-9"

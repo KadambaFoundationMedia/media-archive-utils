@@ -25,6 +25,9 @@ log = logging.getLogger(__name__)
 
 DATE_MARGIN = 0.25  # a date reading must beat the next one by this much to be chosen
 # Matching an existing Baserow media row (date must match; these decide the rest).
+ROW_MATCH_NOTE = "Matches Baserow media row"
+NO_ROW_NOTE = "Baserow media row(s) on"
+SEVERAL_ROWS_FLAG = "Several Baserow rows may be this recording"
 MATCH_TAG = 0.6
 MATCH_TITLE = 0.5  # times the share of title words in common
 MATCH_PLACE = 0.2
@@ -723,7 +726,42 @@ class Resolver:
         found = difflib.get_close_matches(norm_key(text), list(self.ref.places), n=1, cutoff=0.75)
         return self.ref.places[found[0]].name if found else None
 
-    def _media_match(self, when: DateValue, name, place, cc, ev, notes, flags) -> MediaRow | None:
+    def match_row_again(self, proposal: Proposal, taken: set[int]) -> None:
+        """Look for the recording's Baserow row again with what is known now: the first search
+        only had the file's own name, and a later tool may have found the verse or the title
+        since. Rows in `taken` belong to other files."""
+        self._forget_row_search(proposal)
+        name = self.parser.parse(Path(proposal.new_name).stem)
+        parts = [int(p) if p.isdigit() else None for p in proposal.when.split("-")]
+        known = proposal.place_name or proposal.place
+        row = self._media_match(
+            DateValue(*parts),
+            name,
+            self.ref.find_place(known) if known else None,
+            proposal.cc,
+            proposal.evidence,
+            proposal.notes,
+            proposal.flags,
+            taken,
+        )
+        proposal.baserow_row_id = row.id if row else None
+
+    def keep_row(self, proposal: Proposal, row_id: int) -> None:
+        """The file already has its row: whatever the search by name said does not count."""
+        self._forget_row_search(proposal)
+        proposal.baserow_row_id = row_id
+
+    @staticmethod
+    def _forget_row_search(proposal: Proposal) -> None:
+        proposal.notes[:] = [
+            n for n in proposal.notes if not (ROW_MATCH_NOTE in n or NO_ROW_NOTE in n)
+        ]
+        proposal.flags[:] = [f for f in proposal.flags if not f.startswith(SEVERAL_ROWS_FLAG)]
+        proposal.evidence[:] = [e for e in proposal.evidence if e.field != "baserow"]
+
+    def _media_match(
+        self, when: DateValue, name, place, cc, ev, notes, flags, taken: set[int] = frozenset()
+    ) -> MediaRow | None:
         """An existing Baserow media row for this recording, or None (a new row is created).
 
         The date alone never decides: a row must also agree on the verse tag and/or the title,
@@ -731,7 +769,7 @@ class Resolver:
         """
         if not when.is_full:
             return None
-        rows = self.ref.media_by_date.get(when.text(), [])
+        rows = [r for r in self.ref.media_by_date.get(when.text(), []) if r.id not in taken]
         if not rows:
             return None
         what = self._what(name)
@@ -788,7 +826,7 @@ class Resolver:
                     {"origin": "same date, " + ", ".join(why)},
                 )
             )
-            notes.append(f"Matches Baserow media row {best.id} ('{best.title}').")
+            notes.append(f"{ROW_MATCH_NOTE} {best.id} ('{best.title}').")
             return best
         close = [
             r
@@ -798,13 +836,13 @@ class Resolver:
         ]
         if len(close) > 1:
             flags.append(
-                "Several Baserow rows may be this recording ("
+                f"{SEVERAL_ROWS_FLAG} ("
                 + ", ".join(f"row {r.id} '{(r.title or '')[:40]}'" for r in close[:4])
                 + "). Choose the right row in the review, or create a new one."
             )
             return None
         notes.append(
-            f"{len(rows)} Baserow media row(s) on {when.text()}, none clearly the same "
+            f"{len(rows)} {NO_ROW_NOTE} {when.text()}, none clearly the same "
             "recording (title, tag and place compared); a new row will be created."
         )
         return None
