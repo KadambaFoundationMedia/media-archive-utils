@@ -25,6 +25,18 @@ STRETCH_S = 300.0  # the length of a stretch that is judged on its own
 SKIP_S = 600.0  # the first 10 minutes are not judged
 MIN_WORDS = 50  # a stretch with fewer words says too little
 DEFAULT_BELOW = 0.4  # the certainty under which a word counts as unclear (as marking)
+COLUMN = "audio_quality"  # a number column in the Baserow media table
+
+
+def row_values(client: Any, score: int | None) -> dict[str, Any]:
+    """The score as a media row value; empty without a score, or while the table has no such
+    column (the portal cannot add columns)."""
+    if score is None:
+        return {}
+    column = client.fields(client.media_table).get(COLUMN)
+    if column is None:
+        return {}
+    return {COLUMN: str(score) if column.type == "text" else score}
 
 
 @dataclass(frozen=True)

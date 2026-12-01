@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Audio quality: the score now also reaches Baserow when the media row is created after the Class discoverer ran (the Renamer includes it).
 - Audio quality: the class discoverer gives each recording a clarity score (0 to 100) from how sure Whisper was of the words, marks recordings with many [unclear] stretches as poor audio, shows both on the file page, adds an Audio: Poor filter to the file list and writes the score to the Baserow `audio_quality` column when it exists. No extra processing time.
 - Transcription: words Whisper was not sure of show as `[unclear]` in the transcript file and in what the content discoverer reads, instead of an invented guess (Settings, Class discoverer: "Mark [unclear] below certainty", default 0.4, 0 is off). Run the Class discoverer again on a file to transcribe it with this; transcription takes about 60 to 80% longer while it is on.
 - Class trimmer: much faster listening. The transcript places the parts, and only the short stretches around the cuts are transcribed again; the whole opening is listened to only when a part cannot be found.
