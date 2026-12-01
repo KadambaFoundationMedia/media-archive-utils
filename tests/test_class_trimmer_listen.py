@@ -54,9 +54,10 @@ def test_unannounced_verse_class_listens_from_the_start():
     assert opening[0] == 0.0 and opening[1] >= 900.0
 
 
-def test_a_recording_without_a_verse_only_listens_to_its_first_minutes():
+def test_a_recording_without_a_verse_listens_to_its_first_and_last_minutes():
     assert listen.windows([], 3600.0, announce_at=None, has_verse=False) == [
-        (0.0, listen.NO_VERSE_S)
+        (0.0, listen.NO_VERSE_S),
+        (3600.0 - listen.END_S, 3600.0),
     ]
 
 

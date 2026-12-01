@@ -40,7 +40,7 @@ from mam.helpers.transcriber.unclear import marked_transcript
 from mam.helpers.vedabase import VedabaseClient, Verse
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
-from mam.tools.class_trimmer import focus, listen
+from mam.tools.class_trimmer import anchors, focus, listen
 from mam.tools.class_trimmer.audience import RAMP_S, AudiencePlan, plan_gain
 from mam.tools.class_trimmer.sections import (
     LABELS,
@@ -55,6 +55,7 @@ from mam.tools.class_trimmer.sections import (
 log = logging.getLogger(__name__)
 TOOL = "class-trimmer"
 SNAP_S = 1.5  # a cut is moved into a silence at most this far
+VOICE_END_S = 600.0  # the voice model listens to this much of the end
 
 
 def format_time(seconds: float) -> str:
@@ -159,6 +160,17 @@ def listened(
     return heard
 
 
+def end_voice(audio: Path, duration: float) -> anchors.Voice:
+    """Who speaks at the end of the recording: lines Whisper made up over applause or noise
+    must not count as talk."""
+    from mam.tools.kirtan_splitter.features import profile_from_samples
+
+    start = max(0, int(duration - VOICE_END_S))
+    samples = listen.decode(audio)[start * listen.SR :]
+    profile = profile_from_samples(samples.astype("float32") / 32768.0)
+    return anchors.Voice(float(start), [p or 0.0 for p in profile])
+
+
 def analyse(
     session: Session, record: m.MediaFile, audio: Path, settings: Settings
 ) -> tuple[Detection, float, Transcript]:
@@ -178,6 +190,12 @@ def analyse(
     # first only around the places where a cut is decided, as the transcript places them
     wanted = focus.wanted(transcript.segments, duration, verses=verses, announce_at=announce_at)
 
+    try:
+        voice, deaf = end_voice(audio, duration), None
+    except (MamError, OSError, RuntimeError) as exc:
+        log.warning("The voice model could not listen to %s: %s", audio.name, exc)
+        voice, deaf = None, f"The end could not be checked for speech ({exc})."
+
     def attempt(stretches):
         heard, problem = None, None
         try:
@@ -191,7 +209,12 @@ def analyse(
             )
         report("Finding the sections", 0.35)
         found = detect_sections(
-            transcript.segments, duration, verses=verses, announce_at=announce_at, heard=heard
+            transcript.segments,
+            duration,
+            verses=verses,
+            announce_at=announce_at,
+            heard=heard,
+            voice=voice,
         )
         return found, problem
 
@@ -199,9 +222,10 @@ def analyse(
     if wanted is not None and problem is None and focus.incomplete(detection):
         report("Listening to the rest of the opening", 0.2)
         detection, problem = attempt(None)
-    if problem:
-        detection.sure = False
-        detection.reasons.insert(0, problem)
+    for trouble in (deaf, problem):
+        if trouble:
+            detection.sure = False
+            detection.reasons.insert(0, trouble)
     if (discovered(record).get("quality") or {}).get("unreliable"):
         detection.sure = False
         detection.reasons.append("The transcript looks unreliable (repeated or invented text).")
@@ -263,7 +287,12 @@ def run_class_trimmer(ctx: JobContext) -> ToolOutcome:
         return ToolOutcome("review", f"{summary} (waiting for your approval)", data)
     if detection.sure or not work:
         if not work:
-            meta["class_trimmer"] = {**data, "run_at": datetime.now(UTC).isoformat()}
+            earlier = meta.get("class_trimmer") or {}
+            meta["class_trimmer"] = {
+                **data,
+                **{k: earlier[k] for k in BACKUP_KEYS if k in earlier},  # Undo trim stays
+                "run_at": datetime.now(UTC).isoformat(),
+            }
             record.meta = meta
             return ToolOutcome("done", f"Nothing to trim. {' '.join(detection.reasons)}", data)
         result = apply_trim(
@@ -276,8 +305,44 @@ def run_class_trimmer(ctx: JobContext) -> ToolOutcome:
 
 
 # ------------------------------------------------------------------ applying
-def backup_path(settings: Settings, record: m.MediaFile, audio: Path) -> Path:
-    return settings.work_dir / "class-trimmer" / f"{record.id}-untrimmed{audio.suffix.lower()}"
+BACKUP_KEYS = ("backup", "backup_sha256", "sha256_before")
+
+
+def backup_path(settings: Settings, record: m.MediaFile, audio: Path, content: str) -> Path:
+    """Named after what it holds: file numbers start again after a reset, so a number alone
+    would find the copy of another recording."""
+    name = f"{record.id}-{content[:16]}-untrimmed{audio.suffix.lower()}"
+    return settings.work_dir / "class-trimmer" / name
+
+
+def is_the_kept_copy(info: dict[str, Any]) -> bool:
+    """The untrimmed copy a trim noted is there and holds what was put in it. Trims made
+    before `backup_sha256` was noted must match the file's hash from before the trim."""
+    path = Path(info.get("backup") or "")
+    expected = info.get("backup_sha256") or info.get("sha256_before")
+    return bool(info.get("backup")) and path.is_file() and sha256(path) == expected
+
+
+def keep_untrimmed(
+    settings: Settings, record: m.MediaFile, audio: Path
+) -> tuple[Path, dict[str, Any]]:
+    """The untrimmed copy of this file: the one of its first trim, else a new one. Returns
+    the path and what to note with the file."""
+    earlier = (record.meta or {}).get("class_trimmer") or {}
+    if is_the_kept_copy(earlier):  # a second trim keeps the very first, untrimmed copy
+        note = {k: earlier[k] for k in BACKUP_KEYS if k in earlier}
+        return Path(earlier["backup"]), note
+    content = sha256(audio)
+    backup = backup_path(settings, record, audio, content)
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    if not (backup.is_file() and sha256(backup) == content):
+        report("Keeping the untrimmed copy", 0.5)
+        shutil.copy2(audio, backup)
+    return backup, {
+        "backup": str(backup),
+        "backup_sha256": content,
+        "sha256_before": record.sha256 or content,
+    }
 
 
 def apply_trim(
@@ -305,12 +370,8 @@ def apply_trim(
     if removed < 0.5 and not raise_questions:
         return {"summary": "Nothing to trim.", "trimmed_s": 0.0}
     old_sha = record.sha256
-    backup = backup_path(settings, record, audio)
-    backup.parent.mkdir(parents=True, exist_ok=True)
-    if not backup.exists():  # a second trim keeps the very first, untrimmed copy
-        report("Keeping the untrimmed copy", 0.5)
-        shutil.copy2(audio, backup)
     assert_writable(audio, settings)
+    backup, kept = keep_untrimmed(settings, record, audio)
     result: dict[str, Any] = {"summary": "Nothing to trim.", "trimmed_s": 0.0}
     if removed >= 0.5:
         report("Cutting the class", 0.6)
@@ -324,6 +385,10 @@ def apply_trim(
         result = _raise_questions(
             session, record, audio, backup, keep, audience, old_sha, settings, operator, result
         )
+    meta = dict(record.meta or {})
+    if meta.get("class_trimmer"):  # where Undo trim finds the untrimmed copy
+        meta["class_trimmer"] = {**meta["class_trimmer"], **kept}
+        record.meta = meta
     return result
 
 
@@ -490,6 +555,11 @@ def undo_trim(session: Session, record: m.MediaFile, settings: Settings | None =
     backup = Path(info.get("backup") or "")
     if not info.get("backup") or not backup.exists():
         raise MamError("There is no untrimmed copy to put back")
+    if not is_the_kept_copy(info):
+        raise MamError(
+            "The kept untrimmed copy is not this recording (its content does not match what "
+            "was kept), so nothing was put back."
+        )
     audio = Path(record.processed_path or "")
     assert_writable(audio, settings)
     tmp = audio.with_name(f".{audio.stem}.restore{audio.suffix}")

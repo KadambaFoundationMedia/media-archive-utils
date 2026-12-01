@@ -7,6 +7,7 @@ at the edges of the recording and from the transcript elsewhere.
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -35,6 +36,8 @@ MAHA_AFTER_S = 5 * 60.0
 PRAYER_SPAN_S = 120.0  # a second prayer line this soon confirms the first
 PRAYER_GAP_S = 20.0
 END_S = 150.0
+SPEECH_P = 0.5  # a second holds speech from this voice-model probability on
+SPEECH_SHARE = 0.3  # a line is real when this share of its seconds holds speech
 CLASS_WITHIN_S = 20.0  # the class is spoken again this soon after the last prayer
 SAME_WORD_S = 3.0
 
@@ -63,6 +66,34 @@ _PRAYERS = [
 _VERSE_WORD = {"text", "texts", "verse", "verses"}
 _STOPWORDS = {"the", "of", "and", "to", "is", "a", "in", "that", "you", "he", "it", "who", "my"}
 _DULL = {"this", "that", "with", "unto", "from", "they", "them", "have", "were", "which", "one"}
+
+
+@dataclass
+class Voice:
+    """The voice model's probability that someone speaks, per second from `start` on (the end
+    of the recording). Whisper writes words over applause, noise and silence; the voice model
+    hears no speech there. Singing and applause are not speech."""
+
+    start: float
+    probs: list[float]
+
+    def speech_end(self, a: float, b: float) -> float | None:
+        """Where the speech of a line from `a` to `b` ends; None when hardly any of it is
+        speech (a made-up line, also one running past the end of the recording). What lies
+        before the measured part counts as speech."""
+        if b <= self.start:
+            return b
+        if a < self.start:
+            later = self.speech_end(self.start, b)
+            return self.start if later is None else later
+        b = min(b, self.start + len(self.probs))
+        if b <= a:
+            return None
+        first, last = int(a - self.start), math.ceil(b - self.start)
+        heard = [i for i in range(first, last) if self.probs[i] >= SPEECH_P]
+        if len(heard) < SPEECH_SHARE * (last - first):
+            return None
+        return min(b, self.start + heard[-1] + 1)
 
 
 @dataclass
@@ -543,22 +574,55 @@ def pause_before(text: Text, onset: float) -> tuple[float, float] | None:
 
 
 # ------------------------------------------------------------------ the end
-def closing(segments: list[Segment], text: Text, duration: float) -> float | None:
+def closing(
+    segments: list[Segment], text: Text, duration: float, voice: Voice | None = None
+) -> float | None:
     """When the closing words end: the last "ki jaya" of the closing minutes, or a "thank you
-    very much" there with no more talk after it. Earlier calls never count."""
+    very much" there with no more talk after it. Earlier calls never count, nor do words the
+    voice model hears no speech under."""
     ends = []
     for source in (from_segments(segments), text.pieces):
         for p in source:
-            if p.start < duration - END_S:
+            if p.start < duration - END_S or not _spoken(p, voice):
                 continue
             words = " ".join(normalize_words(p.text))
-            if _KI_JAYA.search(words) or _THANKS.search(words) and not _talk_after(text, p.end):
+            if is_closing_call(words) or (
+                _THANKS.search(words) and not _talk_after(text, p.end, voice)
+            ):
                 ends.append(p.end)
     return max(ends, default=None)
 
 
-def _talk_after(text: Text, at: float) -> bool:
-    return any(p.start >= at and len(p.words) >= 8 and _is_english(p) for p in text.pieces)
+def is_closing_call(words: str) -> bool:
+    """ "... ki jaya" in normalised words."""
+    return bool(_KI_JAYA.search(words))
+
+
+def _spoken(piece: Piece, voice: Voice | None) -> bool:
+    return voice is None or voice.speech_end(piece.start, piece.end) is not None
+
+
+def _talk_after(text: Text, at: float, voice: Voice | None = None) -> bool:
+    return any(
+        p.start >= at and len(p.words) >= 8 and _is_english(p) and _spoken(p, voice)
+        for p in text.pieces
+    )
+
+
+def last_talk(text: Text, voice: Voice) -> tuple[float, str] | None:
+    """Where the last real speech ends, word by word (a call and the applause after it can be
+    one piece), and the words of that last piece."""
+    found: tuple[float, str] | None = None
+    for p in text.pieces:
+        spoken = [
+            (end, w.text) for w in p.words if (end := voice.speech_end(w.start, w.end)) is not None
+        ]
+        if not spoken:
+            continue
+        end = max(e for e, _ in spoken)
+        if found is None or end >= found[0]:
+            found = end, " ".join(normalize_words(" ".join(t for _, t in spoken)))
+    return found
 
 
 # ------------------------------------------------------------------ no verse

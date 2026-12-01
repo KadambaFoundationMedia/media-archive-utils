@@ -24,6 +24,7 @@ LEAD = 0.3  # kept before the first word of a section
 PAD = 0.5  # kept after the last word, so nothing is clipped
 TAIL = 2.0  # room kept after the last word of a recording without a verse
 KI_JAYA_TAIL = 1.0  # kept after the closing "ki jaya"
+LONG_END_S = 120.0  # more sound than this after the last talk: a person looks first
 MIN_TRIM = 3.0  # shorter stretches of ambience are left alone
 # Between the main sections (a guide, decided 2026-11-30): a second or two does not bother a
 # listener; a longer wait is trimmed to about a second.
@@ -139,10 +140,12 @@ def detect_sections(
     verses: list[Verse] | None,
     announce_at: float | None,
     heard: list[Heard] | None = None,
+    voice: anchors.Voice | None = None,
 ) -> Detection:
     """The sections of a class. `verses` are the verse pages (first and last verse of a range),
     `announce_at` is when the speaker announced the verse (from the class discoverer) and
-    `heard` the short-piece listening at the edges of the recording."""
+    `heard` the short-piece listening at the edges of the recording. `voice` (the voice model
+    over the end of the recording) keeps made-up lines from counting as talk."""
     segs = [s for s in segs if s.text.strip() and s.end > s.start]
     if not segs:
         return Detection(
@@ -150,10 +153,10 @@ def detect_sections(
         )
     text = anchors.timeline(segs, heard)
     if verses:
-        result = _verse_class(segs, text, duration, verses, announce_at, bool(heard))
+        result = _verse_class(segs, text, duration, verses, announce_at, bool(heard), voice)
         if result is not None:
             return result
-    result = _without_verse(segs, text, duration, bool(heard))
+    result = _without_verse(segs, text, duration, bool(heard), voice)
     if verses:
         result.sure = False
         result.reasons.insert(
@@ -165,7 +168,11 @@ def detect_sections(
 
 
 def _without_verse(
-    segs: list[Segment], text: anchors.Text, duration: float, listened: bool
+    segs: list[Segment],
+    text: anchors.Text,
+    duration: float,
+    listened: bool,
+    voice: anchors.Voice | None = None,
 ) -> Detection:
     """Leading and trailing ambience and the opening mantra only (editing standard)."""
     sections: list[Section] = []
@@ -189,7 +196,19 @@ def _without_verse(
         if lead_end >= MIN_TRIM:
             sections.append(Section(0.0, lead_end, "ambience", False))
             start = lead_end
-    tail_start = min(duration, segs[-1].end + TAIL)
+    reasons = ["No verse structure: only the ambience and the opening mantra are trimmed."]
+    sure = True
+    ends_at, room = segs[-1].end, TAIL
+    if voice is not None:
+        spoken = anchors.last_talk(text, voice)
+        if spoken is None:
+            ends_at, sure = duration, False
+            reasons.append("No speech was heard at the end: nothing is trimmed there.")
+        else:
+            ends_at, words = spoken
+            if ends_at >= duration - anchors.END_S and anchors.is_closing_call(words):
+                room = KI_JAYA_TAIL
+    tail_start = min(duration, ends_at + room)
     body_end = duration
     trailing = None
     if duration - tail_start >= MIN_TRIM:
@@ -198,8 +217,13 @@ def _without_verse(
     sections.append(Section(start, body_end, "recording", True))
     if trailing:
         sections.append(trailing)
-    reasons = ["No verse structure: only the ambience and the opening mantra are trimmed."]
-    return Detection(sections, True, reasons, found)
+    if voice is not None and trailing and trailing.length > LONG_END_S:
+        sure = False
+        reasons.append(
+            f"{trailing.length / 60:.0f} minutes of sound after the last talk would be trimmed "
+            "(applause or singing?): please check."
+        )
+    return Detection(sections, sure, reasons, found)
 
 
 def _verse_class(
@@ -209,6 +233,7 @@ def _verse_class(
     verses: list[Verse],
     announce_at: float | None,
     heard_pauses: bool,
+    voice: anchors.Voice | None = None,
 ) -> Detection | None:
     """None when no announcement of a verse is heard at all."""
     announced = anchors.announcement(segs, text, announce_at)
@@ -368,7 +393,7 @@ def _verse_class(
         sections = _trim_gaps(sections, text)
 
     # the end: straight after the closing "ki jaya"
-    ending = anchors.closing(segs, text, duration)
+    ending = anchors.closing(segs, text, duration, voice)
     if ending is not None and sections[-1].keep:
         cut = ending + KI_JAYA_TAIL
         if duration - cut >= MIN_END_TRIM and cut > sections[-1].start:
