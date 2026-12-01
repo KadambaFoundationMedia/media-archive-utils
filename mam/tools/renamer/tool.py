@@ -150,6 +150,7 @@ def write_baserow(
 ) -> dict[str, Any]:
     """Create or update the media row. Runs follow the "Baserow writes" switch; `live` (a
     person's save, only passed while the switch is on) makes their values win."""
+    from mam.helpers.audio_quality import row_values
     from mam.helpers.baserow import BaserowClient
 
     ref = get_reference()
@@ -157,6 +158,10 @@ def write_baserow(
         proposal, final_path, record.kind, ref, settings, clear_unknown_place=live
     )
     with BaserowClient(settings) as client:
+        # the audio quality, when the file was transcribed before its row was written
+        measured = (getattr(record, "meta", None) or {}).get("audio_quality") or {}
+        quality = row_values(client, measured.get("score"))
+        values.update(quality)
         apply = (baserow_writes_enabled() or live) and not dry_run
         row_id = proposal.get("baserow_row_id") or record.baserow_row_id
 
@@ -171,6 +176,7 @@ def write_baserow(
                 # The file location always follows the file; a person's own save (live) also
                 # replaces the other values they set. Tools only fill empty fields.
                 overwrite=LOCATION_FIELDS
+                | frozenset(quality)  # a measurement: the newest counts
                 | (PERSON_FIELDS if live or overwrite_person else frozenset()),
                 # A title that only says the type ("SB 3.6.6 class") is completed with the
                 # content discoverer's title; a title that says more is a person's. The same words

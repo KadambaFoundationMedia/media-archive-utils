@@ -81,3 +81,8 @@ Timestamps:
 
 while the surrounding main-speaker passages measure approximately `-22.0` to `-21.3 LUFS`. This example demonstrates the requirement but its timestamps or gain must not be reused for another recording.
 
+## Audio quality Scores
+- file: 2008-01-04-2.mp3 - 60% (after applied 6% gain)
+- File: 2012-01-02_KKS_CC-Talk_Simhachalam_de.mp3 - 100%
+- file: HH Kadamba Kanana Swami - SB 3.6.6 - Sweden - 27_8_15.mp3 - 100%
+- file: KKS_S.B. 1.19.31(with Radha Madhava)_Oslo_29.8.11.WMA - 70%

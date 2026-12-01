@@ -23,7 +23,8 @@ from sqlalchemy.orm import Session
 
 from mam.config import Settings, get_settings
 from mam.errors import CorruptedMedia, MamError, VedabaseError
-from mam.helpers.audio_quality import Quality, assess
+from mam.helpers.audio_quality import COLUMN as QUALITY_COLUMN
+from mam.helpers.audio_quality import Quality, assess, row_values
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.hashing import sha256
 from mam.helpers.local_db.repo import set_status
@@ -49,7 +50,6 @@ from mam.tools.class_discoverer.match import VerseMatch, match_translation
 
 log = logging.getLogger(__name__)
 TOOL = "class-discoverer"
-QUALITY_COLUMN = "audio_quality"  # a number column in the Baserow media table
 # A WHAT or category that says nothing about the content (decided 2026-11-24): with only these,
 # a recording in which no verse is heard goes to review.
 GENERIC_CATEGORIES = {"class", "various", "unknown"}
@@ -345,14 +345,13 @@ def write_quality(record: m.MediaFile, quality: Quality, settings: Settings) -> 
         return "no Baserow row yet"
     try:
         with BaserowClient(settings) as client:
-            column = client.fields(client.media_table).get(QUALITY_COLUMN)
-            if column is None:
+            values = row_values(client, quality.score)
+            if not values:
                 return f"the media table has no {QUALITY_COLUMN} column"
-            value: Any = str(quality.score) if column.type == "text" else quality.score
             client.update_row(
                 client.media_table,
                 record.baserow_row_id,
-                {QUALITY_COLUMN: value},
+                values,
                 tool=TOOL,
                 media_file_id=record.id,
                 dry_run=not baserow_writes_enabled(),

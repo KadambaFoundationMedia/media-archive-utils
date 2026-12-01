@@ -8,6 +8,9 @@
   - Unedited Trimming timestamps
   - Edited sections
 - Increase audibility of audience questions
+- Trimming Sample 1
+- Trimming Sample 2
+  - Explanation of the recording, non-relevant parts and the live recordings
 
 ## Introduction
 You are working with live recordings of classes, seminars, workshops and other events. These recordings are from the morning/evening programs in ISKCON temples or at festivals and venues. The recording topics are based on Vaisnava literature like the Bhagavad-gita, Srimad-bhagavatam and others by A.C. Bhaktivedante Swami Prabhupada (BBT) and other acaryas (guru’s). Most recordings contain sanskrit verses. The Vedabase https://vedabase.io/en/ provides access to all the books that are discussed in these recordings. The Class Trimmer will determine what sections are available in the recording and edit them to our editing standards.
@@ -60,3 +63,57 @@ Built in two steps (decided 2026-11-30). Step one trims the sections above; the 
 - Tuning data: reviewed times only, in `tests/fixtures/golden.yaml` (`class_trimmer`). Transcripts and audio are private and never committed.
 - Not covered yet: a filename that names only the first verse of a recording that chants a later one; classes whose opening is not in English; whisper.cpp (Windows) for the second listening is untested and slow, because the model is loaded for every piece.
 
+## Trimming Sample 1
+
+File: File: trimming-samples/HH Kadamba Kanana Swami - SB 3.6.6 - Sweden - 27_8_15.mp3
+
+### Timestamps
+Timestamps (this is the original file that includes the kirtan, The Kirtan splitter would have already cut it).
+
+2:28:562 - Kirtan ends
+2:30.847 - Om namo bhagavate vasudeva ajam
+2:56:517 - Srimad bhagavatam canto 3, chapter 3, text number 6
+3:03:024 - Chanting of the verse
+3:29:091 - 2nd chanting of the verse
+3:56:247 - 3rd chanting of the verse
+4:22:132 - Response from audience
+6:42:080 - Synonyms start
+7:44:888 - English verse translation
+7:57:791 - Purport
+8:59:036 - Oblations - "Om ajnana timeranda shaj"
+10:43:186 - Oblations end
+10:50:079 - Start of the class and Explanation
+55:12:648 - Any questions or comments
+1:15:01:774 - Srila Prabhupada ki jaya (end of the class)
+
+## Trimming Sample 2
+File: trimming-samples/2008-01-04-2.mp3
+
+### Timestamps
+Timestamps (this is the original file that includes the kirtan, The Kirtan splitter would have already cut it).
+
+28:19:891 - Kirtan ends
+28:52:799 - Om namo Bhagavate
+29:19:686 - Bhagavad-gita as it is, second chapter, text fifty-one
+29:26.158 - 1st Chanting of the verse
+29:40:891 - Translation
+30:03:336 - Purport
+32:39:520 - Oblations - "Om ajnana timeranda shaj"
+33:17:054 - Oblations end
+33:18:834 - Start of the class and Explanation
+1:07:33:412 - First question
+1:39:35:654 - End of class - Thank you very much, Srila Prabhupada ki jaya
+
+#### Explanation of the recording, non-relevant parts and the live recordings
+
+- Live recordings are always unique but a class does have a structure
+- The speaker can skip common parts due to time constraints
+- In between parts (for example after the kirtan) there can be non-relevant parts.
+During those moment the speaker might look for the book, instruments are put away, etc. So sound is recorded but its not relevant. Technically this can only be determined manually with 100% accuracy. 
+
+Here are examples of non relevant parts:
+- After the kirten > The instruments are put away, Speaker looks for the book, audience is noisy until the speaker start with "Om namo bhagavate vasudeva ajam" or "Jaya jaya sri caitanya"
+- After "Om namo bhagavate vasudeva ajam" or "Jaya jaya sri caitanya" and before "Reading from"
+there might be a short non-relevant part.
+
+And this applies to all the transitions between the important parts. Look at the section "### Unedited Trimming timestamps" for a full overview of all the parts that could exist.

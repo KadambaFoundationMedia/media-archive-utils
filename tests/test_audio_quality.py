@@ -1,5 +1,10 @@
 """Audio quality: a score and a poor audio mark from the certainty Whisper stored."""
 
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
 from mam.config import Settings
 from mam.helpers.audio_quality import assess
 from mam.helpers.transcriber import Segment, Transcript
@@ -66,3 +71,60 @@ def test_the_limit_is_a_setting():
 def test_a_transcript_without_certainty_has_no_score():
     seg = Segment(0, 2, "hare krishna", "en")
     assert assess(transcript([seg]), Settings()) is None
+
+
+class RowClient:
+    """A Baserow stand-in for the Renamer: one media table, with or without the column."""
+
+    media_table = 1
+    columns: dict = {}
+    sent: dict = {}
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def fields(self, table_id):
+        return self.columns
+
+    def create_row(self, table, values, **kwargs):
+        type(self).sent = {"values": values}
+        return SimpleNamespace(row_id=7, dry_run=True, conflicts=None)
+
+    def update_row(self, table, row_id, values, **kwargs):
+        type(self).sent = {"values": values, "overwrite": kwargs["overwrite"]}
+        return SimpleNamespace(row_id=row_id, dry_run=True, conflicts=None)
+
+
+@pytest.mark.parametrize(
+    "row,column,score,expected",
+    [
+        (None, "number", 91, 91),  # the row is created after the class discoverer ran
+        (5, "number", 91, 91),
+        (5, "text", 91, "91"),
+        (None, "number", 0, 0),
+        (None, None, 91, None),  # no such column: nothing is sent
+        (None, "number", None, None),  # not transcribed yet
+    ],
+)
+def test_the_renamer_writes_the_score_with_the_media_row(
+    monkeypatch, reference, row, column, score, expected
+):
+    from mam.tools.renamer import tool as renamer
+
+    RowClient.columns = {"audio_quality": SimpleNamespace(type=column)} if column else {}
+    monkeypatch.setattr("mam.helpers.baserow.BaserowClient", RowClient)
+    monkeypatch.setattr(renamer, "baserow_values", lambda *a, **k: {"title": "T"})
+    quality = None if score is None else {"score": score}
+    record = SimpleNamespace(
+        id=1, kind="audio", baserow_row_id=row, meta={"audio_quality": quality}
+    )
+    renamer.write_baserow(record, {}, Path("/x/a.mp3"), Settings(), dry_run=True)
+    assert RowClient.sent["values"].get("audio_quality") == expected
+    if row:
+        assert "audio_quality" in RowClient.sent["overwrite"]
