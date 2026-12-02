@@ -11,6 +11,9 @@
 - Trimming Sample 1
 - Trimming Sample 2
   - Explanation of the recording, non-relevant parts and the live recordings
+- Trimming Sample 3
+- Trimming Sample 4
+- Trimming Sample 5
 
 ## Introduction
 You are working with live recordings of classes, seminars, workshops and other events. These recordings are from the morning/evening programs in ISKCON temples or at festivals and venues. The recording topics are based on Vaisnava literature like the Bhagavad-gita, Srimad-bhagavatam and others by A.C. Bhaktivedante Swami Prabhupada (BBT) and other acaryas (guru’s). Most recordings contain sanskrit verses. The Vedabase https://vedabase.io/en/ provides access to all the books that are discussed in these recordings. The Class Trimmer will determine what sections are available in the recording and edit them to our editing standards.
@@ -72,7 +75,6 @@ Built in two steps (decided 2026-11-30). Step one trims the sections above; the 
 - Not covered yet: a filename that names only the first verse of a recording that chants a later one; classes whose opening is not in English; whisper.cpp (Windows) for the second listening is untested and slow, because the model is loaded for every piece.
 
 ## Trimming Sample 1
-
 File: File: trimming-samples/HH Kadamba Kanana Swami - SB 3.6.6 - Sweden - 27_8_15.mp3
 
 ### Timestamps
@@ -125,3 +127,51 @@ Here are examples of non relevant parts:
 there might be a short non-relevant part.
 
 And this applies to all the transitions between the important parts. Look at the section "### Unedited Trimming timestamps" for a full overview of all the parts that could exist.
+
+## Trimming Sample 3
+File: trimming-samples/JANMASTAMI LJUBLJANA 2015/150905_0124_initiation.wav
+
+### Timestamps
+00:00:00: Introduction - not relevant
+02:40:623: start of kirtan - Kirtan splitter
+13:29:673: End of kirtan - Kirtan splitter
+14:523:715: Start of "Om apavitra pavitrovam sarva" (new section for Initiation ceremonies) - Keep
+15:29:037: Initiation ceremony - Keep
+16:42:090: Oblations - Trim
+17:16:695: End of Oblations
+17:40:038: Start of the initiation class
+50:22:833: End of the class
+50:22:833: start of the name giving ceremony, the initiation of new disciples
+58:48:557: End of the initiation
+59:04:011: Start of kirtan during the fire sacrifice (Yajna) - trim
+1:06:20:159: End of the kirtan
+1:06:56:449: Start of the fire yajna - keep
+1:20:47:582: End of the fire yajna
+1:20:47:582: start of the ending kirtan - keep
+2:09:59:691: End the kirtan.
+Trim the rest
+
+## Trimming Sample 4
+File: trimming-samples/JANMASTAMI LJUBLJANA 2015/150905_0125-janmastami.wav
+
+### Timestamps
+00:00:00: Introduction - not relevant
+7:37:115: Start of kirtan
+20:53:240: end of kirtan
+20:54:297: Start of Janmastami speech
+1:00:35:669: end of the speech
+This is also a new block that usually has the text: "Sri Krishna Janmastami Mahahotsav"
+1:00:45:711: End of the recording
+
+## Trimming Sample 5
+File: trimming-samples/JANMASTAMI LJUBLJANA 2015/150906_Srila-Prabhupada-app-day_BC.T_ut2rup.mp3
+
+## Timestamps
+00:00:00: Introduction - not relevant
+2:35:799: Start of kirtans
+The kirtan stops a few times and starts again with pauses in between
+58:44:344: End of kirtans
+59:11:541: Oblations
+1:02:32:084: end of Oblations
+1:02:35:063: Start of Srila Prabhupada's appearance day speech
+1:43:02:234: End of recording (no clear ending, recording just stops)
