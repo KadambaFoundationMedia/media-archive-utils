@@ -175,3 +175,58 @@ def test_a_similar_name_needs_a_similar_length(client, settings, tone):  # noqa:
         assert twin is not None and twin.original_path == str(mp3)
         s.query(m.MediaFile).filter(m.MediaFile.original_path == str(mp3)).delete()
         assert masters.find_companion(s, record, wav) is None  # the 60 s file is not a twin
+
+
+def _pair(client, settings):
+    root = settings.media_sample_files_path
+    wav = make_wav(root / FOLDER / f"{STEM}.wav")
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", str(wav), str(root / FOLDER / f"{STEM}.mp3")],
+        check=True,
+    )
+    import_all(client)
+    with session_scope() as s:
+        return ids(s)
+
+
+def test_a_wav_noted_as_master_but_never_placed_is_placed_by_convert_to_mp3(
+    client, settings, tone, reference, no_baserow
+):  # noqa: F811
+    tone.unlink()
+    by_name = _pair(client, settings)
+    wav_id, mp3_id = by_name[f"{STEM}.wav"], by_name[f"{STEM}.mp3"]
+    # earlier code left the WAV skipped and noted, with nothing placed next to the MP3
+    with session_scope() as s:
+        s.get(m.MediaFile, wav_id).meta = {"master_of": mp3_id}
+    run_renamer(client, [mp3_id])
+    folder = settings.media_processed_files_path / "Srimad-bhagavatam"
+    for wav in folder.glob("*.wav"):
+        wav.unlink()
+    with session_scope() as s:
+        record = s.get(m.MediaFile, mp3_id)
+        meta = dict(record.meta)
+        meta.pop("master", None)
+        record.meta = meta
+    client.post("/actions", data={"tool": "mp3-maker", "ids": [wav_id]})
+    run_queue()
+    assert (folder / f"{NAME}.wav").exists()
+    with session_scope() as s:
+        assert s.get(m.MediaFile, wav_id).current_name == f"{NAME}.wav"
+        assert masters.master_path(s.get(m.MediaFile, mp3_id)) == folder / f"{NAME}.wav"
+
+
+def test_an_approved_mp3_still_gets_its_wav_master(client, settings, tone, reference, no_baserow):  # noqa: F811
+    tone.unlink()
+    by_name = _pair(client, settings)
+    mp3_id = by_name[f"{STEM}.mp3"]
+    run_renamer(client, [mp3_id])
+    folder = settings.media_processed_files_path / "Srimad-bhagavatam"
+    for wav in folder.glob("*.wav"):
+        wav.unlink()
+    with session_scope() as s:
+        record = s.get(m.MediaFile, mp3_id)
+        meta = {k: v for k, v in record.meta.items() if k != "master"}
+        meta["confirmed"] = {"final_name": record.current_name, "by": "tester"}
+        record.meta = meta
+    run_renamer(client, [mp3_id])  # "nothing new" must not skip the master
+    assert (folder / f"{NAME}.wav").exists()

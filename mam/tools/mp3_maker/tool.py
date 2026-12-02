@@ -39,7 +39,13 @@ def run_mp3_maker(ctx: JobContext) -> ToolOutcome:
     if masters.master_info(record):
         return _nothing("Already has a WAV master; the MP3 is the recording")
     if (record.meta or {}).get("master_of"):
-        return _nothing("This WAV is the master of another recording")
+        # noted as the master of an MP3 but maybe never placed next to it: finish that now
+        from mam.tools.renamer.tool import follow_twin
+
+        outcome = follow_twin(ctx, record)
+        return ToolOutcome(
+            "info", outcome.summary, {"continue_pipeline": True, "made": False, **outcome.data}
+        )
     processed = Path(record.processed_path) if record.processed_path else None
     if processed is None or not processed.exists() or not masters.is_wav(processed):
         return _nothing("Not a WAV recording; no MP3 needed")
