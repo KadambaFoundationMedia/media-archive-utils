@@ -66,7 +66,7 @@ def run_mp3_maker(ctx: JobContext) -> ToolOutcome:
         )
 
     ctx.session.commit()  # encoding takes a while; do not hold the database
-    report("Making the MP3 from the WAV (320 kbps)", 0.1)
+    report("Converting to MP3", 0.1)
     masters.encode_mp3(processed, mp3, dry_run=False, settings=settings)
     wrote = probe(mp3).duration
     master_length = probe(processed).duration
