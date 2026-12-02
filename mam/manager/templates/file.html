@@ -2,10 +2,11 @@
 {% set proposal = (f.meta or {}).get('proposal') %}
 {% block title %}{{ f.current_name or (f.original_path | basename) }} · Media Archive{% endblock %}
 {% block content %}
+{% from "_tips.html" import tip %}
 <div class="d-flex flex-wrap align-items-start gap-2 mb-3">
   <div class="me-auto">
     <h1 class="h5 mb-1 text-break">{{ f.current_name or (f.original_path | basename) }}</h1>
-    <div class="small text-body-secondary text-break">{{ f.original_path }}</div>
+    <div class="small text-body-secondary text-break">{{ f.original_path or f.processed_path or '' }}</div>
   </div>
   {% with s=f.status %}{% include "_status.html" %}{% endwith %}
   {% if next_id %}<a class="btn btn-sm btn-outline-secondary" href="/details/{{ next_id }}" aria-label="Next review" data-bs-toggle="tooltip" data-bs-title="Next review"><i class="fa-solid fa-forward-step"></i></a>{% endif %}
@@ -64,6 +65,7 @@
 {% if request.query_params.get('error') %}<div class="alert alert-danger">{{ request.query_params.get('error') }}</div>{% endif %}
 
 {# The form: set apart from everything else on the page #}
+{% if f.original_path %}
 <section class="form-section my-4">
   {% include "_edit_form.html" %}
   {% if mode == 'review' and p.new_place %}
@@ -77,6 +79,7 @@
   </div>
   {% endif %}
 </section>
+{% endif %}
 
 {# While its review is open, the review form above shows these. #}
 
@@ -91,6 +94,15 @@
           <dt class="col-4">WHAT / title</dt><dd class="col-8">{{ f.title or '–' }}</dd>
           <dt class="col-4">Location</dt><dd class="col-8">{{ f.location or '–' }}</dd>
           <dt class="col-4">Category</dt><dd class="col-8">{% if f.category %}<span class="badge cat-pill" style="{{ category_style(f.category) }}">{{ f.category }}</span>{% else %}–{% endif %}</dd>
+          {% if entry_files %}
+          <dt class="col-4"><i class="fa-solid fa-layer-group text-primary me-1"></i>Files ({{ entry_files | length }})</dt>
+          <dd class="col-8 text-break">{% for e in entry_files %}
+            <div><span class="badge text-bg-light border me-1">{{ e.label }}</span>{% if e.file_id %}<a href="/details/{{ e.file_id }}">{{ e.name }}</a>{% else %}{{ e.name }}{% endif %}{% if 'WAV master' in e.label %} {{ tip('Kept as the master: cut, renamed and removed together with its MP3. No tool runs on it.') }}{% endif %}</div>{% endfor %}
+          </dd>
+          {% endif %}
+          {% if parent %}
+          <dt class="col-4">Part of</dt><dd class="col-8 text-break"><a href="/details/{{ parent.id }}">{{ parent.current_name or (parent.original_path or '') | basename }}</a></dd>
+          {% endif %}
           <dt class="col-4">Processed copy</dt><dd class="col-8 text-break">{{ f.processed_path or '–' }}</dd>
           <dt class="col-4">Type / size</dt><dd class="col-8">{{ f.kind }}, {{ (f.size / 1048576) | round(1) }} MB</dd>
           {% set confirmed = (f.meta or {}).get('confirmed') %}
@@ -127,7 +139,7 @@
 
 {# Everything that is only looked at now and then #}
 <details class="card mb-3 more-details" id="more-details">
-  <summary class="card-header">More: Renamer proposal, derived files, jobs and history</summary>
+  <summary class="card-header">More: Renamer proposal, jobs and history</summary>
   <div class="card-body">
     {% if proposal %}
     <h3 class="h6">Last Renamer proposal {% if proposal.dry_run %}<span class="badge text-bg-light border">dry run</span>{% endif %}</h3>
@@ -152,16 +164,6 @@
       <ul class="mb-0 text-body-secondary">{% for n in proposal.notes %}<li>{{ n }}</li>{% endfor %}</ul>
       {% endif %}
     </div>
-    {% endif %}
-
-    {% if f.meta and f.meta.master %}
-    <h3 class="h6">WAV master</h3>
-    <p class="small text-break mb-4">{{ f.meta.master.path.rsplit("/", 1)[-1] }} (cut, renamed and removed together with this MP3; no tool runs on it)</p>
-    {% endif %}
-    {% if children %}
-    <h3 class="h6">Derived files</h3>
-    <ul class="list-group list-group-flush small mb-4">{% for c in children %}
-      <li class="list-group-item text-break px-0">{{ c.derivation }}: {{ c.current_name }}</li>{% endfor %}</ul>
     {% endif %}
 
     <h3 class="h6">Jobs</h3>
