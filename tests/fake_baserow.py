@@ -28,6 +28,7 @@ MEDIA_FIELDS = [
     {"name": "tag", "type": "text"},
     {"name": "notes", "type": "long_text"},
     {"name": "audio_file_location", "type": "text"},
+    {"name": "audio_wav_location", "type": "text"},
     {"name": "video_file_location", "type": "text"},
     {"name": "imported_on", "type": "date"},
     {"name": "themes", "type": "long_text"},

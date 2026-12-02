@@ -347,3 +347,29 @@ def test_the_wav_master_is_trimmed_with_the_mp3_and_undo_restores_both(prepared)
     with session_scope() as s:
         trimmer.undo_trim(s, s.get(m.MediaFile, rid))
     assert abs(probe(wav).duration - before) < 0.5
+
+
+def test_a_wav_recording_without_an_mp3_is_trimmed_and_restored(prepared):
+    import subprocess
+
+    from mam.helpers.audio_optimizer.formats import sniff_format
+
+    rid, copy = prepared
+    wav = copy.with_suffix(".wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(copy), str(wav)], check=True)
+    copy.unlink()
+    before = probe(wav).duration
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        record.processed_path, record.current_name = str(wav), wav.name
+        record.sha256 = sha256(wav)
+        lines = [Segment(a, b, t) for a, b, t in SEGMENTS]
+        save_transcript(
+            s,
+            Transcript(lines, "en", "mlx-whisper", "1", "m", None, "mlx", None, record.sha256),
+        )
+    assert run(rid).state == "done"
+    assert sniff_format(wav) == "wav" and probe(wav).duration < before - 20
+    with session_scope() as s:
+        trimmer.undo_trim(s, s.get(m.MediaFile, rid))
+    assert abs(probe(wav).duration - before) < 0.5
