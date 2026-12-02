@@ -262,3 +262,27 @@ def test_the_form_of_a_converted_wav_accepts_the_mp3_name(
 
     with session_scope() as s, __import__("pytest").raises(MamError, match="master of file"):
         editing.save(s, s.get(m.MediaFile, file_id), {"filename": f"{NAME}.mp3"}, "tester")
+
+
+def test_wav_master_is_not_listed_as_a_file():
+    from mam.manager.queries import FileFilter, list_files
+
+    with session_scope() as s:
+        s.add(
+            m.MediaFile(
+                fingerprint="a", original_path="/x/a.mp3", kind="audio", size=1, mtime=1.0, meta={}
+            )
+        )
+        s.add(
+            m.MediaFile(
+                fingerprint="b",
+                original_path="/x/a.wav",
+                kind="audio",
+                size=1,
+                mtime=1.0,
+                meta={"master_of": 1},
+            )
+        )
+        s.flush()
+        rows, total = list_files(s, FileFilter(status="__all"))
+        assert total == 1 and rows[0].original_path.endswith(".mp3")

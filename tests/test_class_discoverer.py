@@ -561,3 +561,15 @@ def test_a_file_with_an_open_earlier_review_is_not_queued(prepared):
         s.scalar(select(m.Review)).outcome = "approved"
     with session_scope() as s:
         assert enqueue(s, "class-discoverer", [rid], dry_run=False) == 1
+
+
+def test_empty_transcript_says_nothing_was_heard_and_a_master_is_skipped():
+    from mam.helpers.local_db import models as m
+    from mam.helpers.transcriber.chunking import transcript_quality
+    from mam.tools.class_discoverer.tool import decide, not_a_class
+
+    quality = transcript_quality([], None)
+    out = decide({"found": None, "file": None, "quality": quality})
+    assert not out["sure"] and "empty" in out["reasons"][0] and "0%" not in out["reasons"][0]
+    assert not_a_class(m.MediaFile(meta={"master_of": 6})) is not None
+    assert not_a_class(m.MediaFile(meta={})) is None
