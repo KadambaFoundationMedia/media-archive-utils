@@ -24,10 +24,12 @@ The goal is to build those tools and the media manager to discover and properly 
 - Baserow Helper (helpers/baserow/SPECS.md): This connects to Baserow and provides CRUD actions.
 - File organizer (helpers/file-organizer/SPECS.md): This moves media files to their final location
 - Local DB helper (helpers/local-db/SPECS.md): This keeps track of the status of each file that is processed
+- Master helper (helpers/master/SPECS.md): WAV masters next to their MP3 (pairing, MP3 encoding, following renames and cuts)
 
 ## Tools
 - Media Manager (tools/media-manager/): Webbased media manager for processing and reviewing media files
 - Renamer (tools/renamer/): Find and rename files using our filename convention
+- MP3 maker (tools/mp3-maker/): Make the distributable MP3 of a recording that only exists as a WAV; the WAV stays as the master
 - Kirtan Splitter (tools/kirtan-splitter/): Review audio and split the file when a combination file is found.
 - Class discoverer (tools/class-discoverer/): Transcribe and analyse the type of class in the recording and compare it to the vedabase.io
 - Content discoverer (tools/content-discoverer/): Generate a summary and relevant themes from the recording for Youtube
@@ -37,7 +39,7 @@ The goal is to build those tools and the media manager to discover and properly 
 - mam/                  Python package with all code (`mam` CLI, config, logging)
 - mam/helpers/<name>/   helper code (underscored names, e.g. mam/helpers/local_db/)
 - mam/manager/          media manager: FastAPI app, job queue, templates
-- mam/tools/<name>/     tool code (e.g. mam/tools/renamer/)
+- mam/tools/<name>/     tool code (e.g. mam/tools/renamer/; the MP3 maker is mam/tools/mp3_maker/)
 - tests/                pytest suite; tests/fixtures/golden.yaml holds the spec examples
 - tools/media-manager/  webbased file reviewer (specs)
 - tools/<name>/         one folder per tool (SPECS.md, CLAUDE.md)
