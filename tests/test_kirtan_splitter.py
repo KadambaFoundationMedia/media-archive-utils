@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from mam.config import get_settings
 from mam.helpers.audio_optimizer import probe
+from mam.helpers.audio_optimizer.formats import sniff_format
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db import session_scope
 from mam.helpers.local_db.repo import register_original
@@ -1041,3 +1042,19 @@ def test_the_wav_master_is_cut_with_the_mp3_times(prepared, sure_silence):
         kirtan_wav = Path(kirtan.meta["master"]["path"])
         assert abs(probe(class_wav).duration - probe(Path(record.processed_path)).duration) < 0.5
         assert abs(probe(kirtan_wav).duration - probe(Path(kirtan.processed_path)).duration) < 0.5
+
+
+def test_a_wav_recording_without_an_mp3_is_split_as_wav(prepared, sure_silence):
+    rid, copy = prepared(SURE)
+    wav = copy.with_suffix(".wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(copy), str(wav)], check=True)
+    copy.unlink()
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        record.processed_path, record.current_name = str(wav), wav.name
+    assert run(rid).state == "done"
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        kirtan = s.get(m.MediaFile, record.meta["split"]["kirtan_id"])
+        for part in (Path(record.processed_path), Path(kirtan.processed_path)):
+            assert part.suffix == ".wav" and sniff_format(part) == "wav"
