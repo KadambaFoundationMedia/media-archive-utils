@@ -224,3 +224,12 @@ def test_wma_tags(settings):
     assert str(tags["WM/AlbumTitle"][0]) == "SB Canto 9"
     assert str(tags["WM/Year"][0]) == "2013"
     assert "WM/TrackNumber" not in tags
+
+
+def test_a_wav_named_mp3_is_not_tagged(tmp_path):
+    wav = tmp_path / "recording.mp3"
+    wav.write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 64)
+    before = wav.read_bytes()
+    with pytest.raises(MamError, match="wrong extension"):
+        write_tags(wav, {"title": "x"})
+    assert wav.read_bytes() == before

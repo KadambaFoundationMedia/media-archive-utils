@@ -251,6 +251,21 @@ def test_an_announcement_before_the_kirtan_does_not_hide_it():
     assert d.mode == "split" and d.split_at == pytest.approx(430, abs=1.5)
 
 
+def test_a_long_introduction_before_the_kirtan_does_not_count_against_it():
+    # Janmastami Ljubljana 2015: five minutes of talk, then the kirtan, then the speech
+    p = profile(0, 300) + profile(800, 400)
+    d = detect(p, 1500, [(0.0, 0.0)])
+    assert d.mode == "split" and d.split_at == pytest.approx(1100, abs=1.5)
+
+
+def test_a_talk_between_kirtans_is_not_the_class():
+    # app-day 2015: short talks between kirtans, the class only after the last one
+    p = profile(600, 35) + profile(800, 35) + profile(600, 400)
+    d = detect(p, 2470, [(0.0, 0.0)])
+    assert d.mode == "split" and d.split_at == pytest.approx(2070, abs=1.5)
+    assert d.class_start == pytest.approx(2070, abs=1.5)
+
+
 def test_speech_blips_inside_the_kirtan_are_ignored():
     p = [0.01] * 200 + [0.6] * 8 + [0.01] * 200 + [0.6] * CLASS_S
     d = detect(p, 558)
@@ -426,7 +441,8 @@ def test_the_class_is_confirmed_only_when_it_has_lasted():
     # so far adds up to the 3 minutes of a class
     broken = profile(450, 36) + [0.0] * 25 + [0.6] * 400
     assert not class_confirmed(broken[: 450 + 36 + 25 + 60])
-    assert class_confirmed(broken[: 450 + 36 + 25 + 160])
+    assert not class_confirmed(broken[: 450 + 36 + 25 + 160])  # what follows is not seen yet
+    assert class_confirmed(broken[: 450 + 36 + 25 + 260])
     # a short announcement and then music again is a spoken ending, not a class
     assert not class_confirmed(profile(450, 36) + [0.01] * 300)
     assert not class_confirmed(profile(450, 0))  # music only
