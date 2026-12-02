@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
@@ -60,7 +61,9 @@ TITLE_STOPWORDS = {
     "kanana",
     "swami",
     "maharaja",
+    "iskcon",
 }
+TITLE_FUZZY = 0.85  # two title words this alike (Janmastami / Janamastami) count as the same
 TAG_AGREES = 1.0  # a filename date reading that the ID3 tags confirm (taken as correct)
 FOLDER_LEVELS = 3
 
@@ -788,7 +791,7 @@ class Resolver:
                     s, why = s - MATCH_CONFLICT, [*why, f"different verse ({row.tag})"]
             theirs = self._title_tokens([row.title or ""])
             if ours and theirs:
-                overlap = len(ours & theirs) / len(ours | theirs)
+                overlap = self._title_overlap(ours, theirs)
                 if overlap:
                     s += MATCH_TITLE * overlap
                     why.append(f"title overlap {overlap:.0%}")
@@ -835,7 +838,17 @@ class Resolver:
             if sc >= MATCH_THRESHOLD
             and any(x.startswith(("same verse", "title overlap")) for x in w)
         ]
-        if len(close) > 1:
+        # Plausible but not certain: a row of the same date that agrees on the title, the verse
+        # or the category, with nothing against it, is never silently duplicated. A person picks.
+        if len(close) <= 1:
+            close = [
+                r
+                for sc, w, r in ranked
+                if sc > 0
+                and not any(x.startswith("different") for x in w)
+                and any(x.startswith(("same verse", "title overlap", "same category")) for x in w)
+            ]
+        if close:
             flags.append(
                 f"{SEVERAL_ROWS_FLAG} ("
                 + ", ".join(f"row {r.id} '{(r.title or '')[:40]}'" for r in close[:4])
@@ -848,10 +861,38 @@ class Resolver:
         )
         return None
 
+    @staticmethod
+    def _title_overlap(ours: set[str], theirs: set[str]) -> float:
+        """Share of title words in common; plurals and near spellings count as the same word."""
+        import difflib
+
+        def stem(w: str) -> str:
+            return w[:-1] if len(w) > 4 and w.endswith("s") else w
+
+        matched = set()
+        for w in ours:
+            for t in theirs:
+                sw, st = stem(w), stem(t)
+                if sw == st or difflib.SequenceMatcher(None, sw, st).ratio() >= TITLE_FUZZY:
+                    matched.add(t)
+                    break
+        hits = sum(
+            1
+            for w in ours
+            if any(
+                stem(w) == stem(t)
+                or difflib.SequenceMatcher(None, stem(w), stem(t)).ratio() >= TITLE_FUZZY
+                for t in theirs
+            )
+        )
+        union = len(ours) + len(theirs - matched)
+        return hits / union if union else 0.0
+
     def _title_tokens(self, texts: list[str]) -> set[str]:
         """Meaningful words of a title: no stop words, places or country names."""
         tokens = set()
         for text in texts:
+            text = re.sub(r"\b\d{1,2}[./-]\d{1,2}[./-]\d{4}\b", " ", text)  # a date in a title
             for token in norm_key(text).split():
                 if token in TITLE_STOPWORDS or token in self.ref.places:
                     continue

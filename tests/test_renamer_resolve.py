@@ -417,3 +417,29 @@ def test_a_verse_in_the_filename_beats_the_class_folder(propose):
 def test_combination_phrase_is_not_a_title(propose):
     p = propose("Oslo 2011/KKS_S.B. 1.19.31(with Radha Madhava)_Oslo_29.8.11.WMA")
     assert p.title == "SB 1.19.31"
+
+
+def test_title_overlap_ignores_plurals_and_near_spellings():
+    from mam.tools.renamer.resolve import Resolver
+
+    assert Resolver._title_overlap({"initiation"}, {"initiations"}) == 1.0
+    assert Resolver._title_overlap({"janmastami"}, {"janamastami", "morning"}) == 0.5
+    assert Resolver._title_overlap({"kirtan"}, {"lecture"}) == 0.0
+
+
+def test_baserow_row_with_plural_title_matches(propose, media_rows):
+    add, Row = media_rows
+    add(Row(910, "2011-08-28", "Kirtan", "Oslo", "Norway", "", "Kirtans Oslo"))
+    p = propose("From JVD (8.9.11)/KKS_28.8.11_Kirtan_Oslo_.WMA")
+    assert p.baserow_row_id == 910
+
+
+def test_unsure_row_of_the_same_category_goes_to_review(propose, media_rows):
+    add, Row = media_rows
+    add(
+        Row(920, "2011-08-28", "Kirtan", "Oslo", "Norway", "", "Morning programme, 28.08.2011"),
+        Row(921, "2011-08-28", "Kirtan", "Oslo", "Norway", "", "Evening programme, 28.08.2011"),
+    )
+    p = propose("From JVD (8.9.11)/KKS_28.8.11_Kirtan_Oslo_.WMA")
+    assert p.baserow_row_id is None
+    assert any("Several Baserow rows" in f and "920" in f and "921" in f for f in p.flags)
