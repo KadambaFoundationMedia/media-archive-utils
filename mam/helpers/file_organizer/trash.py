@@ -149,6 +149,9 @@ def trash_processed_copy(
     path = processed_copy(record, settings)
     if path is not None:
         _send_to_trash(path)
+    from mam.helpers.master import trash_master
+
+    trash_master(record, settings)  # the WAV master goes with its MP3
     record_event(
         session,
         action="delete",
