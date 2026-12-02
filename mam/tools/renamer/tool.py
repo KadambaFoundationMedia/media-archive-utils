@@ -482,7 +482,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
                 m.MediaFile.id != record.id, m.MediaFile.baserow_row_id.is_not(None)
             )
         )
-        res.match_row_again(proposal, set(others))
+        res.match_row_again(proposal, set(others), keep_title=bool(evidence.get("title")))
 
     kirtan_only = apply_recording_kind(proposal, record, res.ref)
     # With a kirtan recording the folder comes from the Kirtan category, not from the WHAT.

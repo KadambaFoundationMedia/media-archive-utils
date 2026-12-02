@@ -305,6 +305,9 @@ class Resolver:
 
         new_name = build_name(when, what, where, real_suffix(path))
         title = self._title(name, ctx, path)
+        verse_tag = name.verse.tag if name.verse and name.verse.numbers else None
+        if media_row:  # the row's own title and tag are what the portal shows and a Save writes
+            title, verse_tag = self._row_values(media_row, title, verse_tag, notes)
         return Proposal(
             original_path=str(path),
             ext=real_suffix(path).lstrip("."),
@@ -315,7 +318,7 @@ class Resolver:
             cc=cc,
             where=where,
             category=category,
-            verse_tag=name.verse.tag if name.verse and name.verse.numbers else None,
+            verse_tag=verse_tag,
             title=title,
             languages=languages,
             new_name=new_name,
@@ -730,7 +733,9 @@ class Resolver:
         found = difflib.get_close_matches(norm_key(text), list(self.ref.places), n=1, cutoff=0.75)
         return self.ref.places[found[0]].name if found else None
 
-    def match_row_again(self, proposal: Proposal, taken: set[int]) -> None:
+    def match_row_again(
+        self, proposal: Proposal, taken: set[int], keep_title: bool = False
+    ) -> None:
         """Look for the recording's Baserow row again with what is known now: the first search
         only had the file's own name, and a later tool may have found the verse or the title
         since. Rows in `taken` belong to other files."""
@@ -749,6 +754,26 @@ class Resolver:
             taken,
         )
         proposal.baserow_row_id = row.id if row else None
+        if row:
+            proposal.title, proposal.verse_tag = self._row_values(
+                row, proposal.title, proposal.verse_tag, proposal.notes, keep_title=keep_title
+            )
+
+    @staticmethod
+    def _row_values(
+        row: MediaRow, title: str, verse_tag: str | None, notes: list[str], keep_title=False
+    ) -> tuple[str, str | None]:
+        """A matched Baserow row has the say over its own title and tag (decided 2026-12-02):
+        the portal shows them and a person's Save would otherwise overwrite them with what the
+        Renamer guessed from the filename."""
+        old = title
+        if row.title and row.title.strip() and not keep_title:
+            title = row.title.strip()
+        if row.tag and row.tag.strip() and not verse_tag:
+            verse_tag = row.tag.strip()
+        if title != old:
+            notes.append(f"Title taken from the Baserow row ('{title}').")
+        return title, verse_tag
 
     def keep_row(self, proposal: Proposal, row_id: int) -> None:
         """The file already has its row: whatever the search by name said does not count."""

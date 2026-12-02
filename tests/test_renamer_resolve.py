@@ -443,3 +443,12 @@ def test_unsure_row_of_the_same_category_goes_to_review(propose, media_rows):
     p = propose("From JVD (8.9.11)/KKS_28.8.11_Kirtan_Oslo_.WMA")
     assert p.baserow_row_id is None
     assert any("Several Baserow rows" in f and "920" in f and "921" in f for f in p.flags)
+
+
+def test_matched_row_gives_its_title_and_tag(propose, media_rows):
+    add, Row = media_rows
+    add(Row(930, "2011-08-28", "Kirtan", "Oslo", "Norway", "7.8", "Kirtans Oslo"))
+    p = propose("From JVD (8.9.11)/KKS_28.8.11_Kirtan_Oslo_.WMA")
+    assert p.baserow_row_id == 930
+    assert p.title == "Kirtans Oslo" and p.verse_tag == "7.8"
+    assert any("Title taken from the Baserow row" in n for n in p.notes)
