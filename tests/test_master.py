@@ -7,6 +7,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from mam.errors import MamError
 from mam.helpers import master as masters
 from mam.helpers.audio_optimizer import probe, stream_cut
 from mam.helpers.audio_optimizer.formats import sniff_format
@@ -67,9 +68,13 @@ def test_the_renamer_only_renames_a_wav_and_the_mp3_maker_makes_the_mp3(
     assert info.bitrate and abs(info.bitrate - 320_000) < 5_000
     assert abs(info.duration - 20) < 0.3
     with session_scope() as s:
-        record = s.get(m.MediaFile, file_id)
-        assert record.processed_path == str(mp3) and record.status == "Renamer Done"
-        assert record.meta["master"] == {"path": str(wav), "generated": True}
+        wav_rec = s.get(m.MediaFile, file_id)
+        assert wav_rec.processed_path == str(wav) and wav_rec.status == "Skipped"
+        mp3_rec = s.scalars(select(m.MediaFile).where(m.MediaFile.derivation == "mp3")).one()
+        assert wav_rec.meta["master_of"] == mp3_rec.id and wav_rec.baserow_row_id is None
+        assert mp3_rec.processed_path == str(mp3) and mp3_rec.status == "Renamer Done"
+        assert mp3_rec.original_path == str(root / FOLDER / f"{STEM}.mp3")  # listed beside the WAV
+        assert mp3_rec.meta["master"] == {"path": str(wav), "generated": True}
     assert no_baserow[-1]["master"] == wav and no_baserow[-1]["path"] == str(mp3)
     assert (root / FOLDER / f"{STEM}.wav").exists()  # the original is kept
 
@@ -175,3 +180,85 @@ def test_a_similar_name_needs_a_similar_length(client, settings, tone):  # noqa:
         assert twin is not None and twin.original_path == str(mp3)
         s.query(m.MediaFile).filter(m.MediaFile.original_path == str(mp3)).delete()
         assert masters.find_companion(s, record, wav) is None  # the 60 s file is not a twin
+
+
+def _pair(client, settings):
+    root = settings.media_sample_files_path
+    wav = make_wav(root / FOLDER / f"{STEM}.wav")
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", str(wav), str(root / FOLDER / f"{STEM}.mp3")],
+        check=True,
+    )
+    import_all(client)
+    with session_scope() as s:
+        return ids(s)
+
+
+def test_a_wav_noted_as_master_but_never_placed_is_placed_by_convert_to_mp3(
+    client, settings, tone, reference, no_baserow
+):  # noqa: F811
+    tone.unlink()
+    by_name = _pair(client, settings)
+    wav_id, mp3_id = by_name[f"{STEM}.wav"], by_name[f"{STEM}.mp3"]
+    # earlier code left the WAV skipped and noted, with nothing placed next to the MP3
+    with session_scope() as s:
+        s.get(m.MediaFile, wav_id).meta = {"master_of": mp3_id}
+    run_renamer(client, [mp3_id])
+    folder = settings.media_processed_files_path / "Srimad-bhagavatam"
+    for wav in folder.glob("*.wav"):
+        wav.unlink()
+    with session_scope() as s:
+        record = s.get(m.MediaFile, mp3_id)
+        meta = dict(record.meta)
+        meta.pop("master", None)
+        record.meta = meta
+    client.post("/actions", data={"tool": "mp3-maker", "ids": [wav_id]})
+    run_queue()
+    assert (folder / f"{NAME}.wav").exists()
+    with session_scope() as s:
+        assert s.get(m.MediaFile, wav_id).current_name == f"{NAME}.wav"
+        assert masters.master_path(s.get(m.MediaFile, mp3_id)) == folder / f"{NAME}.wav"
+
+
+def test_an_approved_mp3_still_gets_its_wav_master(client, settings, tone, reference, no_baserow):  # noqa: F811
+    tone.unlink()
+    by_name = _pair(client, settings)
+    mp3_id = by_name[f"{STEM}.mp3"]
+    run_renamer(client, [mp3_id])
+    folder = settings.media_processed_files_path / "Srimad-bhagavatam"
+    for wav in folder.glob("*.wav"):
+        wav.unlink()
+    with session_scope() as s:
+        record = s.get(m.MediaFile, mp3_id)
+        meta = {k: v for k, v in record.meta.items() if k != "master"}
+        meta["confirmed"] = {"final_name": record.current_name, "by": "tester"}
+        record.meta = meta
+    run_renamer(client, [mp3_id])  # "nothing new" must not skip the master
+    assert (folder / f"{NAME}.wav").exists()
+
+
+def test_the_form_of_a_converted_wav_accepts_the_mp3_name(
+    client, settings, tone, reference, no_baserow
+):  # noqa: F811
+    tone.unlink()
+    root = settings.media_sample_files_path
+    make_wav(root / FOLDER / f"{STEM}.wav")
+    import_all(client)
+    with session_scope() as s:
+        file_id = next(iter(ids(s).values()))
+    run_renamer(client, [file_id])
+    client.post("/actions", data={"tool": "mp3-maker", "ids": [file_id]})
+    run_queue()
+    with session_scope() as s:
+        mp3_id = s.scalars(select(m.MediaFile.id).where(m.MediaFile.derivation == "mp3")).one()
+    for name, ok in ((f"{NAME}.mp3", True), (f"{NAME}.wav", False)):
+        response = client.post(
+            f"/files/{mp3_id}/edit/sync", data={"filename": name, "changed": "filename"}
+        )
+        problems = response.json()["problems"]
+        assert (not problems) if ok else any("extension must stay .mp3" in p for p in problems)
+    # the WAV master follows the MP3's name: saving it is refused
+    from mam.tools.renamer import editing
+
+    with session_scope() as s, __import__("pytest").raises(MamError, match="master of file"):
+        editing.save(s, s.get(m.MediaFile, file_id), {"filename": f"{NAME}.mp3"}, "tester")

@@ -125,7 +125,7 @@ TOOLS: dict[str, ToolSpec] = {
     # through, so it does not change a file's status.
     "mp3-maker": ToolSpec(
         "mp3-maker",
-        "MP3 maker",
+        "Convert to MP3",
         "cpu",
         _mp3_maker,
         "Make the distributable MP3 (320 kbps) of a recording that only exists as a WAV",

@@ -459,9 +459,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
         raise MamError("The Renamer needs an original file")
     settings = ctx.settings
     if (record.meta or {}).get("master_of"):
-        return ToolOutcome(
-            "skipped", "This WAV is the master of another recording; it follows that file"
-        )
+        return follow_twin(ctx, record)
     info = masters.master_info(record)
     # The Renamer only renames. An MP3 made from a WAV is the MP3 maker's work (`generated`):
     # its record is then the MP3, with the WAV as its master.
@@ -490,7 +488,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     enriched: list[str] = []
     if confirmed:
         enriched = merge_confirmed(proposal, confirmed, evidence, res.ref.matcher)
-        if not enriched and not proposal.flags:
+        if not enriched and not proposal.flags and not waiting_for_master(ctx, record):
             unchanged = confirmed.get("final_name")
             if unchanged and record.current_name == unchanged:
                 return ToolOutcome(
@@ -608,6 +606,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
             )
             if other_wav is not None and master_dst is not None:
                 master_of = s.get(m.MediaFile, other_wav.id)
+                master_of.current_name = master_dst.name
                 master_of.meta = {
                     **(master_of.meta or {}),
                     "master_of": record.id,
@@ -749,13 +748,40 @@ def write_wav_location(
     return {"action": "update", "dry_run": not apply, "result": result}
 
 
+def waiting_for_master(ctx: JobContext, record: m.MediaFile) -> bool:
+    """A lossy recording whose WAV twin is not yet kept as its master (the early "nothing new"
+    return must not skip that)."""
+    if record.kind != "audio" or masters.master_path(record) is not None:
+        return False
+    source = source_path(record)
+    if masters.is_wav(source):
+        return False
+    return masters.find_companion(ctx.session, record, current_original(record)) is not None
+
+
+def follow_twin(ctx: JobContext, wav: m.MediaFile) -> ToolOutcome:
+    """A WAV that was noted as the master of an MP3: place it now when that did not happen yet
+    (the MP3 was renamed first, or earlier code left it half done)."""
+    other = ctx.session.get(m.MediaFile, (wav.meta or {}).get("master_of"))
+    if other is None:
+        meta = {k: v for k, v in (wav.meta or {}).items() if k != "master_of"}
+        wav.meta = meta  # its MP3 is gone: this WAV is a recording of its own again
+        return ToolOutcome("info", "Its MP3 is gone; run the Renamer again")
+    if masters.master_path(other) is not None:
+        return ToolOutcome(
+            "skipped", f"The WAV master of {Path(other.processed_path or '').name} (done)"
+        )
+    ctx.session.commit()
+    return keep_as_master(ctx, wav, other)
+
+
 def keep_as_master(ctx: JobContext, wav: m.MediaFile, mp3: m.MediaFile) -> ToolOutcome:
     """This WAV is the same recording as another file (its MP3): it becomes that recording's
     master. When the MP3 is already renamed the WAV is placed next to it now, otherwise the
     MP3's own Renamer run places it."""
     settings = ctx.settings
     target = Path(mp3.processed_path) if mp3.processed_path else None
-    if target is None or not target.exists() or masters.master_info(mp3):
+    if target is None or not target.exists() or masters.master_path(mp3) is not None:
         return ToolOutcome(
             "skipped",
             f"The same recording as {Path(mp3.original_path).name}; this WAV is kept as its "
@@ -781,6 +807,7 @@ def keep_as_master(ctx: JobContext, wav: m.MediaFile, mp3: m.MediaFile) -> ToolO
         "master_of": mp3.id,
         **({"original_now": str(marked)} if marked else {}),
     }
+    wav.current_name = dst.name  # the file list shows the name it was given as master
     row = write_wav_location(mp3, dst, settings, dry_run=False)
     verb = "row updated" if not row.get("dry_run") else "row logged only"
     return ToolOutcome("skipped", f"Kept as the WAV master of {target.name} ({verb})")

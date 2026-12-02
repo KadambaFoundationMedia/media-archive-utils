@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
@@ -21,11 +19,11 @@ def form_values(form) -> dict:
 
 def form_context(record: m.MediaFile, values: dict, checked: dict | None = None) -> dict:
     """Everything the edit form needs: values, problems, options and Baserow candidates."""
-    from mam.tools.renamer.editing import check
+    from mam.tools.renamer.editing import check, record_ext
     from mam.tools.renamer.knowledge import get_reference
 
     ref = get_reference()
-    ext = Path(record.original_path).suffix.lower().lstrip(".")
+    ext = record_ext(record)
     checked = checked or check(values, ext, ref)
     from mam.tools.renamer.countries import cc_for_name
 
@@ -64,14 +62,14 @@ def register_edit_routes(app: FastAPI, render, notify) -> None:
     async def edit_sync(request: Request, file_id: int) -> JSONResponse:
         """New values for the form after one field changed. Only values are returned: the
         page fills them into the existing fields, so the form and its buttons stay in place."""
-        from mam.tools.renamer.editing import sync
+        from mam.tools.renamer.editing import record_ext, sync
 
         form = await request.form()
         with session_scope() as session:
             record = session.get(m.MediaFile, file_id)
             if record is None:
                 raise HTTPException(404)
-            ext = Path(record.original_path).suffix.lower().lstrip(".")
+            ext = record_ext(record)
         values = sync(form_values(form), form.get("changed", ""), ext)
         problems, hints = values.pop("problems"), values.pop("hints")
         warnings = {k: values.pop(k, "") for k in ("place_warning", "country_warning")}
