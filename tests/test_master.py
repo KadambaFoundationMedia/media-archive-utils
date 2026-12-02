@@ -301,6 +301,6 @@ def test_entry_with_a_master_shows_the_files_icon_and_label(client, reference):
         s.add(rec)
         s.flush()
         fid = rec.id
-    assert "has-master" in client.get("/").text
+    assert "multi-file" in client.get("/?status=__all").text
     page = client.get(f"/details/{fid}").text
-    assert "this MP3 and its WAV master" in page and "a.wav" in page
+    assert "Files (2)" in page and "WAV master" in page and "a.wav" in page

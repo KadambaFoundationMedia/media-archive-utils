@@ -38,7 +38,7 @@ from mam.helpers.local_db.app_settings import (
     transcribe_speech_only,
 )
 from mam.helpers.local_db.repo import media_kind
-from mam.manager import queries, stale
+from mam.manager import queries, related, stale
 from mam.manager.queue import JobQueue, enqueue
 from mam.manager.tools import TOOLS, menu_tools, pipeline_start
 from mam.statuses import (
@@ -156,6 +156,7 @@ def _hms(seconds):
 
 
 templates.env.filters["hms"] = _hms
+templates.env.filters["files_summary"] = related.summary
 templates.env.filters["basename"] = lambda p: Path(p).name if p else ""
 templates.env.filters["dirname"] = lambda p: str(Path(p).parent) if p else ""
 
@@ -303,10 +304,12 @@ def create_app(start_queue: bool = True) -> FastAPI:
         with session_scope() as session:
             rows, total = queries.list_files(session, flt)
             facets = queries.facet_values(session)
+            multi = related.entry_files(session, rows)
         return render(
             request,
             "files.html",
             rows=rows,
+            multi=multi,
             total=total,
             flt=flt,
             facets=facets,
@@ -321,10 +324,12 @@ def create_app(start_queue: bool = True) -> FastAPI:
         )
         with session_scope() as session:
             rows, total = queries.list_files(session, flt)
+            multi = related.entry_files(session, rows)
         return render(
             request,
             "_file_rows.html",
             rows=rows,
+            multi=multi,
             total=total,
             flt=flt,
         )
@@ -337,10 +342,12 @@ def create_app(start_queue: bool = True) -> FastAPI:
         )
         with session_scope() as session:
             rows, total = queries.list_files(session, flt)
+            multi = related.entry_files(session, rows)
         return render(
             request,
             "_file_more.html",
             rows=rows,
+            multi=multi,
             total=total,
             flt=flt,
             last_folder=last_folder,
@@ -470,9 +477,8 @@ def create_app(start_queue: bool = True) -> FastAPI:
             context = {
                 "f": record,
                 "aliases": list(record.aliases),
-                "children": session.scalars(
-                    select(m.MediaFile).where(m.MediaFile.parent_id == file_id)
-                ).all(),
+                "entry_files": related.entry_files(session, [record]).get(file_id, []),
+                "parent": session.get(m.MediaFile, record.parent_id) if record.parent_id else None,
                 "history": session.scalars(
                     select(m.StatusHistory)
                     .where(m.StatusHistory.media_file_id == file_id)
@@ -508,7 +514,11 @@ def create_app(start_queue: bool = True) -> FastAPI:
 
         with session_scope() as session:
             record = session.get(m.MediaFile, file_id)
-            edit_context = form_context(record, initial_values(record))
+            # A derived file (a split-off kirtan, the class audio of a video) has no import path
+            # and no name form: it is named by the tool that made it.
+            edit_context = (
+                form_context(record, initial_values(record)) if record.original_path else {}
+            )
             # A pending Renamer review turns the page into the review page: the same form with
             # Approve / Reject / Exclude, plus the reasons. Other tools' reviews keep their page.
             pending = session.scalars(
