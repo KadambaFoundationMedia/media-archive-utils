@@ -108,6 +108,7 @@ def transcript_quality(segments, notes: dict | None) -> dict:
     retried = sum(1 for e in notes.get("events") or [] if "problem" in e)
     return {
         "bad_share": bad,
+        "lines": seen,
         "retried_chunks": retried,
         "unreliable": seen == 0 or bad > 0.25,
     }

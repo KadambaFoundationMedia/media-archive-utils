@@ -124,6 +124,8 @@ def run_kirtan_splitter(ctx: JobContext) -> ToolOutcome:
     record, settings = ctx.media_file, ctx.settings
     if record is None:
         raise MamError("The kirtan splitter needs a file")
+    if masters.is_master_record(record):
+        return ToolOutcome("skipped", masters.MASTER_SKIP, {})
     src = combined_source(record, dry_run=ctx.dry_run)
     work_audio = src
     if record.kind == "video":

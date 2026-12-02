@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from mam.helpers.local_db import models as m
@@ -27,6 +27,11 @@ def _proposal(field: str):
 
 
 # The category shown in the list: the saved one, else the one a dry run suggested.
+# One entry per recording: a derived file is not a row of its own, and neither is a WAV that is
+# the master of an MP3 (decided 2026-12-02): it shows on the MP3's file page.
+TOP_LEVEL = and_(
+    m.MediaFile.parent_id.is_(None), m.MediaFile.meta["master_of"].as_string().is_(None)
+)
 category_expr = func.coalesce(func.nullif(m.MediaFile.category, ""), _proposal("category"))
 SORTS = {
     "path": m.MediaFile.original_path,
@@ -131,7 +136,7 @@ class FileFilter:
 
 
 def list_files(session: Session, flt: FileFilter) -> tuple[list[m.MediaFile], int]:
-    base = flt.apply(select(m.MediaFile).where(m.MediaFile.parent_id.is_(None)))
+    base = flt.apply(select(m.MediaFile).where(TOP_LEVEL))
     total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
     column = SORTS[flt.sort]
     order = [column.desc() if flt.desc else column.asc(), m.MediaFile.id]
@@ -142,7 +147,7 @@ def list_files(session: Session, flt: FileFilter) -> tuple[list[m.MediaFile], in
 
 
 def matching_ids(session: Session, flt: FileFilter) -> list[int]:
-    stmt = flt.apply(select(m.MediaFile.id).where(m.MediaFile.parent_id.is_(None)))
+    stmt = flt.apply(select(m.MediaFile.id).where(TOP_LEVEL))
     return list(session.scalars(stmt))
 
 
@@ -169,13 +174,13 @@ def all_statuses(present: dict[str, int] | None = None) -> list[str]:
 def facet_values(session: Session) -> dict[str, Any]:
     statuses = session.execute(
         select(m.MediaFile.status, func.count(m.MediaFile.id))
-        .where(m.MediaFile.parent_id.is_(None))
+        .where(TOP_LEVEL)
         .group_by(m.MediaFile.status)
         .order_by(m.MediaFile.status)
     ).all()
     categories = session.scalars(
         select(category_expr)
-        .where(m.MediaFile.parent_id.is_(None), category_expr.is_not(None))
+        .where(TOP_LEVEL, category_expr.is_not(None))
         .distinct()
         .order_by(category_expr)
     )
@@ -197,7 +202,7 @@ def counts(session: Session) -> dict[str, int]:
         select(func.count(m.Job.id)).where(m.Job.state.in_(("queued", "running")))
     )
     return {
-        "files": count(m.MediaFile.parent_id.is_(None)),
+        "files": count(TOP_LEVEL),
         "review": count(m.MediaFile.status.like("% Review")),
         "failed": count(m.MediaFile.status.like("% Failed")),
         "jobs": active or 0,

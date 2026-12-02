@@ -43,6 +43,14 @@ def is_wav(path: Path) -> bool:
     return sniff_format(path) == "wav" or path.suffix.lower() == ".wav"
 
 
+MASTER_SKIP = "A WAV master: the tools decide on its MP3 and cut the master with the same times"
+
+
+def is_master_record(record: m.MediaFile) -> bool:
+    """The record of a WAV that is the master of an MP3 (`master_of`): no tool runs on it."""
+    return bool((getattr(record, "meta", None) or {}).get("master_of"))
+
+
 def master_info(record: m.MediaFile) -> dict[str, Any] | None:
     info = (getattr(record, "meta", None) or {}).get("master")
     return info if isinstance(info, dict) and info.get("path") else None

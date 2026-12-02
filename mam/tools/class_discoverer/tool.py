@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from mam.config import Settings, get_settings
 from mam.errors import CorruptedMedia, MamError, VedabaseError
+from mam.helpers import master as masters
 from mam.helpers.audio_quality import COLUMN as QUALITY_COLUMN
 from mam.helpers.audio_quality import Quality, assess, row_values
 from mam.helpers.local_db import models as m
@@ -95,6 +96,8 @@ def source_audio(record: m.MediaFile, *, dry_run: bool) -> Path:
 
 def not_a_class(record: m.MediaFile) -> str | None:
     """Kirtan-only outputs are Skipped for this step (CONTRACTS.md)."""
+    if masters.is_master_record(record):
+        return masters.MASTER_SKIP
     if record.derivation == "kirtan":
         return "A kirtan file: the class discoverer does not apply"
     splitter = ((record.meta or {}).get("splitter") or {}).get("proposal") or {}
@@ -186,6 +189,15 @@ def decide(data: dict[str, Any]) -> dict[str, Any]:
             )
             return {"action": "keep", "sure": True, "reasons": [note]}
         quality = data.get("quality") or {}
+        if quality.get("unreliable") and not quality.get("lines"):
+            return {
+                "action": "none",
+                "sure": False,
+                "reasons": [
+                    "Nothing was heard: the transcript is empty. The recording may be silent "
+                    "or unreadable. Listen to it."
+                ],
+            }
         if quality.get("unreliable"):
             return {
                 "action": "none",

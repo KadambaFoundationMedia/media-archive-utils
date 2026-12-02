@@ -154,6 +154,10 @@
     </div>
     {% endif %}
 
+    {% if f.meta and f.meta.master %}
+    <h3 class="h6">WAV master</h3>
+    <p class="small text-break mb-4">{{ f.meta.master.path.rsplit("/", 1)[-1] }} (cut, renamed and removed together with this MP3; no tool runs on it)</p>
+    {% endif %}
     {% if children %}
     <h3 class="h6">Derived files</h3>
     <ul class="list-group list-group-flush small mb-4">{% for c in children %}

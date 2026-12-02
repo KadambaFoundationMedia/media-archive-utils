@@ -6,6 +6,8 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Media manager: a recording with a WAV master is one entry in the file list (the MP3); the WAV is no longer a row of its own and is shown as "WAV master" under More on the MP3's file page.
+- Kirtan splitter, Class discoverer, Content discoverer, Class trimmer: no tool runs on a WAV master any more (it is Skipped; the tools decide on its MP3). Selecting a WAV and its MP3 together used to run the splitter on both: the WAV was cut twice (the master ended as an empty 78-byte file and the kirtan master held the class) and the Class discoverer then measured silence on it. The Class discoverer also says "the transcript is empty" instead of "unreliable (0% repeated)" when nothing was transcribed.
 - MP3 maker: the live status now says "Converting to MP3".
 - MP3 maker: the MP3 made from a WAV now appears in the file list as its own file next to the WAV (with the WAV's date, title, place, category and Baserow row); the WAV becomes its master, is Skipped and cannot be saved by hand, and in a pipeline the MP3 goes on with the next tool. The file page of a converted WAV no longer says "the extension must stay wav".
 - Convert to MP3 (the MP3 maker's menu name), Renamer: a WAV that is the twin of an MP3 is now always placed next to it as the master, also when the MP3 was approved or renamed first (the Renamer's "nothing new" shortcut skipped it); running Convert to MP3 or the Renamer on such a WAV places it, and the file list shows its master name instead of the old name.
