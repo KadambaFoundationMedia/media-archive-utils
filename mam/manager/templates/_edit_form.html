@@ -109,23 +109,12 @@
       </div>
       {% for c in candidates if c.id != f.baserow_row_id %}
       <div class="form-check small">
-        <input class="form-check-input" type="radio" name="baserow_row_id" id="row-{{ c.id }}" value="{{ c.id }}" data-title="{{ c.title or '' }}" data-tag="{{ c.tag or '' }}" {% if pick == c.id|string %}checked{% endif %}>
+        <input class="form-check-input" type="radio" name="baserow_row_id" id="row-{{ c.id }}" value="{{ c.id }}" data-row="{{ c | tojson | forceescape }}" {% if pick == c.id|string %}checked{% endif %}>
         <label class="form-check-label" for="row-{{ c.id }}">Row {{ c.id }}: {{ c.title }} <span class="text-body-secondary">({{ c.category or '-' }}, {{ c.place or '-' }}{% if c.tag %}, {{ c.tag }}{% endif %})</span></label>
       </div>
       {% endfor %}
     </div>
 
-    <script>
-    // Picking an existing Baserow row shows its own title and tag (a Save must not replace them).
-    document.querySelectorAll('input[name="baserow_row_id"][data-title]').forEach(function (r) {
-      r.addEventListener('change', function () {
-        if (!r.checked) return;
-        var t = document.getElementById('title'), g = document.getElementById('tag');
-        if (r.dataset.title && t) { t.value = r.dataset.title; t.dispatchEvent(new Event('input', {bubbles: true})); }
-        if (r.dataset.tag && g && !g.value) { g.value = r.dataset.tag; g.dispatchEvent(new Event('input', {bubbles: true})); }
-      });
-    });
-    </script>
     <ul id="edit-problems" class="small text-danger mt-3 mb-0">{% for pr in edit_problems %}<li>{{ pr }}</li>{% endfor %}</ul>
     <ul id="edit-hints" class="small text-body-secondary mt-2 mb-0">{% for n in edit_hints %}<li>{{ n }}</li>{% endfor %}</ul>
     {% if mode == 'review' %}

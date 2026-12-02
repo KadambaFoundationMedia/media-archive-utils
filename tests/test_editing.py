@@ -495,3 +495,19 @@ def test_picking_a_row_keeps_its_title_unless_the_person_typed_one(
         },
     )
     assert no_baserow[-1]["values"]["title"] == "My own"
+
+
+def test_candidate_rows_carry_what_picking_them_fills(client, imported, reference, no_baserow):
+    from mam.tools.renamer.knowledge import MediaRow
+
+    reference.media_by_date.setdefault("2011-08-28", []).append(
+        MediaRow(
+            889, "2011-08-28", "Kirtan", "Prague", "Czech-Republic", "", "Night kirtan", ["Czech"]
+        )
+    )
+    file_id = imported["KKS_S.B. 1.19.30_28.8.11_Oslo_ .mp3"]
+    client.post("/actions", data={"tool": "renamer", "ids": [file_id], "mode": "preview"})
+    run_queue()
+    page = client.get(f"/files/{file_id}").text
+    assert 'data-row="' in page and "Night kirtan" in page
+    assert "&#34;cc&#34;: &#34;cz&#34;" in page or '"cc": "cz"' in page
