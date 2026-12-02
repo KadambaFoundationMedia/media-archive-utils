@@ -27,7 +27,23 @@ def form_context(record: m.MediaFile, values: dict, checked: dict | None = None)
     ref = get_reference()
     ext = Path(record.original_path).suffix.lower().lstrip(".")
     checked = checked or check(values, ext, ref)
-    candidates = ref.media_by_date.get(values.get("when") or "", [])
+    from mam.tools.renamer.countries import cc_for_name
+
+    # what picking a row fills into the form (the page script reads these)
+    candidates = [
+        {
+            "id": r.id,
+            "title": r.title or "",
+            "tag": r.tag or "",
+            "category": r.category or "",
+            "place": r.place or "",
+            "country": r.country or "",
+            "cc": (cc_for_name(r.country) or "") if r.country else "",
+            "date": r.date or "",
+            "languages": list(r.languages or []),
+        }
+        for r in ref.media_by_date.get(values.get("when") or "", [])
+    ]
     return {
         "ev": values,
         "edit_problems": checked["problems"],
