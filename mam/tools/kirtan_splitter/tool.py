@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from mam.config import Settings, get_settings
 from mam.errors import JobCancelled, MamError
+from mam.helpers import master as masters
 from mam.helpers.audio_optimizer import probe, stream_cut
 from mam.helpers.audio_optimizer.formats import real_suffix
 from mam.helpers.file_organizer import FileOrganizer
@@ -276,11 +277,25 @@ def apply_split(
     video = record.kind == "video"
     assert_writable(kirtan_dst, settings)
 
+    master = None if video else masters.master_path(record)
+    kirtan_master: Path | None = None
+    class_master_tmp: Path | None = None
     try:
         cmds = stream_cut(audio, kirtan_dst, [(start, split_at)], dry_run=dry_run)
+        if master is not None and not dry_run:
+            # The WAV master is cut with the same times (decided 2026-12-02); the class master
+            # is made beside the old one and takes its place once the class MP3 is cut.
+            kirtan_master = masters.master_name(kirtan_dst)
+            masters.cut_like(master, kirtan_master, [(start, split_at)])
+            class_master_tmp = master.with_name(f".{master.stem}.class.wav")
+            masters.cut_like(master, class_master_tmp, [(split_at, None)])
     except BaseException:  # also a stopped job: no kirtan file without a record
         if not dry_run:
             kirtan_dst.unlink(missing_ok=True)
+            if kirtan_master is not None:
+                kirtan_master.unlink(missing_ok=True)
+            if class_master_tmp is not None:
+                class_master_tmp.unlink(missing_ok=True)
         raise
     result: dict[str, Any] = {
         "kirtan_file": kirtan_dst.name,
@@ -294,7 +309,17 @@ def apply_split(
         stream_cut(audio, class_dst, [(split_at, None)], dry_run=False)
     except BaseException:  # the combined copy is still whole: drop the kirtan cut too
         kirtan_dst.unlink(missing_ok=True)
+        if kirtan_master is not None:
+            kirtan_master.unlink(missing_ok=True)
+        if class_master_tmp is not None:
+            class_master_tmp.unlink(missing_ok=True)
         raise
+    if master is not None and class_master_tmp is not None:
+        class_master_tmp.replace(masters.master_name(class_dst))
+        if master != masters.master_name(class_dst):
+            master.unlink(missing_ok=True)
+        masters.set_master(record, masters.master_name(class_dst), generated=False)
+        result["master"] = masters.master_name(class_dst).name
     with uninterruptible():  # the files are written: the bookkeeping must finish
         return _register_split(
             session, record, audio, kirtan_dst, class_dst, split_at, start, mantra, match,
@@ -317,6 +342,8 @@ def _register_split(
         detail={"split_at": split_at, "kirtan_start": start, "operator": operator},
     )
     kirtan = register_derived(session, record, kirtan_dst, "kirtan")
+    if masters.master_path_of(kirtan_dst) is not None:  # its WAV master, cut from the recording's
+        masters.set_master(kirtan, masters.master_name(kirtan_dst), generated=False)
     kirtan.rec_date = record.rec_date
     kirtan.title = kirtan_title(mantra, (proposal or {}).get("what"))
     kirtan.location = record.location

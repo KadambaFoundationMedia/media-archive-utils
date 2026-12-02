@@ -76,6 +76,8 @@ Add a new row. Use the following defaults for the columns listed below
 - alternative_links: possible links to other recordings. Useful for checking recording dates/locations
 - filename_deprecated: Do not use
 - audio_file_location: path and filename of audio file in the archive
+- audio_wav_location: path and filename of the WAV master of the recording (the MP3 is in audio_file_location)
+- transcript_file_location: path of the transcript (not written yet)
 - video_file_location: path and filename of video file in the archive
 - transcript_file_location: path and filename of transcript file in the archive
 - imported_on: Use current date YYYY-MM-DD

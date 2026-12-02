@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from mam.config import get_settings
 from mam.errors import MamError
+from mam.helpers import master as masters
 from mam.helpers.audio_optimizer.formats import real_suffix
 from mam.helpers.file_organizer import FileOrganizer
 from mam.helpers.local_db import models as m
@@ -328,6 +329,8 @@ def save(
         with contextlib.suppress(Exception):  # an option just added in Baserow counts at once
             ref = get_reference(refresh=True)
     ext = real_suffix(Path(record.original_path)).lstrip(".")
+    if (masters.master_info(record) or {}).get("generated"):
+        ext = "mp3"  # the recording is the MP3 made from its WAV master
     result = check(values, ext, ref)
     if result["problems"]:
         raise MamError("; ".join(result["problems"]))
@@ -354,6 +357,7 @@ def save(
         category=category,
         origin=origin,
     )
+    masters.follow_rename(session, record, placed.dst, tool="manual-edit", settings=settings)
     row_id = _clean(values.get("baserow_row_id"))
     title, tag = _clean(values.get("title")), _clean(values.get("tag"))
     row = _media_row(ref, row_id)

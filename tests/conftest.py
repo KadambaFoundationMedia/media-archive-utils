@@ -125,8 +125,16 @@ def no_baserow(monkeypatch):
     calls = Calls()
     calls.place_country = []
 
-    def fake(record, proposal, final_path, settings, dry_run, live=False):
-        calls.append({"file": record.id, "values": proposal, "path": str(final_path), "live": live})
+    def fake(record, proposal, final_path, settings, dry_run, live=False, **extra):
+        calls.append(
+            {
+                "file": record.id,
+                "values": proposal,
+                "path": str(final_path),
+                "live": live,
+                "master": extra.get("master"),
+            }
+        )
         return {"action": "create", "row_id": None, "dry_run": True, "conflicts": {}}
 
     class FakeClient:

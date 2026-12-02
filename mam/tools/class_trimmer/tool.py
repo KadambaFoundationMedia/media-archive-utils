@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from mam.config import Settings, get_settings
 from mam.errors import CorruptedMedia, MamError
+from mam.helpers import master as masters
 from mam.helpers.audio_optimizer import measure, normalize_whole, probe, stream_cut, verify_decode
 from mam.helpers.audio_optimizer.intervals import Interval, apply_gains, decode_mono
 from mam.helpers.file_organizer.organizer import assert_writable
@@ -305,7 +306,7 @@ def run_class_trimmer(ctx: JobContext) -> ToolOutcome:
 
 
 # ------------------------------------------------------------------ applying
-BACKUP_KEYS = ("backup", "backup_sha256", "sha256_before")
+BACKUP_KEYS = ("backup", "backup_sha256", "sha256_before", "master_backup")
 
 
 def backup_path(settings: Settings, record: m.MediaFile, audio: Path, content: str) -> Path:
@@ -345,6 +346,19 @@ def keep_untrimmed(
     }
 
 
+def keep_master(
+    settings: Settings, record: m.MediaFile, master: Path, earlier: dict[str, Any]
+) -> Path:
+    """The untrimmed WAV master, kept like the untrimmed MP3 (a second trim keeps the first)."""
+    kept = Path(earlier.get("master_backup") or "")
+    if earlier.get("master_backup") and kept.is_file():
+        return kept
+    backup = settings.work_dir / "class-trimmer" / f"{record.id}-master-untrimmed.wav"
+    backup.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(master, backup)
+    return backup
+
+
 def apply_trim(
     session: Session,
     record: m.MediaFile,
@@ -375,7 +389,19 @@ def apply_trim(
     result: dict[str, Any] = {"summary": "Nothing to trim.", "trimmed_s": 0.0}
     if removed >= 0.5:
         report("Cutting the class", 0.6)
+        master = masters.master_path(record)
+        if master is not None:  # the WAV master is cut with the same times (decided 2026-12-02)
+            kept = {**kept, "master_backup": str(keep_master(settings, record, master, kept))}
         stream_cut(audio, audio, [(a, b) for a, b in keep], dry_run=False)
+        if master is not None:
+            report("Cutting the WAV master", 0.8)
+            try:
+                masters.cut_like(master, master, [(a, b) for a, b in keep])
+            except BaseException as exc:
+                raise MamError(
+                    f"The MP3 was cut but the WAV master was not ({exc}); Undo trim puts the "
+                    "MP3 back"
+                ) from exc
         with uninterruptible():  # the file is replaced: the bookkeeping must finish
             result = _register_trim(
                 session, record, audio, backup, keep, sections, duration, old_sha, settings,
@@ -575,6 +601,16 @@ def undo_trim(session: Session, record: m.MediaFile, settings: Settings | None =
     old = load_transcript(session, record.sha256)
     if old is not None:
         write_srt(marked_transcript(old, settings), transcript_file(settings, audio))
+    master = masters.master_path(record)
+    master_backup = Path(info.get("master_backup") or "")
+    if master is not None and info.get("master_backup") and master_backup.is_file():
+        tmp_master = master.with_name(f".{master.stem}.restore.wav")
+        try:
+            shutil.copy2(master_backup, tmp_master)
+            tmp_master.replace(master)
+        finally:
+            tmp_master.unlink(missing_ok=True)
+        master_backup.unlink(missing_ok=True)
     meta = dict(record.meta or {})
     meta.pop("class_trimmer", None)
     record.meta = meta
