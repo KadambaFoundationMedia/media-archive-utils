@@ -293,6 +293,17 @@ def initial_values(record: m.MediaFile) -> dict[str, Any]:
     }
 
 
+def _media_row(ref: Reference, row_id: str):
+    """The media row with this id from the reference data, or None."""
+    if not row_id.isdigit():
+        return None
+    for rows in ref.media_by_date.values():
+        for row in rows:
+            if row.id == int(row_id):
+                return row
+    return None
+
+
 SKIP_ROW = "skip"  # value of the "Do not create row" choice on the edit form
 
 
@@ -344,6 +355,16 @@ def save(
         origin=origin,
     )
     row_id = _clean(values.get("baserow_row_id"))
+    title, tag = _clean(values.get("title")), _clean(values.get("tag"))
+    row = _media_row(ref, row_id)
+    if row:
+        # A row the person picked keeps its own title and tag unless they typed another title:
+        # the suggestion in the form is only the Renamer's guess from the filename.
+        guesses = {_clean(values.get("auto_title")), _clean(old.get("title"))} - {""}
+        if row.title and row.title.strip() and (not title or title in guesses):
+            title = row.title.strip()
+        if row.tag and row.tag.strip() and not tag:
+            tag = row.tag.strip()
     skip_row = row_id == SKIP_ROW  # "Do not create row": the file is renamed, Baserow untouched
     data = {
         **old,
@@ -356,8 +377,8 @@ def save(
         "cc": cc,
         "where": format_where(place.display if place else place_text, cc),
         "category": category,
-        "verse_tag": _clean(values.get("tag")) or None,
-        "title": _clean(values.get("title")) or parsed["title"] or Path(name).stem,
+        "verse_tag": tag or None,
+        "title": title or parsed["title"] or Path(name).stem,
         "languages": list(values.get("languages") or ["English"]),
         "notes_text": _clean(values.get("notes")) or None,
         "notes_by": operator,

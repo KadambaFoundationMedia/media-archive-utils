@@ -462,3 +462,36 @@ def test_review_form_replaces_a_stem_title_by_one_from_the_what(settings, refere
         }
     }
     assert initial_values(record)["title"] == "BG 2.51 - The swollen ego and the eternal self"
+
+
+def test_picking_a_row_keeps_its_title_unless_the_person_typed_one(
+    client, imported, no_baserow, reference
+):
+    from mam.tools.renamer.knowledge import MediaRow
+
+    reference.media_by_date.setdefault("2012-07-12", []).append(
+        MediaRow(888, "2012-07-12", "Kirtan", None, None, "4.5", "Evening kirtan programme")
+    )
+    file_id = imported["R09_0004.MP3"]
+    name = "2012-07-12_KKS_Kirtan_rs.mp3"
+    client.post(
+        f"/files/{file_id}/edit",
+        data={
+            **save_form(name),
+            "baserow_row_id": "888",
+            "title": "Kirtan",
+            "auto_title": "Kirtan",
+        },
+    )
+    assert no_baserow[-1]["values"]["title"] == "Evening kirtan programme"
+    assert no_baserow[-1]["values"]["verse_tag"] == "4.5"
+    client.post(
+        f"/files/{file_id}/edit",
+        data={
+            **save_form(name),
+            "baserow_row_id": "888",
+            "title": "My own",
+            "auto_title": "Kirtan",
+        },
+    )
+    assert no_baserow[-1]["values"]["title"] == "My own"
