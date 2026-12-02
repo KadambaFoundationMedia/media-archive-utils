@@ -156,7 +156,7 @@ def all_statuses(present: dict[str, int] | None = None) -> list[str]:
 
     ordered = ["Not processed", QUEUED, PROCESSING]
     for name in PIPELINE_ORDER:
-        if name in TOOLS:
+        if name in TOOLS and TOOLS[name].sets_status:
             label = TOOLS[name].label
             if name == "kirtan-splitter":  # it says what it found instead of "Done"
                 ordered += [*SPLITTER_STATUSES, f"{label} Review", f"{label} Failed"]

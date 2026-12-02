@@ -24,10 +24,11 @@ Each file should be processed in this order. Tools can depend on eachother and c
 The tools/media-manager/ coordinates and executes these tools:
 
 1. tools/renamer/
-2. tools/kirtan-splitter/
-3. tools/class-discoverer/
-4. tools/content-discoverer
-5. tools/class-trimmer/
+2. mp3-maker (mam/tools/mp3_maker/: makes the MP3 of a recording that only exists as a WAV; see SPEC.md section 2)
+3. tools/kirtan-splitter/
+4. tools/class-discoverer/
+5. tools/content-discoverer
+6. tools/class-trimmer/
 
 
 ## Pipeline behaviour

@@ -9,6 +9,7 @@ and whether the MP3 was made from it) and lives next to the MP3: same folder, sa
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -75,8 +76,20 @@ def master_name(mp3: Path) -> Path:
 
 
 # ---------------------------------------------------------------- pairing
-def _same_stem(a: Path, b: Path) -> bool:
-    return a.parent == b.parent and a.stem.strip().lower() == b.stem.strip().lower()
+def _tokens(path: Path) -> list[str]:
+    return [t for t in re.split(r"[_\-\s.]+", path.stem.lower()) if t]
+
+
+def same_name(a: Path, b: Path) -> str | None:
+    """How alike two file names are: "exact" (same base name) or "prefix" (the same two first
+    parts, as recorders write date and number: `150905_0124_initiation` and
+    `150905_0124_D_initiation`), else None. Both need the same folder."""
+    if a.parent != b.parent:
+        return None
+    if a.stem.strip().lower() == b.stem.strip().lower():
+        return "exact"
+    ta, tb = _tokens(a), _tokens(b)
+    return "prefix" if len(ta) >= 2 and len(tb) >= 2 and ta[:2] == tb[:2] else None
 
 
 def _duration(path: Path) -> float | None:
@@ -86,9 +99,11 @@ def _duration(path: Path) -> float | None:
         return None
 
 
-def _near(a: Path, b: Path) -> bool:
+def _near(a: Path, b: Path, *, need_known: bool) -> bool:
     da, db = _duration(a), _duration(b)
-    return da is None or db is None or abs(da - db) <= DURATION_MARGIN_S
+    if da is None or db is None:
+        return not need_known
+    return abs(da - db) <= DURATION_MARGIN_S
 
 
 def find_companion(session: Session, record: m.MediaFile, original: Path) -> m.MediaFile | None:
@@ -106,12 +121,16 @@ def find_companion(session: Session, record: m.MediaFile, original: Path) -> m.M
     )
     for other in rows:
         path = Path(other.original_path)
-        if not _same_stem(path, original) or not path.exists():
+        likeness = same_name(path, original)
+        if likeness is None or not path.exists():
             continue
-        if want_wav and path.suffix.lower() in LOSSY and not is_wav(path):
-            if _near(original, path):
-                return other
-        elif not want_wav and is_wav(path) and _near(original, path):
+        other_is_wav = is_wav(path)
+        if want_wav and not (path.suffix.lower() in LOSSY and not other_is_wav):
+            continue
+        if not want_wav and not other_is_wav:
+            continue
+        # a looser name needs the length to be known and alike
+        if _near(original, path, need_known=likeness == "prefix"):
             return other
     return None
 

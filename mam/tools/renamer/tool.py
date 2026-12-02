@@ -463,22 +463,14 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
             "skipped", "This WAV is the master of another recording; it follows that file"
         )
     info = masters.master_info(record)
-    resume = bool(  # the WAV was placed but the MP3 was not made (a failed or stopped run)
-        info
-        and info.get("generated")
-        and masters.master_path(record)
-        and not (record.processed_path and Path(record.processed_path).exists())
-    )
-    wav_src = masters.master_path(record) if resume else source_path(record)
-    wav_only = record.kind == "audio" and (
-        resume or (info is None and masters.is_wav(source_path(record)))
-    )
-    if wav_only and not resume:
-        other_format = masters.find_companion(ctx.session, record, current_original(record))
-        if other_format is not None:
+    # The Renamer only renames. An MP3 made from a WAV is the MP3 maker's work (`generated`):
+    # its record is then the MP3, with the WAV as its master.
+    generated = bool(info and info.get("generated"))
+    if record.kind == "audio" and info is None and masters.is_wav(source_path(record)):
+        twin = masters.find_companion(ctx.session, record, current_original(record))
+        if twin is not None:  # the same recording as an MP3: this WAV is its master
             ctx.session.commit()
-            return keep_as_master(ctx, record, other_format)
-    generated = bool(info and info.get("generated")) or wav_only
+            return keep_as_master(ctx, record, twin)
     confirmed = (record.meta or {}).get("confirmed")
     if confirmed is None:  # approvals made before confirmed values were stored
         approved = latest_approval(ctx.session, record.id)
@@ -488,7 +480,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     res = resolver(settings)
     # The name evidence comes from the import path; the file itself (ID3 tags) is read from
     # wherever it is now, because a move or the postfix may have changed its location.
-    proposal = res.propose(Path(record.original_path), tags_from=wav_src)
+    proposal = res.propose(Path(record.original_path), tags_from=source_path(record))
     if generated:  # the recording is distributed as MP3 (the WAV is its master)
         proposal.ext = "mp3"
         proposal.new_name = build_name(proposal.when, proposal.what, proposal.where, "mp3")
@@ -548,20 +540,19 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
         )
         proposal.new_name = unique
     placed = organizer.organize(
-        wav_src if wav_only else source_path(record),
-        Path(proposal.new_name).with_suffix(".wav").name if wav_only else proposal.new_name,
+        source_path(record),
+        proposal.new_name,
         folder_what,
         tool=TOOL,
         dry_run=ctx.dry_run,
         media_file_id=record.id,
         category=proposal.category,
-        move_original=move_files and not wav_only,  # a WAV master is always copied
+        move_original=move_files,
         postfix=postfix,
         origin=origin,
     )
-    # With only a WAV the organizer placed the master; the MP3 made from it is the recording.
-    master_dst: Path | None = placed.dst if wav_only else None
-    final_dst = placed.dst.with_suffix(".mp3") if wav_only else placed.dst
+    master_dst: Path | None = None
+    final_dst = placed.dst
     for warning in placed.warnings:
         proposal.notes.append(warning)
     if placed.clash:
@@ -571,13 +562,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     if placed.duplicate:
         proposal.notes.append(f"Same name and size as an existing file; saved as {final_dst.name}.")
     marked_wav: Path | None = None
-    if wav_only and not ctx.dry_run:
-        with session_scope() as s:  # remember the master first: a failed encode can resume
-            row = s.get(m.MediaFile, record.id)
-            masters.set_master(row, master_dst, generated=True)
-        report("Making the MP3 from the WAV (320 kbps)", safe_to_stop=False)
-        masters.encode_mp3(master_dst, final_dst, dry_run=False, settings=settings)
-    elif other_wav is not None:
+    if other_wav is not None:
         if not ctx.dry_run:
             report("Keeping the WAV as the master", safe_to_stop=False)
         master_dst, marked_wav = masters.place_master(
@@ -705,14 +690,8 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
         )
     for warning in placed.warnings:
         summary += f"; {warning}"
-    if master_dst is not None:
-        if wav_only:
-            summary += (
-                f"; WAV {'would be kept' if ctx.dry_run else 'kept'} as {master_dst.name} and the "
-                f"MP3 {'would be' if ctx.dry_run else 'was'} made from it (320 kbps)"
-            )
-        elif other_wav is not None:
-            summary += f"; WAV {'would be kept' if ctx.dry_run else 'kept'} as {master_dst.name}"
+    if master_dst is not None and other_wav is not None:
+        summary += f"; WAV {'would be kept' if ctx.dry_run else 'kept'} as {master_dst.name}"
     if tagged["tags"] and (ctx.dry_run or tagged["written"]):
         summary += "; tags " + ("would be written" if ctx.dry_run else "written")
     if tagged["warning"]:

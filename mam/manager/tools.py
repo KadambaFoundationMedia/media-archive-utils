@@ -16,6 +16,7 @@ from mam.helpers.progress import report
 # Full processing order (CONTRACTS.md). Tools not built yet are skipped by the pipeline.
 PIPELINE_ORDER = [
     "renamer",
+    "mp3-maker",
     "kirtan-splitter",
     "class-discoverer",
     "content-discoverer",
@@ -76,6 +77,12 @@ def _renamer(ctx: JobContext) -> ToolOutcome:
     return run_renamer(ctx)
 
 
+def _mp3_maker(ctx: JobContext) -> ToolOutcome:
+    from mam.tools.mp3_maker.tool import run_mp3_maker
+
+    return run_mp3_maker(ctx)
+
+
 def _kirtan_splitter(ctx: JobContext) -> ToolOutcome:
     from mam.tools.kirtan_splitter.tool import run_kirtan_splitter
 
@@ -113,6 +120,16 @@ TOOLS: dict[str, ToolSpec] = {
         "io",
         _renamer,
         "Find the date, WHAT and WHERE, rename and copy to processed-files",
+    ),
+    # Makes the MP3 of a recording that only exists as a WAV; any other file passes straight
+    # through, so it does not change a file's status.
+    "mp3-maker": ToolSpec(
+        "mp3-maker",
+        "MP3 maker",
+        "cpu",
+        _mp3_maker,
+        "Make the distributable MP3 (320 kbps) of a recording that only exists as a WAV",
+        sets_status=False,
     ),
     "kirtan-splitter": ToolSpec(
         "kirtan-splitter",

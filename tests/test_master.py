@@ -38,7 +38,9 @@ def import_all(client):
     run_queue()
 
 
-def test_only_a_wav_gives_a_master_and_a_320k_mp3(client, settings, tone, reference, no_baserow):  # noqa: F811
+def test_the_renamer_only_renames_a_wav_and_the_mp3_maker_makes_the_mp3(
+    client, settings, tone, reference, no_baserow
+):  # noqa: F811
     tone.unlink()
     root = settings.media_sample_files_path
     make_wav(root / FOLDER / f"{STEM}.wav")
@@ -49,41 +51,53 @@ def test_only_a_wav_gives_a_master_and_a_320k_mp3(client, settings, tone, refere
 
     folder = settings.media_processed_files_path / "Srimad-bhagavatam"
     mp3, wav = folder / f"{NAME}.mp3", folder / f"{NAME}.wav"
+    assert sniff_format(wav) == "wav" and not mp3.exists()  # the Renamer did not convert
+    with session_scope() as s:
+        record = s.get(m.MediaFile, file_id)
+        assert record.processed_path == str(wav) and record.status == "Renamer Done"
+
+    client.post("/actions", data={"tool": "mp3-maker", "ids": [file_id], "dry_run": "on"})
+    run_queue()
+    assert not mp3.exists()  # a dry run changes nothing
+
+    client.post("/actions", data={"tool": "mp3-maker", "ids": [file_id]})
+    run_queue()
     assert sniff_format(mp3) == "mp3" and sniff_format(wav) == "wav"
     info = probe(mp3)
     assert info.bitrate and abs(info.bitrate - 320_000) < 5_000
     assert abs(info.duration - 20) < 0.3
     with session_scope() as s:
         record = s.get(m.MediaFile, file_id)
-        assert record.processed_path == str(mp3)
+        assert record.processed_path == str(mp3) and record.status == "Renamer Done"
         assert record.meta["master"] == {"path": str(wav), "generated": True}
-    assert no_baserow[-1]["master"] == wav  # goes to audio_wav_location
+    assert no_baserow[-1]["master"] == wav and no_baserow[-1]["path"] == str(mp3)
     assert (root / FOLDER / f"{STEM}.wav").exists()  # the original is kept
 
 
 def test_a_wav_next_to_its_mp3_becomes_its_master(client, settings, tone, reference, no_baserow):  # noqa: F811
     tone.unlink()
     root = settings.media_sample_files_path
-    wav = make_wav(root / FOLDER / f"{STEM}.wav")
+    wav_name, mp3_name = f"{STEM}.wav", f"{STEM}.mp3"
+    wav = make_wav(root / FOLDER / wav_name)
     subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-i", str(wav), str(root / FOLDER / f"{STEM}.mp3")],
+        ["ffmpeg", "-v", "error", "-y", "-i", str(wav), str(root / FOLDER / mp3_name)],
         check=True,
     )
     import_all(client)
     with session_scope() as s:
         by_name = ids(s)
-    run_renamer(client, [by_name[f"{STEM}.wav"], by_name[f"{STEM}.mp3"]])
+    run_renamer(client, [by_name[wav_name], by_name[mp3_name]])
 
     folder = settings.media_processed_files_path / "Srimad-bhagavatam"
     assert sorted(p.name for p in folder.iterdir()) == [f"{NAME}.mp3", f"{NAME}.wav"]
     with session_scope() as s:
-        mp3_rec = s.get(m.MediaFile, by_name[f"{STEM}.mp3"])
-        wav_rec = s.get(m.MediaFile, by_name[f"{STEM}.wav"])
+        mp3_rec = s.get(m.MediaFile, by_name[mp3_name])
+        wav_rec = s.get(m.MediaFile, by_name[wav_name])
         assert mp3_rec.meta["master"]["path"] == str(folder / f"{NAME}.wav")
         assert mp3_rec.meta["master"]["generated"] is False
         assert wav_rec.status == "Skipped" and wav_rec.meta["master_of"] == mp3_rec.id
         assert wav_rec.baserow_row_id is None  # no second row
-    assert [c["file"] for c in no_baserow] == [by_name[f"{STEM}.mp3"]]
+    assert [c["file"] for c in no_baserow] == [by_name[mp3_name]]
 
 
 def test_different_lengths_are_not_the_same_recording(client, settings, tone):  # noqa: F811
@@ -127,3 +141,37 @@ def test_cutting_the_master_with_the_mp3_times(settings, tone):  # noqa: F811
     masters.cut_like(wav, wav, [(2.0, 8.0), (10.0, 14.0)])
     assert abs(probe(wav).duration - 10.0) < 0.2
     assert stream_cut  # the same cutter the MP3 uses
+
+
+def test_names_of_one_recording_need_not_be_identical(tmp_path):
+    folder = tmp_path / "JANMASTAMI LJUBLANA 2015"
+    pair = [
+        ("150905_0124_initiation.wav", "150905_0124_D_initiation.mp3"),
+        ("150905_0125-janmastami.wav", "150905_0125_D_janmastami.mp3"),
+    ]
+    for wav, mp3 in pair:
+        assert masters.same_name(folder / wav, folder / mp3) == "prefix"
+    # another recording of the same day, and another folder, are not the same recording
+    assert masters.same_name(folder / pair[0][0], folder / pair[1][1]) is None
+    assert masters.same_name(folder / "a_b.wav", tmp_path / "a_b.mp3") is None
+    assert masters.same_name(folder / "a_b.wav", folder / "A_B.mp3") == "exact"
+
+
+def test_a_similar_name_needs_a_similar_length(client, settings, tone):  # noqa: F811
+    tone.unlink()
+    root = settings.media_sample_files_path / "ljubljana"
+    wav = make_wav(root / "150905_0124_initiation.wav", 20)
+    mp3 = root / "150905_0124_D_initiation.mp3"
+    other = root / "150905_0124_D_other.mp3"
+    for target, seconds in ((mp3, 20), (other, 60)):
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=d={seconds}", str(target)],
+            check=True,
+        )
+    import_all(client)
+    with session_scope() as s:
+        record = s.scalars(select(m.MediaFile).where(m.MediaFile.original_path == str(wav))).one()
+        twin = masters.find_companion(s, record, wav)
+        assert twin is not None and twin.original_path == str(mp3)
+        s.query(m.MediaFile).filter(m.MediaFile.original_path == str(mp3)).delete()
+        assert masters.find_companion(s, record, wav) is None  # the 60 s file is not a twin
