@@ -328,3 +328,22 @@ def test_a_run_with_nothing_to_trim_keeps_the_undo(prepared, monkeypatch):
     with session_scope() as s:
         assert s.get(m.MediaFile, rid).meta["class_trimmer"]["backup"] == info["backup"]
     undo(rid)
+
+
+def test_the_wav_master_is_trimmed_with_the_mp3_and_undo_restores_both(prepared):
+    import subprocess
+
+    rid, copy = prepared
+    wav = copy.with_suffix(".wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(copy), str(wav)], check=True)
+    before = probe(wav).duration
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        record.meta = {**(record.meta or {}), "master": {"path": str(wav), "generated": False}}
+    assert run(rid).state == "done"
+    assert (
+        abs(probe(wav).duration - probe(copy).duration) < 0.5 and probe(wav).duration < before - 20
+    )
+    with session_scope() as s:
+        trimmer.undo_trim(s, s.get(m.MediaFile, rid))
+    assert abs(probe(wav).duration - before) < 0.5
