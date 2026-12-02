@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from mam.config import get_settings
 from mam.errors import MamError
+from mam.helpers.audio_optimizer.formats import real_suffix
 from mam.helpers.file_organizer import FileOrganizer
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.repo import set_status
@@ -315,7 +316,7 @@ def save(
     if _clean(values.get("place")) and not exact_place(_clean(values.get("place")), ref):
         with contextlib.suppress(Exception):  # an option just added in Baserow counts at once
             ref = get_reference(refresh=True)
-    ext = Path(record.original_path).suffix.lower().lstrip(".")
+    ext = real_suffix(Path(record.original_path)).lstrip(".")
     result = check(values, ext, ref)
     if result["problems"]:
         raise MamError("; ".join(result["problems"]))

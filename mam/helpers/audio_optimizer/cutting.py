@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from mam.helpers.audio_optimizer.ffmpeg import binary, keep_id3_comment, run
+from mam.helpers.audio_optimizer.formats import CHECKED, sniff_format
 from mam.helpers.file_organizer.organizer import assert_writable
 
 Range = tuple[float, float | None]  # seconds; None end = until the end of the file
@@ -22,6 +23,7 @@ def stream_cut(src: Path, dst: Path, keep: Sequence[Range], *, dry_run: bool = T
     if not keep:
         raise ValueError("No ranges to keep")
     ordered = sorted(keep, key=lambda r: r[0])
+    real = sniff_format(src) if src.suffix.lower() in CHECKED else None
     commands: list[list[str]] = []
     # Final output is written next to dst first, then renamed (same filesystem).
     tmp = dst.with_name(f".{dst.stem}.part{dst.suffix}")
@@ -33,7 +35,10 @@ def stream_cut(src: Path, dst: Path, keep: Sequence[Range], *, dry_run: bool = T
             cmd = [binary("ffmpeg"), "-hide_banner", "-nostats", "-y", "-ss", f"{start:.3f}"]
             if end is not None:
                 cmd += ["-to", f"{end:.3f}"]
-            cmd += ["-i", str(src), "-map", "0:a:0", "-map_metadata", "0", "-c", "copy", str(part)]
+            cmd += ["-i", str(src), "-map", "0:a:0", "-map_metadata", "0", "-c", "copy"]
+            if real in ("wav", "flac"):  # the name says mp3 but the content does not
+                cmd += ["-f", real]
+            cmd.append(str(part))
             commands.append(cmd)
             parts.append(part)
 
@@ -54,6 +59,7 @@ def stream_cut(src: Path, dst: Path, keep: Sequence[Range], *, dry_run: bool = T
                     str(listing),
                     "-c",
                     "copy",
+                    *(["-f", real] if real in ("wav", "flac") else []),
                     str(tmp),
                 ]
             )

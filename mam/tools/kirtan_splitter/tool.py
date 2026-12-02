@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from mam.config import Settings, get_settings
 from mam.errors import JobCancelled, MamError
 from mam.helpers.audio_optimizer import probe, stream_cut
+from mam.helpers.audio_optimizer.formats import real_suffix
 from mam.helpers.file_organizer import FileOrganizer
 from mam.helpers.file_organizer.organizer import assert_writable
 from mam.helpers.local_db import models as m
@@ -262,7 +263,7 @@ def apply_split(
     if split_at >= duration - 1:
         raise MamError("The cut is at the end of the recording; there is no class after it")
 
-    ext = audio.suffix
+    ext = real_suffix(audio)
     proposal = (record.meta or {}).get("proposal")
     new_kirtan = kirtan_name(audio.name, proposal, mantra, ext)
     from mam.tools.renamer.knowledge import get_reference
@@ -271,7 +272,7 @@ def apply_split(
     organizer = FileOrganizer(ref.matcher, settings)
     folder, match = organizer.target_folder(mantra)
     kirtan_dst = _free_name(folder, new_kirtan)
-    class_dst = audio.with_suffix(ext)  # the class takes the place (and name) of the combined copy
+    class_dst = audio  # the class takes the place (and name) of the combined copy
     video = record.kind == "video"
     assert_writable(kirtan_dst, settings)
 
