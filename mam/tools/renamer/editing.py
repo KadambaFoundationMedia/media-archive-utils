@@ -112,6 +112,14 @@ def parse_filename(name: str, ref: Reference) -> dict[str, Any]:
     }
 
 
+def record_ext(record: m.MediaFile) -> str:
+    """The extension the recording's filename must keep: that of the file it is now. A WAV with
+    an MP3 made from it (Convert to MP3) is the MP3, so the form must accept `.mp3`."""
+    if (masters.master_info(record) or {}).get("generated"):
+        return "mp3"
+    return real_suffix(Path(record.original_path)).lstrip(".")
+
+
 def compose_filename(values: dict[str, Any], ext: str, ref: Reference) -> str:
     """Filename from Date, the WHAT in the current filename, Place and Country."""
     current = parse_filename(_clean(values.get("filename")) or f"x.{ext}", ref)
@@ -324,13 +332,16 @@ def save(
         write_baserow,
     )
 
+    twin = (record.meta or {}).get("master_of")
+    if twin:
+        raise MamError(
+            f"This WAV is the master of file {twin} and follows its name: change the MP3 instead"
+        )
     ref = get_reference(max_age=PLACEMENT_MAX_AGE_S)
     if _clean(values.get("place")) and not exact_place(_clean(values.get("place")), ref):
         with contextlib.suppress(Exception):  # an option just added in Baserow counts at once
             ref = get_reference(refresh=True)
-    ext = real_suffix(Path(record.original_path)).lstrip(".")
-    if (masters.master_info(record) or {}).get("generated"):
-        ext = "mp3"  # the recording is the MP3 made from its WAV master
+    ext = record_ext(record)
     result = check(values, ext, ref)
     if result["problems"]:
         raise MamError("; ".join(result["problems"]))
