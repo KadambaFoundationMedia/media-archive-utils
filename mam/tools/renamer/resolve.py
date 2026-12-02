@@ -14,6 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from mam.helpers.audio_optimizer.formats import real_suffix
 from mam.tools.renamer.countries import cc_for_name, country_name, is_valid_cctld
 from mam.tools.renamer.dates import DateMatch, DateValue, find_dates
 from mam.tools.renamer.knowledge import MediaRow, Place, Reference, norm_key
@@ -299,11 +300,11 @@ class Resolver:
         if cc and is_valid_cctld(cc) and cc not in self.ref.country_options:
             flags.append(f"New country '{country_name(cc)}' ({cc}) is not an option in Baserow.")
 
-        new_name = build_name(when, what, where, path.suffix)
+        new_name = build_name(when, what, where, real_suffix(path))
         title = self._title(name, ctx, path)
         return Proposal(
             original_path=str(path),
-            ext=path.suffix.lower().lstrip("."),
+            ext=real_suffix(path).lstrip("."),
             when=when.text(),
             what=what,
             place=place_text,
