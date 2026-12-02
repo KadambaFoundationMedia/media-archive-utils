@@ -740,7 +740,8 @@ def test_baserow_write_does_not_hold_the_database(prepared, sure_silence, monkey
 def test_the_splitter_follows_the_renamer_in_the_pipeline():
     from mam.manager.tools import menu_tools, next_in_pipeline
 
-    assert next_in_pipeline("renamer") == "kirtan-splitter"
+    assert next_in_pipeline("renamer") == "mp3-maker"  # a pass-through unless the file is a WAV
+    assert next_in_pipeline("mp3-maker") == "kirtan-splitter"
     assert "kirtan-splitter" in [t.name for t in menu_tools()]
 
 

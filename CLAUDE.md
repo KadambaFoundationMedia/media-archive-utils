@@ -60,6 +60,7 @@ The goal is to build those tools and the media manager to discover and properly 
 ## Commands
 - Install: `uv sync`
 - Run media manager: `uv run mam serve` (http://127.0.0.1:8000)
+- Run the MP3 maker from the command line: `uv run mam mp3-make <file>` (dry run; add `--no-dry-run` on the renamed WAV copy)
 - Run the Kirtan Splitter from the command line: `uv run mam kirtan-split <file>` (dry run; add `--no-dry-run` after the Renamer has run)
 - Run the Class discoverer from the command line: `uv run mam class-discover <file>` (dry run; add `--no-dry-run` on the renamed copy)
 - Run the Content discoverer from the command line: `uv run mam content-discover <file>` (dry run; needs the class discoverer's transcript and `ANTHROPIC_API_KEY`; add `--no-dry-run` on the renamed copy)

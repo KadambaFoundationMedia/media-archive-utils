@@ -262,9 +262,9 @@ def test_approving_a_review_in_the_pipeline_says_that_the_next_tool_runs(
 
     location = unquote(response.headers["location"])
     assert "Approved" in location and "pipeline continues by itself" in location
-    assert "Kirtan splitter" in location and "live=1" in location
+    assert "MP3 maker" in location and "live=1" in location
     with session_scope() as s:
-        job = s.scalars(select(m.Job).where(m.Job.tool == "kirtan-splitter")).one()
+        job = s.scalars(select(m.Job).where(m.Job.tool == "mp3-maker")).one()
         assert job.state == "queued" and job.pipeline
 
 

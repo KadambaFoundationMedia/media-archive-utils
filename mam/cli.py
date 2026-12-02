@@ -55,6 +55,19 @@ def _ready_db() -> None:
     migrate()
 
 
+@app.command("mp3-make")
+def mp3_make(
+    path: Path,
+    dry_run: DryRun = True,
+) -> None:
+    """Make the MP3 of a recording that only exists as a WAV (dry run by default).
+
+    Works on the renamed WAV in processed-files: the WAV stays as the master and the MP3
+    (CBR 320 kbps) is made next to it.
+    """
+    _run_tool_cli("mp3-maker", path, dry_run)
+
+
 @app.command("class-trim")
 def class_trim(
     path: Path,
