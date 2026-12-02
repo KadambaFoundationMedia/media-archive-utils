@@ -1022,3 +1022,22 @@ def test_bhajans_are_always_kirtan_unless_a_class_is_part_of_it():
     assert name("Radhastami-lecture-and-Bhajans") == "Radhastami"  # a combination
     assert name("SB-1-19-31-Bhajans") == "Srimad-bhagavatam"  # a scripture comes first
     assert name("Bhajans-Radhastami") == "Kirtan"
+
+
+def test_the_wav_master_is_cut_with_the_mp3_times(prepared, sure_silence):
+    """The MP3 decides; its WAV master is cut with the same times and ends up as the class
+    master plus a kirtan master (decided 2026-12-02)."""
+    rid, copy = prepared(SURE)
+    wav = copy.with_suffix(".wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(copy), str(wav)], check=True)
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        record.meta = {**(record.meta or {}), "master": {"path": str(wav), "generated": False}}
+    assert run(rid).state == "done"
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        kirtan = s.get(m.MediaFile, record.meta["split"]["kirtan_id"])
+        class_wav = Path(record.meta["master"]["path"])
+        kirtan_wav = Path(kirtan.meta["master"]["path"])
+        assert abs(probe(class_wav).duration - probe(Path(record.processed_path)).duration) < 0.5
+        assert abs(probe(kirtan_wav).duration - probe(Path(kirtan.processed_path)).duration) < 0.5

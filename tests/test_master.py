@@ -286,3 +286,21 @@ def test_wav_master_is_not_listed_as_a_file():
         s.flush()
         rows, total = list_files(s, FileFilter(status="__all"))
         assert total == 1 and rows[0].original_path.endswith(".mp3")
+
+
+def test_entry_with_a_master_shows_the_files_icon_and_label(client, reference):
+    with session_scope() as s:
+        rec = m.MediaFile(
+            fingerprint="a",
+            original_path="/x/a.mp3",
+            kind="audio",
+            size=1,
+            mtime=1.0,
+            meta={"master": {"path": "/p/a.wav"}},
+        )
+        s.add(rec)
+        s.flush()
+        fid = rec.id
+    assert "has-master" in client.get("/").text
+    page = client.get(f"/details/{fid}").text
+    assert "this MP3 and its WAV master" in page and "a.wav" in page

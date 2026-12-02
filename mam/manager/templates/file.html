@@ -92,6 +92,9 @@
           <dt class="col-4">Location</dt><dd class="col-8">{{ f.location or '–' }}</dd>
           <dt class="col-4">Category</dt><dd class="col-8">{% if f.category %}<span class="badge cat-pill" style="{{ category_style(f.category) }}">{{ f.category }}</span>{% else %}–{% endif %}</dd>
           <dt class="col-4">Processed copy</dt><dd class="col-8 text-break">{{ f.processed_path or '–' }}</dd>
+          {% if f.meta and f.meta.master %}
+          <dt class="col-4">Files</dt><dd class="col-8 text-break"><i class="fa-solid fa-copy me-1"></i>2 files: this MP3 and its WAV master<div class="text-body-secondary">{{ f.meta.master.path.rsplit("/", 1)[-1] }}</div></dd>
+          {% endif %}
           <dt class="col-4">Type / size</dt><dd class="col-8">{{ f.kind }}, {{ (f.size / 1048576) | round(1) }} MB</dd>
           {% set confirmed = (f.meta or {}).get('confirmed') %}
           {% if confirmed and confirmed.notes_text %}
@@ -154,10 +157,6 @@
     </div>
     {% endif %}
 
-    {% if f.meta and f.meta.master %}
-    <h3 class="h6">WAV master</h3>
-    <p class="small text-break mb-4">{{ f.meta.master.path.rsplit("/", 1)[-1] }} (cut, renamed and removed together with this MP3; no tool runs on it)</p>
-    {% endif %}
     {% if children %}
     <h3 class="h6">Derived files</h3>
     <ul class="list-group list-group-flush small mb-4">{% for c in children %}
