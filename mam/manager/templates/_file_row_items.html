@@ -15,6 +15,7 @@
       <td><input class="form-check-input row-select" type="checkbox" name="ids" value="{{ f.id }}" aria-label="Select"></td>
       <td class="text-break">
         <a href="/details/{{ f.id }}" class="fw-medium file-link">{{ f.original_path | basename }}</a>
+        {% if f.meta and f.meta.master %}<i class="fa-solid fa-copy text-body-secondary ms-1 has-master" title="2 files: MP3 and WAV master" aria-label="2 files: MP3 and WAV master"></i>{% endif %}
         {% if flt.sort != 'path' %}<div class="small text-body-secondary text-break">{{ f.original_path | rel_folder }}</div>{% endif %}
       </td>
       <td class="text-break small">

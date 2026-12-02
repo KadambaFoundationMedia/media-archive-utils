@@ -6,6 +6,8 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Kirtan splitter, Class trimmer: tests now cover that the WAV master is cut and trimmed with the MP3's times (and Undo trim restores both).
+- Media manager: an entry with a WAV master shows a files icon in the file list, and its file page names the WAV under "Files" in the Details block.
 - Media manager: a recording with a WAV master is one entry in the file list (the MP3); the WAV is no longer a row of its own and is shown as "WAV master" under More on the MP3's file page.
 - Kirtan splitter, Class discoverer, Content discoverer, Class trimmer: no tool runs on a WAV master any more (it is Skipped; the tools decide on its MP3). Selecting a WAV and its MP3 together used to run the splitter on both: the WAV was cut twice (the master ended as an empty 78-byte file and the kirtan master held the class) and the Class discoverer then measured silence on it. The Class discoverer also says "the transcript is empty" instead of "unreliable (0% repeated)" when nothing was transcribed.
 - MP3 maker: the live status now says "Converting to MP3".
