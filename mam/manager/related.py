@@ -70,6 +70,5 @@ def entry_files(session: Session, records: Sequence[m.MediaFile]) -> dict[int, l
 
 
 def summary(files: list[EntryFile]) -> str:
-    """The icon's tooltip: "2 files: MP3, WAV master 2015_talk.wav"."""
-    rest = [f"{f.label} {f.name}" for f in files[1:]]
-    return f"{len(files)} files: {', '.join([files[0].label, *rest])}"
+    """The icon's tooltip: the roles only (the names are on the file page)."""
+    return f"{len(files)} files: {', '.join(f.label for f in files)}"

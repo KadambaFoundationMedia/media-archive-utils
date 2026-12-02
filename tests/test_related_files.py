@@ -54,11 +54,9 @@ def test_the_file_list_marks_entries_with_more_than_one_file(client):
     html = client.get("/?status=__all").text
     assert "multi-file" not in row(html, n["alone"])
     assert "multi-file" not in row(html, n["gone"])
-    assert "2 files: MP3, WAV master 2015_talk.wav" in row(html, n["mp3"])
-    assert "2 files: MP3, WAV master pending.wav" in row(html, n["pair"])
-    assert "3 files: MP3, Kirtan 2015_kirtan.mp3, Kirtan WAV master 2015_kirtan.wav" in row(
-        html, n["split"]
-    )
+    assert 'aria-label="2 files: MP3, WAV master"' in row(html, n["mp3"])
+    assert 'aria-label="2 files: MP3, WAV master"' in row(html, n["pair"])
+    assert 'aria-label="3 files: MP3, Kirtan, Kirtan WAV master"' in row(html, n["split"])
     # the refreshed and appended rows carry the mark too
     assert "multi-file" in client.get("/files/rows?status=__all").text
     assert "multi-file" in client.get("/files/more?status=__all").text
