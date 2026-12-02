@@ -6,6 +6,8 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Kirtan splitter: an introduction before the kirtan (up to 10 minutes of talk) no longer counts against the music share, so a recording with a spoken introduction is no longer taken for a class (Janmastami Ljubljana 2015), and a short talk between kirtans (followed by music, not by a class) no longer ends the kirtan (Srila Prabhupada appearance day 2015: the cut moves from 35:04 to 58:39).
+- Renamer: a file whose content is not what its extension says (a WAV recording named `.mp3`) is no longer given ID3 tags; the tags used to be put in front of the WAV data and the copy could not be decoded any more (the Kirtan splitter failed on it). The file is copied and renamed as before; the tag step gives a warning.
 - Class trimmer: a recording without a verse now ends shortly after the last real talk. Words Whisper makes up over applause or noise no longer count (a voice check on the last 10 minutes, also for the closing words of verse classes), and the last 2.5 minutes are listened to again. More than 2 minutes of sound after the talk goes to a person.
 - Class trimmer: untrimmed copies are named after their recording and checked before Undo trim, which refuses a copy that is not this recording (after a reset an old copy of another recording could be kept and put back). A reset that removes the processed copies removes them too.
 - Renamer: when a later tool finds the verse or title of a file that has no Baserow row yet, the existing row is searched again with it, so a recording is not given a second row. A file that already has a row is never moved to another.

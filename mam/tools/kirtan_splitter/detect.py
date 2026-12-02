@@ -25,6 +25,9 @@ SMOOTH_S = 9  # seconds averaged, so a clap or a shout does not flip the label
 RETURN_MUSIC_S = 300  # music this long after the talk: bhajans with talks (review)
 RETURN_SURE_S = 600  # music this long after the talk: certainly bhajans with talks
 MUSIC_SHARE_MIN = 0.7  # a kirtan is at least this much music (blips of speech are allowed)
+KIRTAN_RUN_S = 45  # the kirtan starts where music first lasts this long (not at earlier talk)
+INTRO_MAX_S = 600  # talk before the kirtan is an introduction up to this long, not a class
+CLASS_FOLLOW_SHARE = 0.5  # a class is followed by mostly speech; a talk between kirtans is not
 # A sung opening mantra is part of the class (editing standard, point 1), not a kirtan: it is
 # short, and it often scores as speech on the voice model. The stretch before a class must
 # therefore be mostly music, not just hold enough music seconds scattered over it.
@@ -190,8 +193,13 @@ def class_confirmed(profile: list[float | None]) -> bool:
         if run_end - run_start < CLASS_MIN_SPEECH_S:
             continue
         music_before, _ = _lead_in(labels, int(MAX_LEAD_S), run_start)
-        _, share = _lead_in(labels, 0, run_start)
+        _, share = _lead_in(labels, _kirtan_from(labels, 0, run_start), run_start)
         if _is_kirtan_lead_in(music_before, share):
+            follows = _class_follows(labels, run_start, final=False)
+            if follows is None:
+                return False  # not enough of the recording yet to see what follows the run
+            if not follows:
+                continue  # a talk between kirtans
             # the speech so far already makes it a class (it can only grow); a spoken ending
             # is not decided yet, since more speech may follow
             if sum(1 for lab in labels[run_start:] if lab == "speech") < MIN_CLASS_S:
@@ -207,6 +215,39 @@ def _lead_in(labels: list[str | None], lo: int, hi: int) -> tuple[int, float]:
     part = [lab for lab in labels[lo:hi] if lab is not None]
     music = sum(1 for lab in part if lab == "music")
     return music, (music / len(part) if part else 0.0)
+
+
+def _kirtan_from(labels: list[str | None], lo: int, hi: int) -> int:
+    """Where the kirtan starts: the first music of at least KIRTAN_RUN_S seconds in [lo, hi).
+
+    Talk or noise before it (an introduction of at most INTRO_MAX_S, the recorder being set up)
+    is no part of the kirtan, so it must not count against the music share of the lead-in.
+    Without such a run the lead-in starts at `lo`.
+    """
+    for run_start, run_end in _runs(labels, "music"):
+        if run_end <= lo:
+            continue
+        if run_start >= hi or run_start - lo > INTRO_MAX_S:
+            break
+        if min(run_end, hi) - max(run_start, lo) >= KIRTAN_RUN_S:
+            return max(run_start, lo)
+    return lo
+
+
+def _class_follows(labels: list[str | None], run_start: int, final: bool) -> bool | None:
+    """Is the run followed by mostly speech (a class), or by music again (a talk in a kirtan)?
+
+    Looks at the CONTRAST_WINDOW_S seconds after the start of the run, the same stretch the
+    contrast is measured over. While the profile is still growing (`final` is False) and does not
+    yet reach the end of that stretch, the answer is None: not known yet.
+    """
+    end = run_start + CONTRAST_WINDOW_S
+    if not final and len(labels) < end + SMOOTH_S:
+        return None
+    window = [lab for lab in labels[run_start:end] if lab is not None]
+    if not window:
+        return None
+    return sum(1 for lab in window if lab == "speech") / len(window) >= CLASS_FOLLOW_SHARE
 
 
 def _is_kirtan_lead_in(music: int, share: float) -> bool:
@@ -263,9 +304,12 @@ def detect(
     for run_start, run_end in _runs(labels, "speech"):
         if run_end - run_start < CLASS_MIN_SPEECH_S:
             continue
-        music_before, lead_share = _lead_in(labels, int(start), run_start)
+        kirtan_from = _kirtan_from(labels, int(start), run_start)
+        music_before, lead_share = _lead_in(labels, kirtan_from, run_start)
         speech_after = sum(1 for lab in labels[run_start:] if lab == "speech")
         if _is_kirtan_lead_in(music_before, lead_share):
+            if _class_follows(labels, run_start, final=True) is False:
+                continue  # a talk between kirtans, not the class
             if speech_after < MIN_CLASS_S:
                 spoken_short = speech_after  # closing words, not a class: keep looking
                 continue
@@ -365,7 +409,9 @@ def detect(
     split_at, snapped = snap_to_silence(float(last_music), silences, float(first_voice))
     split_at = max(start + 1.0, min(split_at, float(first_voice)))
     kirtan_seconds = last_music - start
-    before = [v for v in smoothed[int(start) : last_music] if v is not None]
+    # the music share is judged from where the kirtan starts, not from an introduction before it
+    kirtan_from = _kirtan_from(labels, int(start), first_voice)
+    before = [v for v in smoothed[kirtan_from:last_music] if v is not None]
     window_end = min(run_end, run_start + CONTRAST_WINDOW_S)
     after = [v for v in smoothed[run_start:window_end] if v is not None]
     music_share = _mean([1.0 if v < SPEECH_AT else 0.0 for v in before])
