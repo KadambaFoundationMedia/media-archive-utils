@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Renamer: a kirtan recording without a verse gets a distinctive Baserow title, the type then the event, year and place (`Kirtan - Janmastami 2015 Ljubljana`); without an event the date and place (`Kirtan - 2015-09-05 Ljubljana`). A person's or a Baserow row's title is kept.
 - Vaisnava calendar helper (new), Renamer: the Renamer now reads the Vaisnava calendar export (`docs/references/vaisnava-calendar-amsterdam-export.ics`). A recording whose name gives no WHAT, on a day with a festival that is a category in `category_terms_folder` (Janmastami, Radhastami, ...), gets that festival as WHAT and category (evidence only, never over a WHAT or a specific category), and a date that could be read two ways is read as the one on which the festival named in the filename or folder falls.
 - Media manager: the file page of a derived file (a split-off kirtan, the class audio of a video) opens again instead of failing with an error; it shows the waveform and details, without the name form.
 - Media manager: an entry with more than one file (a WAV master, a split-off kirtan, the class audio of a video) has an icon with the number of files in the file list (the tooltip says what they are), and the Details block on the file page lists them under Files; a derived file's page links back to its entry (Part of). This replaces the "WAV master" and "Derived files" parts under More.

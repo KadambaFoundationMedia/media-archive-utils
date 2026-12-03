@@ -100,3 +100,25 @@ def test_a_title_that_only_lacks_the_separator_is_corrected():
     assert not same("SB 3.6.6 My own words", new)
     assert not same("SB 3.6.6", new)
     assert not same("anything", None)
+
+
+def test_kirtan_recording_title_is_distinctive(reference):
+    from mam.tools.renamer.titles import kirtan_recording_title
+
+    p = _proposal()
+    p.category, p.what, p.title = "Kirtan", "Kirtan", "Kirtan"
+    p.when, p.place_name = "2015-09-05", "ISKCON-Ljubljana"
+    # no event known: date and place
+    assert kirtan_recording_title(p, reference) == "Kirtan - 2015-09-05 Ljubljana"
+    # event from the category the recording had before
+    assert (
+        kirtan_recording_title(p, reference, "Janmastami") == "Kirtan - Janmastami 2015 Ljubljana"
+    )
+    # event from the WHAT words
+    p.what, p.title = "Janmastami-Bhajanas", "Janmastami Bhajanas"
+    assert kirtan_recording_title(p, reference) == "Kirtan - Janmastami 2015 Ljubljana"
+    # a person's title and a verse are left alone
+    p.title = "My own title"
+    assert kirtan_recording_title(p, reference) is None
+    p.title, p.verse_tag = "Kirtan", "3.6.6"
+    assert kirtan_recording_title(p, reference) is None
