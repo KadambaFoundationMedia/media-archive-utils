@@ -112,11 +112,12 @@ def test_kirtan_recording_title_is_distinctive(reference):
     assert kirtan_recording_title(p, reference) == "Kirtan - 2015-09-05, Ljubljana"
     # event from the category the recording had before
     assert (
-        kirtan_recording_title(p, reference, "Janmastami") == "Kirtan - Janmastami 2015, Ljubljana"
+        kirtan_recording_title(p, reference, "Janmastami")
+        == "Kirtan - Janmastami 2015, Ljubljana (5 Sep)"
     )
     # event from the WHAT words
     p.what, p.title = "Janmastami-Bhajanas", "Janmastami Bhajanas"
-    assert kirtan_recording_title(p, reference) == "Kirtan - Janmastami 2015, Ljubljana"
+    assert kirtan_recording_title(p, reference).startswith("Kirtan - Janmastami 2015, Ljubljana (")
     # a person's title and a verse are left alone
     p.title = "My own title"
     assert kirtan_recording_title(p, reference) is None
@@ -177,7 +178,7 @@ def test_a_date_title_the_portal_wrote_gets_the_event(reference, old):
     p = _proposal()
     p.category, p.what, p.title, p.event = "Kirtan", "Kirtan", old, "Janmastami"
     p.when, p.place_name, p.cc = "2015-09-06", "ISKCON-Ljubljana", "si"
-    assert kirtan_recording_title(p, reference) == "Kirtan - Janmastami 2015, Ljubljana"
+    assert kirtan_recording_title(p, reference).startswith("Kirtan - Janmastami 2015, Ljubljana (")
     p.title = "Kirtan - 2015-09-06 evening by the lake"  # a person's
     assert kirtan_recording_title(p, reference) is None
 
@@ -186,6 +187,9 @@ def test_kirtan_tail():
     from mam.tools.renamer.titles import kirtan_tail
 
     assert kirtan_tail("2015-09-06", "ISKCON-Ljubljana", "Vyasa-puja") == (
+        "Vyasa puja 2015, Ljubljana (6 Sep)"
+    )
+    assert kirtan_tail("2015-09-06", "ISKCON-Ljubljana", "Vyasa-puja", day=False) == (
         "Vyasa puja 2015, Ljubljana"
     )
     assert kirtan_tail("2015-09-06", "ISKCON-Ljubljana") == "2015-09-06, Ljubljana"
@@ -199,4 +203,16 @@ def test_split_kirtan_without_verse_has_date_and_place():
     )
     assert kirtan_title("Jaya-radha-madhava", "SB-3-6-6", "x") == (
         "Jaya-radha-madhava - Class on SB 3.6.6"
+    )
+
+
+def test_the_earlier_event_title_without_the_day_gets_the_day(reference):
+    from mam.tools.renamer.titles import kirtan_recording_title
+
+    p = _proposal()
+    p.category, p.what = "Kirtan", "Kirtan"
+    p.title = "Kirtan - Janmastami 2015, Ljubljana"
+    p.when, p.place_name = "2015-09-06", "ISKCON-Ljubljana"
+    assert kirtan_recording_title(p, reference, "Janmastami") == (
+        "Kirtan - Janmastami 2015, Ljubljana (6 Sep)"
     )
