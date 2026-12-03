@@ -12,7 +12,7 @@ These are common phrases that the speaker will say during a class. These phrases
 
 ## Common phrases kirtan end and class beginning
 These mark the end of the kirtan in a combined recording (from the kirtan-splitter examples). There is often no marker at all; then the change from singing to speech is the evidence.
-- "Om namo bhagavate vasudeva ajam" - prayer that starts the class right after the kirtan
+- "Oṁ namo bhagavate vāsudevāya" - prayer that starts the class right after the kirtan
 - "Reading from Srimad Bhagavatam"
 - The speaker announcing the verse, e.g. "It's thirty one, first canto" (canto/chapter/verse in any order)
 
@@ -21,7 +21,7 @@ These mark the end of the kirtan in a combined recording (from the kirtan-splitt
 - "Reading from"
 - "Bhagavad-gita as it is"
 - "Srimad Bhagavatam"
-- "Om namo bhagavate vasudeva ajam"
+- "Oṁ namo bhagavate vāsudevāya"
 - "Sri Caitanya caritamrta"
 - "Adi lila"
 - "Madhya lila"

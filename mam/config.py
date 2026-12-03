@@ -101,6 +101,10 @@ class Settings(BaseSettings):
     content_overwrite_baserow: bool = True  # write over themes/description already in Baserow
     # Class trimmer: cut without a review when it is sure (off until it is tuned on real classes)
     class_trim_without_review: bool = False
+    # Vaisnava calendar export (festival and appearance days), used by the Renamer as evidence
+    vaisnava_calendar_path: Path = (
+        REPO_ROOT / "docs" / "references" / "vaisnava-calendar-amsterdam-export.ics"
+    )
     content_footer_path: Path = REPO_ROOT / "docs" / "references" / "youtube-footer.txt"
     # Settings page, block "Content discoverer": a footer typed there wins over the file; themes
     # that are too broad are never used; prices (USD per million tokens) only for the cost shown.

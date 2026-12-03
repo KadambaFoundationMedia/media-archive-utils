@@ -19,6 +19,7 @@ The main goal is to rename files in the media archive according to our filenamin
 - Use local utilities for mp3 tag scanning
 - Rename the file at their the original location (see "Move and postfix options" below for what happens to the original)
 - Add a dry-run option
+- Use @helpers/vaisnava-calendar/SPECS.md for matching dates to the vaisnava calendar
 
 ## Non standard filenames
 The challenge is that many files do not follow any convention and in worst cases the date is missing or is not specific. We also have multiple date formats (US/EU/EN/NL) mixed together. In other cases the date is abbreviated. And in another case they can have non-descriptive filenames, like "R09_0003.mp3" but they are grouped together in a folder that gives a clue on the date/location.
