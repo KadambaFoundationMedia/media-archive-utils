@@ -692,6 +692,23 @@ def test_split_kirtan_title_gets_the_class_once_the_verse_is_known(prepared):
         assert s.get(m.MediaFile, kid).title == "Jaya-radha-madhava - Class on BG 2.51"
 
 
+def test_split_kirtan_title_with_the_event_gets_the_class(prepared):
+    from mam.helpers.local_db.repo import register_derived
+
+    rid, _ = prepared()
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        path = make_tone(get_settings().media_sample_files_path / "k.mp3", seconds=3)
+        kirtan = register_derived(s, record, path, "kirtan")
+        kirtan.title = "Jaya-radha-madhava - Janmastami 2015, Ljubljana"
+        kirtan.meta = {"title_tail": "Janmastami 2015, Ljubljana"}
+        kid = kirtan.id
+    out = run(rid)
+    assert out.state == "done", out.summary
+    with session_scope() as s:
+        assert s.get(m.MediaFile, kid).title == "Jaya-radha-madhava - Class on BG 2.51"
+
+
 def test_renamer_creates_a_row_when_the_remembered_row_was_deleted(monkeypatch, reference):
     """After rows were deleted in Baserow a cached match points at a row that is gone (404):
     the Renamer must refresh and create a new row instead of failing."""

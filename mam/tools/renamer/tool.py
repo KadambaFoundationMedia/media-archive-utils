@@ -41,6 +41,7 @@ from mam.tools.renamer.resolve import Proposal, Resolver
 from mam.tools.renamer.tags import apply_tags
 from mam.tools.renamer.titles import (
     differs_only_in_separator,
+    is_dated_title,
     is_placeholder_title,
     is_stem_title,
     title_from_what,
@@ -196,6 +197,13 @@ def write_baserow(
                     "title": lambda old: (
                         is_placeholder_title(old, proposal.get("original_path"), ref.matcher)
                         or differs_only_in_separator(old, values.get("title"))
+                        or is_dated_title(
+                            old,
+                            proposal.get("category"),
+                            proposal.get("when"),
+                            proposal.get("place_name") or proposal.get("place"),
+                            proposal.get("cc"),
+                        )
                     )
                 },
             )
@@ -350,7 +358,7 @@ def apply_tool_evidence(proposal: Proposal, evidence: dict[str, Any], ref: Refer
 
 
 def apply_kirtan_title(proposal: Proposal, ref: Reference, event_hint: str | None) -> None:
-    """Give a kirtan recording without verse a distinctive title (`Kirtan - Janmastami 2015
+    """Give a kirtan recording without verse a distinctive title (`Kirtan - Janmastami 2015,
     Ljubljana`), unless a person's or a row's title stands (decided 2026-12-03)."""
     from mam.tools.renamer.titles import kirtan_recording_title
 

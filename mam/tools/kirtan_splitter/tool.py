@@ -31,7 +31,7 @@ from mam.tools.kirtan_splitter import phrases
 from mam.tools.kirtan_splitter.audio import extract_audio
 from mam.tools.kirtan_splitter.detect import Decision, detect, format_time
 from mam.tools.kirtan_splitter.features import Analysis, analyse_audio
-from mam.tools.renamer.titles import date_place, kirtan_title
+from mam.tools.renamer.titles import kirtan_tail, kirtan_title
 
 log = logging.getLogger(__name__)
 TOOL = "kirtan-splitter"
@@ -335,9 +335,9 @@ def _register_split(
     if masters.master_path_of(kirtan_dst) is not None:  # its WAV master, cut from the recording's
         masters.set_master(kirtan, masters.master_name(kirtan_dst), generated=False)
     kirtan.rec_date = record.rec_date
-    kirtan.title = kirtan_title(
-        mantra, (proposal or {}).get("what"), date_place(record.rec_date, record.location)
-    )
+    tail = _title_tail(record, proposal)
+    kirtan.title = kirtan_title(mantra, (proposal or {}).get("what"), tail)
+    kirtan.meta = {**(kirtan.meta or {}), "title_tail": tail}
     kirtan.location = record.location
     kirtan.category = match.category.name if match else None
     kirtan.sha256 = sha256(kirtan_dst)
@@ -381,6 +381,17 @@ def _register_split(
         result["renamer_queued"] = queued
     result["summary"] = f"Wrote {kirtan_dst.name} and kept {class_dst.name} as the class."
     return result
+
+
+def _title_tail(record: m.MediaFile, proposal: dict[str, Any] | None) -> str:
+    """What a split kirtan's title says while the class has no verse: the folder's event, else
+    the date, and the place."""
+    found = proposal or {}
+    return kirtan_tail(
+        found.get("when") or record.rec_date,
+        found.get("place_name") or found.get("place"),
+        found.get("event"),
+    )
 
 
 def _queue_class_name(
@@ -432,11 +443,7 @@ def _write_kirtan_row(
     row = dict(proposal)
     row.update(
         what=mantra,
-        title=kirtan_title(
-            mantra,
-            (proposal or {}).get("what"),
-            date_place((proposal or {}).get("when"), (proposal or {}).get("place_name")),
-        ),
+        title=kirtan.title,
         verse_tag=None,
         baserow_row_id=None,
         notes_text=None,

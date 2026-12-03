@@ -44,7 +44,7 @@ WHERE: Amsterdam-nl
 - A sequence of verses is written as the first and last verse: `SB-9-20-20-27` is canto 9, chapter 20, verses 20 to 27 (see "Verse ranges" in verse-structure.md).
 - Add the short title from the content-discoverer after the verse, e.g. `SB-9-20-20-Dont-Waste-Time`.
 - Recordings without a verse (festivals, seminars, kirtans) use a title or the type only, e.g. `Janmastami-evening-lecture` or `Jaya-radha-madhava`.
-- Kirtan files use the mantra type: `Kirtan` (maha-mantra), `Jaya-radha-madhava`, `Jaya-Jaya-Sri-Caitanya`, `Nrsimha-pranama`.
+- Kirtan files use the mantra type: `Kirtan` (maha-mantra), `Jaya-radha-madhava`, `Jaya-Jaya-Sri-Caitanya`, `Nrsimha-pranama`. Their Baserow title (not the filename) adds what tells them apart: the event a parent folder names, the year and the place (`Kirtan - Janmastami 2015, Ljubljana`), else the date and place.
 
 ### WHERE
 WHERE has one of three forms:

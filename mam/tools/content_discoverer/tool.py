@@ -464,7 +464,7 @@ def update_kirtan_rows(
     Class on BG 2.51`). When the split ran the verse was often unknown, so the kirtan only has the
     mantra: once the verse is known its title (and Baserow row) is completed (decided 2026-11-30).
     A title a person changed (anything but the mantra alone) is left alone."""
-    from mam.tools.renamer.titles import SEPARATOR, date_place, kirtan_title
+    from mam.tools.renamer.titles import SEPARATOR, is_dated_title, kirtan_title
 
     if ref is None:
         return []
@@ -479,17 +479,16 @@ def update_kirtan_rows(
         old = (kirtan.title or "").strip()
         if not old:
             continue
-        tail = date_place(kirtan.rec_date, kirtan.location)
-        if SEPARATOR in old:
-            # `Mantra - 2015-09-05 Ljubljana` (made before the verse was known) is completed;
-            # a title that says more is a person's
-            mantra, _, rest = old.partition(SEPARATOR)
-            if not tail or rest != tail:
+        mantra, separator, rest = old.partition(SEPARATOR)
+        if separator:
+            # `Mantra - Janmastami 2015, Ljubljana` or `Mantra - 2015-09-05 Ljubljana` (made
+            # before the verse was known) is completed; a title that says more is a person's
+            place, _, cc = (kirtan.location or "").rpartition("-")
+            if rest != (kirtan.meta or {}).get("title_tail") and not is_dated_title(
+                old, mantra, kirtan.rec_date, place or cc, cc if place else None
+            ):
                 continue
-            old_mantra = mantra
-        else:
-            old_mantra = old
-        new = kirtan_title(old_mantra, ref.what, tail)
+        new = kirtan_title(mantra, ref.what, rest)
         if new == old:
             continue
         kirtan.title = new
