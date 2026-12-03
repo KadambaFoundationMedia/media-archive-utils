@@ -42,6 +42,13 @@
         <button type="button" class="btn btn-primary btn-sm" @click="toggle()" data-bs-toggle="tooltip" data-bs-title="Play or pause (space bar)">
           <i class="fa-solid" :class="playing ? 'fa-pause' : 'fa-play'"></i>
         </button>
+        <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" @click="copyTime()" aria-label="Copy time" data-bs-toggle="tooltip" data-bs-title="Copy time">
+            <i class="fa-solid" :class="copied ? 'fa-check text-success' : 'fa-copy'"></i>
+          </button>
+          <span class="font-monospace small" data-playhead x-text="formatTime(now)"></span>
+          <span class="visually-hidden" role="status" x-text="copied ? 'Time copied' : ''"></span>
+        </div>
         {% if cut_review %}
         <template x-if="cut !== null">
           <div class="btn-group btn-group-sm">

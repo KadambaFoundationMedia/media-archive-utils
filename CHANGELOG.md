@@ -6,6 +6,9 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Class trimmer, Kirtan splitter: a time typed with a colon before the milliseconds (`00:01:31:575`) is read correctly; it was read as 1 h 40 min, and approving cut away most of a class. Anything that is not a time is now refused with a message.
+- Class trimmer: an approval is refused, with nothing cut, when rows overlap or leave a hole, do not reach the ends of the recording, or would cut more than half of it without the new **Cut more than half** tick.
+- Media manager: every waveform shows the playhead time with a **Copy time** button, to paste it into a time field.
 - Renamer, Kirtan splitter, Content discoverer: a Baserow title that is only the kirtan type (`Kirtan`, `Jaya-radha-madhava`) is replaced by the distinctive title the next time the Renamer runs; a kirtan split off a class without a verse is titled `Jaya-radha-madhava - 2015-09-05 Ljubljana` and gets `- Class on <verse>` once the verse is known.
 - Renamer: a kirtan recording without a verse gets a distinctive Baserow title, the type then the event, year and place (`Kirtan - Janmastami 2015 Ljubljana`); without an event the date and place (`Kirtan - 2015-09-05 Ljubljana`). A person's or a Baserow row's title is kept.
 - Vaisnava calendar helper (new), Renamer: the Renamer now reads the Vaisnava calendar export (`docs/references/vaisnava-calendar-amsterdam-export.ics`). A recording whose name gives no WHAT, on a day with a festival that is a category in `category_terms_folder` (Janmastami, Radhastami, ...), gets that festival as WHAT and category (evidence only, never over a WHAT or a specific category), and a date that could be read two ways is read as the one on which the festival named in the filename or folder falls.

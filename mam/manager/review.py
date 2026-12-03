@@ -148,7 +148,12 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
                         else None
                     )
                     result_msg = trimmer.decide_review(
-                        session, review, sections=sections, operator=operator, note=note
+                        session,
+                        review,
+                        sections=sections,
+                        operator=operator,
+                        note=note,
+                        cut_much=bool(form.get("cut_much")),
                     )
                     if session.scalar(
                         select(m.Job.id).where(
