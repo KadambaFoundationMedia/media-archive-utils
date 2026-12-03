@@ -63,8 +63,8 @@ def kirtan_recording_title(proposal: Any, ref: Any, event_hint: str | None = Non
     the event, the year and the place follow it. The event is the words of the WHAT that are not
     the type (`Radhastami-Bhajanas`), else `event_hint` (the category a kirtan recording had
     before it was filed under Kirtan); without an event the date is used. None when the
-    recording is not a kirtan recording, has a verse, or has a title of its own (a matched row's title counts, unless it is
-    only the type)."""
+    recording is not a kirtan recording, has a verse, or has a title of its own (a matched row's title counts,
+    unless it is only the type)."""
     category = getattr(proposal, "category", None)
     if not ref.matcher.is_kirtan(category) or getattr(proposal, "verse_tag", None):
         return None
