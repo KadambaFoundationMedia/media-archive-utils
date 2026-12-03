@@ -349,6 +349,16 @@ def apply_tool_evidence(proposal: Proposal, evidence: dict[str, Any], ref: Refer
     _rebuild_name(proposal)
 
 
+def apply_kirtan_title(proposal: Proposal, ref: Reference, event_hint: str | None) -> None:
+    """Give a kirtan recording without verse a distinctive title (`Kirtan - Janmastami 2015
+    Ljubljana`), unless a person's or a row's title stands (decided 2026-12-03)."""
+    from mam.tools.renamer.titles import kirtan_recording_title
+
+    new = kirtan_recording_title(proposal, ref, event_hint)
+    if new:
+        proposal.title = new
+
+
 def apply_recording_kind(proposal: Proposal, record: m.MediaFile, ref: Reference) -> bool:
     """A recording the Kirtan splitter found to be singing throughout is filed under Kirtan.
 
@@ -517,7 +527,10 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
         and not masters.is_wav(source_path(record))
     ):
         other_wav = masters.find_companion(ctx.session, record, current_original(record))
+    old_category = proposal.category
     kirtan_only = apply_recording_kind(proposal, record, res.ref)
+    if kirtan_only:
+        apply_kirtan_title(proposal, res.ref, old_category)
     # With a kirtan recording the folder comes from the Kirtan category, not from the WHAT.
     folder_what = None if kirtan_only else proposal.what
     # Release the session before helpers write through their own sessions (SQLite locking).

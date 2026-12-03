@@ -308,7 +308,7 @@ class Resolver:
         verse_tag = name.verse.tag if name.verse and name.verse.numbers else None
         if media_row:  # the row's own title and tag are what the portal shows and a Save writes
             title, verse_tag = self._row_values(media_row, title, verse_tag, notes)
-        return Proposal(
+        proposal = Proposal(
             original_path=str(path),
             ext=real_suffix(path).lstrip("."),
             when=when.text(),
@@ -329,6 +329,16 @@ class Resolver:
             new_place=new_place,
             speakers=speakers,
         )
+        self._kirtan_title(proposal)
+        return proposal
+
+    def _kirtan_title(self, proposal: Proposal) -> None:
+        """A kirtan recording without verse gets `Kirtan - Janmastami 2015 Ljubljana`."""
+        from mam.tools.renamer.titles import kirtan_recording_title
+
+        new = kirtan_recording_title(proposal, self.ref)
+        if new:
+            proposal.title = new
 
     # ------------------------------------------------------------- WHEN
     def _when(self, name, ctx, place, cc, ev, flags, notes) -> DateValue:

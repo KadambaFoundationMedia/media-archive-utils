@@ -46,6 +46,45 @@ def kirtan_title(mantra: str, class_what: str | None) -> str:
     return mantra
 
 
+def kirtan_recording_title(proposal: Any, ref: Any, event_hint: str | None = None) -> str | None:
+    """`Kirtan - Janmastami 2015 Ljubljana`: the title of a kirtan recording without a verse
+    (decided 2026-12-03). The type alone (`Kirtan`) would be the same title on every kirtan, so
+    the event, the year and the place follow it. The event is the words of the WHAT that are not
+    the type (`Radhastami-Bhajanas`), else `event_hint` (the category a kirtan recording had
+    before it was filed under Kirtan); without an event the date is used. None when the
+    recording is not a kirtan recording, has a verse, or has a row of its own to say its title."""
+    category = getattr(proposal, "category", None)
+    if not ref.matcher.is_kirtan(category) or getattr(proposal, "verse_tag", None):
+        return None
+    if getattr(proposal, "baserow_row_id", None):
+        return None
+    what = getattr(proposal, "what", None) or ""
+    title = getattr(proposal, "title", None)
+    if not (
+        is_placeholder_title(title, getattr(proposal, "original_path", None), ref.matcher)
+        or (title or "").strip() == (title_from_what(what) or "")
+    ):
+        return None  # a person's title stands
+    if find_verse(what):
+        return None
+    words = []
+    for word in [w for w in re.split(r"[-_\s]+", what) if w]:
+        hit = ref.matcher.match(word)
+        if hit and hit.category.kind == "kirtan":
+            continue
+        words.append(word)
+    event = " ".join(words)
+    if not event and event_hint and not ref.matcher.is_kirtan(event_hint):
+        event = event_hint.replace("-", " ")
+    when = str(getattr(proposal, "when", "") or "")
+    year = when[:4] if when[:4].isdigit() else ""
+    place = str(getattr(proposal, "place_name", None) or getattr(proposal, "place", "") or "")
+    place = re.sub(r"^ISKCON-", "", place).replace("-", " ").strip()
+    parts = [event, year, place] if event else [when if year else "", place]
+    tail = " ".join(p for p in parts if p and "YYYY" not in p)
+    return f"{category}{SEPARATOR}{tail}" if tail else None
+
+
 def strip_combination(what: str | None, matcher: Any) -> str | None:
     """`what` without a "with <kirtan>" phrase (`SB-1-19-31-with-Radha-Madhava` gives
     `SB-1-19-31`; `with-Radha-Madhava` alone gives an empty string). None: no such phrase."""
