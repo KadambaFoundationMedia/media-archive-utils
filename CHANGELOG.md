@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Class trimmer: the review page has a waveform editor. Sections are regions with a KEEP/TRIM button, boundaries can be dragged, nudged, set at the playhead or typed, a section can be split (to trim something in the middle) or merged with its neighbor, each boundary can be auditioned, and **Preview** plays without the trimmed parts. An invalid time is marked and nothing is sent; a refused approval keeps your edits.
 - Class trimmer, Kirtan splitter: a time typed with a colon before the milliseconds (`00:01:31:575`) is read correctly; it was read as 1 h 40 min, and approving cut away most of a class. Anything that is not a time is now refused with a message.
 - Class trimmer: an approval is refused, with nothing cut, when rows overlap or leave a hole, do not reach the ends of the recording, or would cut more than half of it without the new **Cut more than half** tick.
 - Media manager: every waveform shows the playhead time with a **Copy time** button, to paste it into a time field.

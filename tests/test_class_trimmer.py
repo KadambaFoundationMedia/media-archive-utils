@@ -444,3 +444,50 @@ def test_the_form_accepts_a_colon_before_the_milliseconds(prepared, reference, n
         done = client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
     assert done.status_code == 303 and "error" not in done.headers["location"]
     assert probe(copy).duration == pytest.approx(duration - 31.575, abs=1.0)
+
+
+def test_the_review_page_has_the_trim_editor(prepared, reference, no_baserow):
+    import json
+    import re
+
+    from fastapi.testclient import TestClient
+
+    from mam.manager.app import create_app
+
+    _, review_id, sections = _pending(prepared)
+    rid = prepared[0]
+    with TestClient(create_app(start_queue=False)) as client:
+        page = client.get(f"/details/{rid}").text
+        refused = client.get(f"/details/{rid}?error=Nothing+was+cut.+Why").text
+    assert "trimEditor(" in page and "/static/trimmer.js" in page and "cutEditor(" not in page
+    editor = json.loads(re.search(r"x-data='trimEditor\((.*?)\)' @keydown", page)[1])
+    assert editor["reviewId"] == review_id and editor["restore"] is False
+    assert [(x["label"], x["keep"]) for x in editor["sections"]] == [
+        (s.label, s.keep) for s in sections
+    ]
+    assert editor["colors"]["keep"].startswith("#")
+    for control in ("Split at the playhead", "Set boundary at the playhead", "Copy time"):
+        assert f'aria-label="{control}"' in page
+    # the refusal is shown once, and the editor takes back what the person had set
+    assert refused.count("Nothing was cut. Why") >= 1 and '"restore": true' in refused
+
+
+def test_a_section_split_in_the_editor_trims_the_middle(prepared, reference, no_baserow):
+    from fastapi.testclient import TestClient
+
+    from mam.manager.app import create_app
+
+    copy, review_id, _ = _pending(prepared)
+    duration = probe(copy).duration
+    rows = [(0, 60, True), (60, 90, False), (90, duration, True)]
+    data = {
+        "action": "trim",
+        "label": ["recording"] * 3,  # a split section keeps its name on both sides
+        "start": [trimmer.format_time(a) for a, _, _ in rows],
+        "end": [trimmer.format_time(b) for _, b, _ in rows],
+        "keep": ["0", "2"],
+    }
+    with TestClient(create_app(start_queue=False)) as client:
+        done = client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
+    assert done.status_code == 303 and "error" not in done.headers["location"]
+    assert probe(copy).duration == pytest.approx(duration - 30, abs=1.0)
