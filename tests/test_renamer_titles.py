@@ -122,3 +122,27 @@ def test_kirtan_recording_title_is_distinctive(reference):
     assert kirtan_recording_title(p, reference) is None
     p.title, p.verse_tag = "Kirtan", "3.6.6"
     assert kirtan_recording_title(p, reference) is None
+
+
+def test_a_bare_kirtan_type_title_is_replaceable(reference):
+    assert is_generic_title("Kirtan", reference.matcher)
+    assert is_generic_title("Jaya-radha-madhava", reference.matcher)
+    assert not is_generic_title("Kirtan - Janmastami 2015 Ljubljana", reference.matcher)
+
+
+def test_row_with_bare_kirtan_title_gets_the_distinctive_one(reference):
+    from mam.tools.renamer.titles import kirtan_recording_title
+
+    p = _proposal()
+    p.category, p.what, p.title, p.baserow_row_id = "Kirtan", "Kirtan", "Kirtan", 5
+    p.when, p.place_name = "2015-09-05", "ISKCON-Ljubljana"
+    assert kirtan_recording_title(p, reference) == "Kirtan - 2015-09-05 Ljubljana"
+
+
+def test_split_kirtan_without_verse_has_date_and_place():
+    assert kirtan_title("Jaya-radha-madhava", None, "2015-09-05 Ljubljana") == (
+        "Jaya-radha-madhava - 2015-09-05 Ljubljana"
+    )
+    assert kirtan_title("Jaya-radha-madhava", "SB-3-6-6", "x") == (
+        "Jaya-radha-madhava - Class on SB 3.6.6"
+    )

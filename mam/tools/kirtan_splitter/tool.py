@@ -30,7 +30,7 @@ from mam.tools.kirtan_splitter import phrases
 from mam.tools.kirtan_splitter.audio import extract_audio
 from mam.tools.kirtan_splitter.detect import Decision, detect, format_time
 from mam.tools.kirtan_splitter.features import Analysis, analyse_audio
-from mam.tools.renamer.titles import kirtan_title
+from mam.tools.renamer.titles import date_place, kirtan_title
 
 log = logging.getLogger(__name__)
 TOOL = "kirtan-splitter"
@@ -347,7 +347,9 @@ def _register_split(
     if masters.master_path_of(kirtan_dst) is not None:  # its WAV master, cut from the recording's
         masters.set_master(kirtan, masters.master_name(kirtan_dst), generated=False)
     kirtan.rec_date = record.rec_date
-    kirtan.title = kirtan_title(mantra, (proposal or {}).get("what"))
+    kirtan.title = kirtan_title(
+        mantra, (proposal or {}).get("what"), date_place(record.rec_date, record.location)
+    )
     kirtan.location = record.location
     kirtan.category = match.category.name if match else None
     kirtan.sha256 = sha256(kirtan_dst)
@@ -442,7 +444,11 @@ def _write_kirtan_row(
     row = dict(proposal)
     row.update(
         what=mantra,
-        title=kirtan_title(mantra, (proposal or {}).get("what")),
+        title=kirtan_title(
+            mantra,
+            (proposal or {}).get("what"),
+            date_place((proposal or {}).get("when"), (proposal or {}).get("place_name")),
+        ),
         verse_tag=None,
         baserow_row_id=None,
         notes_text=None,
