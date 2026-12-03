@@ -17,6 +17,7 @@
 - helpers/baserow/
 - helpers/file-organizer/
 - helpers/local-db/
+- helpers/vaisnava-calendar/
 
 ## Media File Processing flow
 Each file should be processed in this order. Tools can depend on eachother and can call helpers. See dependencies for each tool below.
@@ -48,6 +49,7 @@ When a tool discovers new metadata (date, WHAT, place, ...), it does not rename 
 - tools/renamer/
     - Dependency: helpers/baserow/SPECS.md
     - Dependency: helpers/file-organizer/SPECS.md
+    - Dependency: helpers/vaisnava-calendar/SPECS.md
     - Dependency: docs/references/verse-structure.md
 
 - tools/kirtan-splitter/

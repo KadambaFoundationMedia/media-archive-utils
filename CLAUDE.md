@@ -19,12 +19,14 @@ The goal is to build those tools and the media manager to discover and properly 
 - Editing standards: @docs/references/editing-standard.md
 - Common phrases: @docs/references/recording-common-phrases.md
 - ID3 tags: @docs/references/idv3-tags.md
+- Vaisnava calendar export for Amsterdam: @docs/references/vaisnava-calendar-amsterdam-export.ics
 
 ## Helpers
 - Baserow Helper (helpers/baserow/SPECS.md): This connects to Baserow and provides CRUD actions.
 - File organizer (helpers/file-organizer/SPECS.md): This moves media files to their final location
 - Local DB helper (helpers/local-db/SPECS.md): This keeps track of the status of each file that is processed
 - Master helper (helpers/master/SPECS.md): WAV masters next to their MP3 (pairing, MP3 encoding, following renames and cuts)
+- Vaisnava Calender Helper (helpers/vaisnava-calendar/SPECS.md): Matching recording dates to vaisnava calendar dates for enriching the title and media catergory
 
 ## Tools
 - Media Manager (tools/media-manager/): Webbased media manager for processing and reviewing media files

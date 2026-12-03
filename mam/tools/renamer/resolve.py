@@ -11,11 +11,14 @@ import os
 import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from mam.config import get_settings
 from mam.helpers.audio_optimizer.formats import real_suffix
+from mam.helpers.vaisnava_calendar import VaisnavaCalendar, load_calendar
 from mam.tools.renamer.countries import cc_for_name, country_name, is_valid_cctld
 from mam.tools.renamer.dates import DateMatch, DateValue, find_dates
 from mam.tools.renamer.knowledge import MediaRow, Place, Reference, norm_key
@@ -66,6 +69,11 @@ TITLE_STOPWORDS = {
 TITLE_FUZZY = 0.85  # two title words this alike (Janmastami / Janamastami) count as the same
 TAG_AGREES = 1.0  # a filename date reading that the ID3 tags confirm (taken as correct)
 FOLDER_LEVELS = 3
+# a date reading on which the Vaisnava calendar has the festival the name says
+FESTIVAL_AGREES = 0.8
+# A category on more days a year than this (App-Disapp: every acarya's day) is no festival
+MAX_FESTIVAL_DAYS_PER_YEAR = 4
+NOT_FESTIVAL = {"Class", "Various", "Unknown"}  # general categories: no festival of their own
 
 
 @dataclass
@@ -242,12 +250,19 @@ class Resolver:
         other_speakers: str | None = None,
         noise_words: str | None = None,
         flag_no_what: bool = True,
+        calendar: VaisnavaCalendar | None = None,
     ) -> None:
         self.flag_no_what = flag_no_what
+        self.calendar = (
+            calendar
+            if calendar is not None
+            else load_calendar(get_settings().vaisnava_calendar_path)
+        )
         self.ref = ref
         self.recorder_albums = recorder_albums
         self.parser = NameParser(ref, recorder_prefixes, other_speakers, noise_words)
         self.roots = [r.resolve() for r in roots]
+        self._festival_days: dict[str, float] | None = None
 
     def propose(self, path: Path, tags_from: Path | None = None) -> Proposal:
         """Propose a name from `path`; `tags_from` is where the file is now if it was moved."""
@@ -267,6 +282,8 @@ class Resolver:
         if what:
             ev.append(Evidence("what", what, "filename", 0.9, True, {"origin": f'"{path.stem}"'}))
         category = self._category(what, name, ctx, media_row, ev, path.stem, place)
+        if not what:
+            category, what = self._festival_what(when, category, ev, notes)
         if not what:  # the folder's category (Vyasa puja 2015) names a file the name does not
             folder_what = self._folder_what(category, ev)
             if folder_what:
@@ -376,10 +393,11 @@ class Resolver:
             return DateValue()
 
         folder_values = [r.value for f in ctx.folders for d in f.dates for r in d.readings]
+        named = self._named_categories(name, ctx)
         scored = []
         for value, base, source, match, origin in cands:
             context = (
-                self._date_context(value, folder_values, ctx, place, cc)
+                self._date_context(value, folder_values, ctx, place, cc, named)
                 if source in ("filename", "tag")
                 else 0.0
             )
@@ -440,7 +458,72 @@ class Resolver:
         self._select(ev, "when", best.text())
         return best
 
-    def _date_context(self, value: DateValue, folder_values, ctx: Context, place, cc) -> float:
+    def _named_categories(self, name: ParsedName, ctx: Context) -> set[str]:
+        """Categories the filename or its folders name, to compare with the calendar."""
+        found = set()
+        for text in [name.text, *(f.text for f in ctx.folders)]:
+            match = self.ref.matcher.match(text)
+            if match:
+                found.add(match.category.name)
+        return found
+
+    def _is_festival(self, category: str) -> bool:
+        """True when the calendar has this category on only a few days a year (Janmastami, not
+        App-Disapp, which matches the appearance or disappearance of every acarya)."""
+        if self._festival_days is None:
+            days: dict[str, set[date]] = {}
+            matcher = self.ref.matcher
+            for day, event in self.calendar.all_events():
+                text = re.sub(r"[^\w\s-]", " ", event.name)
+                for c in matcher.categories:
+                    if matcher.finds(text, c.name):
+                        days.setdefault(c.name, set()).add(day)
+            first, last = self.calendar.first, self.calendar.last
+            years = max(1, last.year - first.year + 1) if first and last else 1
+            self._festival_days = {name: len(d) / years for name, d in days.items()}
+        return self._festival_days.get(category, 0) <= MAX_FESTIVAL_DAYS_PER_YEAR
+
+    def _festival_categories(self, d: date) -> list[tuple[str, str]]:
+        """(category, event name) for each Vaisnava calendar event on `d` that is a category."""
+        found = []
+        for event in self.calendar.events_on(d):
+            text = re.sub(r"[^\w\s-]", " ", event.name)  # 'Janmastami:' is the word Janmastami
+            matcher = self.ref.matcher
+            hits = [c for c in matcher.categories if matcher.finds(text, c.name)]
+            hits = [c for c in hits if c.name not in NOT_FESTIVAL and self._is_festival(c.name)]
+            if hits:  # the most specific one: "Janmastami: Appearance of ..." is not App-Disapp
+                best = min(hits, key=lambda c: len(c.terms))
+                found.append((best.name, event.name))
+        return found
+
+    def _festival_what(self, when: DateValue, category, ev, notes) -> tuple[str | None, str | None]:
+        """A WHAT (and a category, when there is none yet) from the festival on the date.
+
+        Only for a recording whose name gives no WHAT; it never overrides a specific category.
+        Decided 2026-12-03: the calendar is evidence that fills gaps."""
+        d = when.as_date()
+        if d is None or (category and category not in NOT_FESTIVAL):
+            return category, None
+        festivals = self._festival_categories(d)
+        names = dict.fromkeys(c for c, _ in festivals)
+        if len(names) != 1:
+            if len(names) > 1:
+                notes.append("Several festivals on this date (" + ", ".join(names) + "); not used.")
+            return category, None
+        found = next(iter(names))
+        cat = self.ref.matcher.by_name(found)
+        if not cat or any(t and t[0] in {"bg", "sb", "cc"} for t in cat.terms):
+            return category, None
+        event = festivals[0][1]
+        origin = f'Vaisnava calendar: "{event}" on {d:%Y-%m-%d}'
+        ev.append(Evidence("category", found, "calendar", 0.5, True, {"origin": origin}))
+        ev.append(Evidence("what", found, "calendar", 0.5, True, {"origin": origin}))
+        notes.append(f"WHAT '{found}' suggested by the Vaisnava calendar ({event}); not proof.")
+        return found, found
+
+    def _date_context(
+        self, value: DateValue, folder_values, ctx: Context, place, cc, named=frozenset()
+    ) -> float:
         score = 0.0
         if value.year:
             years = {v.year for v in folder_values if v.year}
@@ -457,6 +540,8 @@ class Resolver:
             elif any(y == value.year for y, _ in ctx.siblings):
                 score += 0.15
         d = value.as_date()
+        if d and named and any(c in named for c, _ in self._festival_categories(d)):
+            score += FESTIVAL_AGREES
         if d:
             stays = self.ref.stays_on(d)
             if place and any(s.place == place.name for s in stays):
