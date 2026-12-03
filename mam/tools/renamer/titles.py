@@ -41,15 +41,25 @@ def _place_words(place: str | None) -> str:
     return re.sub(r"^ISKCON-", "", (place or "").strip()).replace("-", " ").strip()
 
 
-def kirtan_tail(when: str | None, place: str | None, event: str | None = None) -> str:
-    """What tells two recordings of one kind apart: the event and year (`Janmastami 2015,
-    Ljubljana`), without an event the full date (`2015-09-06, Ljubljana`)."""
+_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def kirtan_tail(
+    when: str | None, place: str | None, event: str | None = None, day: bool = True
+) -> str:
+    """What tells two recordings of one kind apart: the event, year and place with the day
+    (`Janmastami 2015, Ljubljana (6 Sep)`, decided 2026-12-03), without an event the full date
+    (`2015-09-06, Ljubljana`). `day=False` is the earlier form without the day."""
     when = (when or "").strip()
+    full = re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)", when)
     if event:
         year = when[:4] if when[:4].isdigit() else ""
         head = " ".join(p for p in (event.replace("-", " "), year) if p)
-    else:
-        head = when if re.fullmatch(r"\d{4}-\d\d-\d\d", when) else ""
+        text = ", ".join(p for p in (head, _place_words(place)) if p)
+        if day and full and 1 <= int(full[2]) <= 12:
+            text += f" ({int(full[3])} {_MONTHS[int(full[2]) - 1]})"
+        return text
+    head = when if re.fullmatch(r"\d{4}-\d\d-\d\d", when) else ""
     return ", ".join(p for p in (head, _place_words(place)) if p)
 
 
@@ -94,12 +104,6 @@ def kirtan_recording_title(proposal: Any, ref: Any, event_hint: str | None = Non
     title = getattr(proposal, "title", None)
     when = str(getattr(proposal, "when", "") or "")
     place = getattr(proposal, "place_name", None) or getattr(proposal, "place", None)
-    if not (
-        is_placeholder_title(title, getattr(proposal, "original_path", None), ref.matcher)
-        or (title or "").strip() == (title_from_what(what) or "")
-        or is_dated_title(title, category, when, place, getattr(proposal, "cc", None))
-    ):
-        return None  # a person's title stands
     if find_verse(what):
         return None
     words = []
@@ -112,6 +116,13 @@ def kirtan_recording_title(proposal: Any, ref: Any, event_hint: str | None = Non
     if not event and event_hint and not ref.matcher.is_kirtan(event_hint):
         event = event_hint
     tail = kirtan_tail(when, place, event)
+    if not (
+        is_placeholder_title(title, getattr(proposal, "original_path", None), ref.matcher)
+        or (title or "").strip() == (title_from_what(what) or "")
+        or is_dated_title(title, category, when, place, getattr(proposal, "cc", None))
+        or (title or "").strip() == f"{category}{SEPARATOR}{kirtan_tail(when, place, event, False)}"
+    ):
+        return None  # a person's title stands
     return f"{category}{SEPARATOR}{tail}" if tail else None
 
 

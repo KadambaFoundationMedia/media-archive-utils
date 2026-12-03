@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Renamer, Kirtan splitter: a kirtan title with an event also has the day, so two kirtans of one festival differ (`Kirtan - Janmastami 2015, Ljubljana (6 Sep)`); the earlier form without the day is replaced.
 - Renamer, Kirtan splitter: a kirtan title names the festival or event of the parent folder instead of the date (`Kirtan - Janmastami 2015, Ljubljana` for a recording in `JANMASTAMI LJUBLJANA 2015`), with a comma before the place; without an event it stays the date and place. A split kirtan's title no longer ends in the country code.
 - Class trimmer: the review page has a waveform editor. Sections are regions with a KEEP/TRIM button, boundaries can be dragged, nudged, set at the playhead or typed, a section can be split (to trim something in the middle) or merged with its neighbor, each boundary can be auditioned, and **Preview** plays without the trimmed parts. An invalid time is marked and nothing is sent; a refused approval keeps your edits.
 - Class trimmer, Kirtan splitter: a time typed with a colon before the milliseconds (`00:01:31:575`) is read correctly; it was read as 1 h 40 min, and approving cut away most of a class. Anything that is not a time is now refused with a message.
