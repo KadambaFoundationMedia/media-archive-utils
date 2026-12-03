@@ -107,6 +107,7 @@ class Proposal:
     baserow_row_id: int | None = None
     new_place: dict[str, str] | None = None
     speakers: list[str] = field(default_factory=list)
+    event: str | None = None  # the festival or event a parent folder names (for titles)
 
     def to_dict(self, **extra: Any) -> dict[str, Any]:
         data = asdict(self)
@@ -345,12 +346,13 @@ class Resolver:
             baserow_row_id=media_row.id if media_row else None,
             new_place=new_place,
             speakers=speakers,
+            event=self._folder_event(ctx),
         )
         self._kirtan_title(proposal)
         return proposal
 
     def _kirtan_title(self, proposal: Proposal) -> None:
-        """A kirtan recording without verse gets `Kirtan - Janmastami 2015 Ljubljana`."""
+        """A kirtan recording without verse gets `Kirtan - Janmastami 2015, Ljubljana`."""
         from mam.tools.renamer.titles import kirtan_recording_title
 
         new = kirtan_recording_title(proposal, self.ref)
@@ -745,6 +747,20 @@ class Resolver:
         origin = (folder_ev.detail or {}).get("origin", "")
         ev.append(Evidence("what", category, "folder", 0.7, True, {"origin": origin}))
         return category
+
+    def _folder_event(self, ctx: Context) -> str | None:
+        """The category of the nearest parent folder that names a festival or event (`JANMASTAMI
+        LJUBLJANA 2015`): not a kirtan, a scripture or a general category."""
+        matcher = self.ref.matcher
+        for folder in ctx.folders:
+            match = matcher.match(folder.text)
+            if not match:
+                continue
+            cat = match.category
+            scripture = any(t and t[0] in {"bg", "sb", "cc"} for t in cat.terms)
+            if not (scripture or cat.name in NOT_FESTIVAL or matcher.is_kirtan(cat.name)):
+                return cat.name
+        return None
 
     def _summercamp(
         self, name, ctx, stem: str, place: Place | None = None

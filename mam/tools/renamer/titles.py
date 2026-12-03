@@ -37,18 +37,39 @@ def title_from_what(what: str | None) -> str | None:
     return what.replace("-", " ")
 
 
-def date_place(when: str | None, place: str | None) -> str:
-    """`2015-09-05 Ljubljana`: what tells two recordings of one kind apart without an event."""
+def _place_words(place: str | None) -> str:
+    return re.sub(r"^ISKCON-", "", (place or "").strip()).replace("-", " ").strip()
+
+
+def kirtan_tail(when: str | None, place: str | None, event: str | None = None) -> str:
+    """What tells two recordings of one kind apart: the event and year (`Janmastami 2015,
+    Ljubljana`), without an event the full date (`2015-09-06, Ljubljana`)."""
     when = (when or "").strip()
-    when = "" if not when[:4].isdigit() or "YYYY" in when else when
-    place = re.sub(r"^ISKCON-", "", (place or "").strip()).replace("-", " ").strip()
-    return " ".join(p for p in (when, place) if p)
+    if event:
+        year = when[:4] if when[:4].isdigit() else ""
+        head = " ".join(p for p in (event.replace("-", " "), year) if p)
+    else:
+        head = when if re.fullmatch(r"\d{4}-\d\d-\d\d", when) else ""
+    return ", ".join(p for p in (head, _place_words(place)) if p)
+
+
+def is_dated_title(
+    old: Any, category: str | None, when: str | None, place: str | None, cc: str | None = None
+) -> bool:
+    """`Kirtan - 2015-09-06 Ljubljana`: exactly the date-and-place title the portal writes for
+    this recording when it knows no event, so a title with the event may replace it."""
+    if not isinstance(old, str) or not category or not re.match(r"\d{4}-\d\d-\d\d$", when or ""):
+        return False
+    words = _place_words(place)
+    places = [words, f"{words} {cc}"] if words and cc else [words]
+    forms = {f"{category}{SEPARATOR}{when}{sep}{p}".strip() for p in places for sep in (" ", ", ")}
+    return old.strip() in forms
 
 
 def kirtan_title(mantra: str, class_what: str | None, fallback: str | None = None) -> str:
     """`Jaya-radha-madhava - Class on SB 3.6.6`: the mantra alone would be the same title on
     every kirtan, so the title says which class it was sung before. Without a verse the
-    `fallback` (date and place) does it (decided 2026-12-03)."""
+    `fallback` (`kirtan_tail`) does it (decided 2026-12-03)."""
     verse = find_verse(class_what or "")
     if verse and verse.numbers:
         return f"{mantra}{SEPARATOR}Class on {verse.readable}"
@@ -58,21 +79,25 @@ def kirtan_title(mantra: str, class_what: str | None, fallback: str | None = Non
 
 
 def kirtan_recording_title(proposal: Any, ref: Any, event_hint: str | None = None) -> str | None:
-    """`Kirtan - Janmastami 2015 Ljubljana`: the title of a kirtan recording without a verse
+    """`Kirtan - Janmastami 2015, Ljubljana`: the title of a kirtan recording without a verse
     (decided 2026-12-03). The type alone (`Kirtan`) would be the same title on every kirtan, so
     the event, the year and the place follow it. The event is the words of the WHAT that are not
-    the type (`Radhastami-Bhajanas`), else `event_hint` (the category a kirtan recording had
-    before it was filed under Kirtan); without an event the date is used. None when the
-    recording is not a kirtan recording, has a verse, or has a title of its own (a matched
-    row's title counts, unless it is only the type)."""
+    the type (`Radhastami-Bhajanas`), else the event a parent folder names (`JANMASTAMI
+    LJUBLJANA 2015`), else `event_hint` (the category a kirtan recording had before it was
+    filed under Kirtan); without an event the date is used. None when the recording is not a
+    kirtan recording, has a verse, or has a title of its own (a matched row's title counts,
+    unless it is only the type, or the date title the portal wrote)."""
     category = getattr(proposal, "category", None)
     if not ref.matcher.is_kirtan(category) or getattr(proposal, "verse_tag", None):
         return None
     what = getattr(proposal, "what", None) or ""
     title = getattr(proposal, "title", None)
+    when = str(getattr(proposal, "when", "") or "")
+    place = getattr(proposal, "place_name", None) or getattr(proposal, "place", None)
     if not (
         is_placeholder_title(title, getattr(proposal, "original_path", None), ref.matcher)
         or (title or "").strip() == (title_from_what(what) or "")
+        or is_dated_title(title, category, when, place, getattr(proposal, "cc", None))
     ):
         return None  # a person's title stands
     if find_verse(what):
@@ -83,15 +108,10 @@ def kirtan_recording_title(proposal: Any, ref: Any, event_hint: str | None = Non
         if hit and hit.category.kind == "kirtan":
             continue
         words.append(word)
-    event = " ".join(words)
+    event = " ".join(words) or getattr(proposal, "event", None)
     if not event and event_hint and not ref.matcher.is_kirtan(event_hint):
-        event = event_hint.replace("-", " ")
-    when = str(getattr(proposal, "when", "") or "")
-    year = when[:4] if when[:4].isdigit() else ""
-    place = str(getattr(proposal, "place_name", None) or getattr(proposal, "place", "") or "")
-    place = re.sub(r"^ISKCON-", "", place).replace("-", " ").strip()
-    parts = [event, year, place] if event else [when if year else "", place]
-    tail = " ".join(p for p in parts if p and "YYYY" not in p)
+        event = event_hint
+    tail = kirtan_tail(when, place, event)
     return f"{category}{SEPARATOR}{tail}" if tail else None
 
 

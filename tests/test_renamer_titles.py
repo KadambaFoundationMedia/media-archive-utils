@@ -109,14 +109,14 @@ def test_kirtan_recording_title_is_distinctive(reference):
     p.category, p.what, p.title = "Kirtan", "Kirtan", "Kirtan"
     p.when, p.place_name = "2015-09-05", "ISKCON-Ljubljana"
     # no event known: date and place
-    assert kirtan_recording_title(p, reference) == "Kirtan - 2015-09-05 Ljubljana"
+    assert kirtan_recording_title(p, reference) == "Kirtan - 2015-09-05, Ljubljana"
     # event from the category the recording had before
     assert (
-        kirtan_recording_title(p, reference, "Janmastami") == "Kirtan - Janmastami 2015 Ljubljana"
+        kirtan_recording_title(p, reference, "Janmastami") == "Kirtan - Janmastami 2015, Ljubljana"
     )
     # event from the WHAT words
     p.what, p.title = "Janmastami-Bhajanas", "Janmastami Bhajanas"
-    assert kirtan_recording_title(p, reference) == "Kirtan - Janmastami 2015 Ljubljana"
+    assert kirtan_recording_title(p, reference) == "Kirtan - Janmastami 2015, Ljubljana"
     # a person's title and a verse are left alone
     p.title = "My own title"
     assert kirtan_recording_title(p, reference) is None
@@ -136,7 +136,61 @@ def test_row_with_bare_kirtan_title_gets_the_distinctive_one(reference):
     p = _proposal()
     p.category, p.what, p.title, p.baserow_row_id = "Kirtan", "Kirtan", "Kirtan", 5
     p.when, p.place_name = "2015-09-05", "ISKCON-Ljubljana"
-    assert kirtan_recording_title(p, reference) == "Kirtan - 2015-09-05 Ljubljana"
+    assert kirtan_recording_title(p, reference) == "Kirtan - 2015-09-05, Ljubljana"
+
+
+def test_the_folder_event_beats_the_date(reference, settings):
+    """Edwin, 2026-12-03: recordings in `JANMASTAMI LJUBLJANA 2015` are from around that
+    festival, so the title names it, also for the day after."""
+    from mam.tools.renamer.resolve import Resolver
+
+    folder = settings.media_sample_files_path / "JANMASTAMI  LJUBLANA 2015"
+    folder.mkdir(parents=True)
+    path = folder / "150906_kirtan.mp3"
+    path.write_bytes(b"x")
+    p = Resolver(reference, [settings.media_sample_files_path]).propose(path)
+    assert p.event == "Janmastami"
+    assert p.title.startswith("Kirtan - Janmastami 2015")
+
+
+def test_a_general_folder_is_no_event(reference, settings):
+    from mam.tools.renamer.resolve import Resolver
+
+    folder = settings.media_sample_files_path / "Lectures"
+    folder.mkdir(parents=True)
+    path = folder / "150906_kirtan.mp3"
+    path.write_bytes(b"x")
+    assert Resolver(reference, [settings.media_sample_files_path]).propose(path).event is None
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        "Kirtan - 2015-09-06 Ljubljana",
+        "Kirtan - 2015-09-06, Ljubljana",
+        "Kirtan - 2015-09-06 Ljubljana si",
+    ],
+)
+def test_a_date_title_the_portal_wrote_gets_the_event(reference, old):
+    from mam.tools.renamer.titles import kirtan_recording_title
+
+    p = _proposal()
+    p.category, p.what, p.title, p.event = "Kirtan", "Kirtan", old, "Janmastami"
+    p.when, p.place_name, p.cc = "2015-09-06", "ISKCON-Ljubljana", "si"
+    assert kirtan_recording_title(p, reference) == "Kirtan - Janmastami 2015, Ljubljana"
+    p.title = "Kirtan - 2015-09-06 evening by the lake"  # a person's
+    assert kirtan_recording_title(p, reference) is None
+
+
+def test_kirtan_tail():
+    from mam.tools.renamer.titles import kirtan_tail
+
+    assert kirtan_tail("2015-09-06", "ISKCON-Ljubljana", "Vyasa-puja") == (
+        "Vyasa puja 2015, Ljubljana"
+    )
+    assert kirtan_tail("2015-09-06", "ISKCON-Ljubljana") == "2015-09-06, Ljubljana"
+    assert kirtan_tail("YYYY-MM-DD", None, "Janmastami") == "Janmastami"
+    assert kirtan_tail("2015-MM-DD", "Ljubljana") == "Ljubljana"
 
 
 def test_split_kirtan_without_verse_has_date_and_place():
