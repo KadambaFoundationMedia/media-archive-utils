@@ -529,8 +529,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
         other_wav = masters.find_companion(ctx.session, record, current_original(record))
     old_category = proposal.category
     kirtan_only = apply_recording_kind(proposal, record, res.ref)
-    if kirtan_only:
-        apply_kirtan_title(proposal, res.ref, old_category)
+    apply_kirtan_title(proposal, res.ref, old_category if kirtan_only else None)
     # With a kirtan recording the folder comes from the Kirtan category, not from the WHAT.
     folder_what = None if kirtan_only else proposal.what
     # Release the session before helpers write through their own sessions (SQLite locking).

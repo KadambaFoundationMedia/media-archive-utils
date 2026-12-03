@@ -37,12 +37,23 @@ def title_from_what(what: str | None) -> str | None:
     return what.replace("-", " ")
 
 
-def kirtan_title(mantra: str, class_what: str | None) -> str:
+def date_place(when: str | None, place: str | None) -> str:
+    """`2015-09-05 Ljubljana`: what tells two recordings of one kind apart without an event."""
+    when = (when or "").strip()
+    when = "" if not when[:4].isdigit() or "YYYY" in when else when
+    place = re.sub(r"^ISKCON-", "", (place or "").strip()).replace("-", " ").strip()
+    return " ".join(p for p in (when, place) if p)
+
+
+def kirtan_title(mantra: str, class_what: str | None, fallback: str | None = None) -> str:
     """`Jaya-radha-madhava - Class on SB 3.6.6`: the mantra alone would be the same title on
-    every kirtan, so the title says which class it was sung before."""
+    every kirtan, so the title says which class it was sung before. Without a verse the
+    `fallback` (date and place) does it (decided 2026-12-03)."""
     verse = find_verse(class_what or "")
     if verse and verse.numbers:
         return f"{mantra}{SEPARATOR}Class on {verse.readable}"
+    if fallback:
+        return f"{mantra}{SEPARATOR}{fallback}"
     return mantra
 
 
@@ -52,11 +63,10 @@ def kirtan_recording_title(proposal: Any, ref: Any, event_hint: str | None = Non
     the event, the year and the place follow it. The event is the words of the WHAT that are not
     the type (`Radhastami-Bhajanas`), else `event_hint` (the category a kirtan recording had
     before it was filed under Kirtan); without an event the date is used. None when the
-    recording is not a kirtan recording, has a verse, or has a row of its own to say its title."""
+    recording is not a kirtan recording, has a verse, or has a title of its own (a matched row's title counts, unless it is
+    only the type)."""
     category = getattr(proposal, "category", None)
     if not ref.matcher.is_kirtan(category) or getattr(proposal, "verse_tag", None):
-        return None
-    if getattr(proposal, "baserow_row_id", None):
         return None
     what = getattr(proposal, "what", None) or ""
     title = getattr(proposal, "title", None)
@@ -105,6 +115,8 @@ def is_generic_title(old: Any, matcher: Any) -> bool:
         # `SB 3.6.6 ...` or `... SB 3.6.6`: look at what is left around the verse
         text = (text[: verse.start] + " " + text[verse.end :]).strip()
     words = [w for w in re.split(r"[\s\-_,/]+", text) if w]
+    if matcher is not None and matcher.is_kirtan("-".join(words)) and not verse:
+        return True  # only the kirtan type (`Kirtan`, `Jaya-radha-madhava`): says nothing yet
     stripped = strip_combination("-".join(words), matcher)
     if stripped is not None:
         words = [w for w in stripped.split("-") if w]
