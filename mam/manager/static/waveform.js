@@ -71,6 +71,54 @@
     return out;
   }
 
+  // one waveform, the same on every page: wavesurfer.js with the regions and hover plugins
+  function createWave(container, fileId, data, zoom) {
+    const style = getComputedStyle(document.documentElement);
+    const dark = document.documentElement.getAttribute("data-bs-theme") === "dark";
+    const regions = WaveSurfer.Regions.create();
+    // the time under the mouse, so a place in the waveform can be read off before clicking it
+    const plugins = [regions];
+    if (WaveSurfer.Hover) {
+      plugins.push(
+        WaveSurfer.Hover.create({
+          lineColor: dark ? "#D0BCFF" : "#6750A4",
+          lineWidth: 1,
+          labelBackground: dark ? "#36343B" : "#E6E0E9",
+          labelColor: dark ? "#E6E0E9" : "#1D1B20",
+          labelSize: "12px",
+          formatTimeCallback: formatTime,
+        })
+      );
+    }
+    const ws = WaveSurfer.create({
+      container: container,
+      url: "/files/" + fileId + "/waveform/audio",
+      peaks: [decodePeaks(data.peaks)],
+      duration: data.duration,
+      height: 150,
+      normalize: true,
+      minPxPerSec: zoom,
+      waveColor: dark ? "#938F99" : "#79747E",
+      progressColor: dark ? "#D0BCFF" : "#6750A4",
+      cursorColor: dark ? "#F2B8B5" : "#B3261E",
+      cursorWidth: 2,
+      autoScroll: true,
+      autoCenter: false,
+      dragToSeek: false,
+      plugins,
+    });
+    return { ws, regions };
+  }
+
+  async function loadPeaks(fileId) {
+    const response = await fetch("/files/" + fileId + "/waveform/peaks");
+    if (!response.ok) throw new Error((await response.text()) || response.statusText);
+    return response.json();
+  }
+
+  // shared with the class trimmer's editor (trimmer.js)
+  window.mamWave = { formatTime, parseTime, copyText, rgba, createWave, loadPeaks };
+
   document.addEventListener("alpine:init", () => {
     Alpine.data("cutEditor", (cfg) => ({
       cut: cfg.cut,
@@ -97,9 +145,7 @@
 
       async init() {
         try {
-          const response = await fetch("/files/" + cfg.fileId + "/waveform/peaks");
-          if (!response.ok) throw new Error((await response.text()) || response.statusText);
-          const data = await response.json();
+          const data = await loadPeaks(cfg.fileId);
           this.duration = data.duration;
           this._build(data);
         } catch (err) {
@@ -109,40 +155,7 @@
       },
 
       _build(data) {
-        const style = getComputedStyle(document.documentElement);
-        const dark = document.documentElement.getAttribute("data-bs-theme") === "dark";
-        const regions = WaveSurfer.Regions.create();
-        // the time under the mouse, so a place in the waveform can be read off before clicking it
-        const plugins = [regions];
-        if (WaveSurfer.Hover) {
-          plugins.push(
-            WaveSurfer.Hover.create({
-              lineColor: dark ? "#D0BCFF" : "#6750A4",
-              lineWidth: 1,
-              labelBackground: dark ? "#36343B" : "#E6E0E9",
-              labelColor: dark ? "#E6E0E9" : "#1D1B20",
-              labelSize: "12px",
-              formatTimeCallback: formatTime,
-            })
-          );
-        }
-        const ws = WaveSurfer.create({
-          container: this.$refs.wave,
-          url: "/files/" + cfg.fileId + "/waveform/audio",
-          peaks: [decodePeaks(data.peaks)],
-          duration: data.duration,
-          height: 150,
-          normalize: true,
-          minPxPerSec: this.zoomLevel,
-          waveColor: dark ? "#938F99" : "#79747E",
-          progressColor: dark ? "#D0BCFF" : "#6750A4",
-          cursorColor: dark ? "#F2B8B5" : "#B3261E",
-          cursorWidth: 2,
-          autoScroll: true,
-          autoCenter: false,
-          dragToSeek: false,
-          plugins,
-        });
+        const { ws, regions } = createWave(this.$refs.wave, cfg.fileId, data, this.zoomLevel);
         this._ws = ws;
         this._regions = regions;
         ws.on("timeupdate", (t) => {

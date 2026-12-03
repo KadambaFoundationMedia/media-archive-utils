@@ -548,6 +548,8 @@ def create_app(start_queue: bool = True) -> FastAPI:
                     if proposal.get("class_start") is not None
                     else "",
                 }
+            if review and review.tool == "class-trimmer":
+                splitter = {"keep_color": _region_colors(record, proposal)["class"]}
             verse_links = _verse_links(record)
             from mam.tools.content_discoverer.tool import stored_results
 

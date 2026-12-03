@@ -7,10 +7,7 @@
 {% else %}
 {% set editor_cfg = {"fileId": f.id, "review": false, "cut": none, "kirtanStart": 0, "mantra": none, "colors": {}} %}
 {% endif %}
-<script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7.8.6/dist/wavesurfer.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7.8.6/dist/plugins/regions.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7.8.6/dist/plugins/hover.min.js"></script>
-<script src="/static/waveform.js?v={{ asset_version() }}"></script>
+{% include "_wave_scripts.html" %}
 <div class="mb-3" x-data='cutEditor({{ editor_cfg | tojson }})' @keydown.window="seekKey($event)">
   <div class="card mb-3">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
