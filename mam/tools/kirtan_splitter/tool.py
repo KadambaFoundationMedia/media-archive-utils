@@ -24,6 +24,7 @@ from mam.helpers.local_db import models as m
 from mam.helpers.local_db.hashing import fingerprint, sha256
 from mam.helpers.local_db.repo import record_event, register_derived, set_status
 from mam.helpers.progress import check_cancelled, report, uninterruptible
+from mam.helpers.timecode import parse_time
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.statuses import SPLITTER_CLASS, SPLITTER_KIRTAN, SPLITTER_NOT_SPLIT, SPLITTER_SPLIT
 from mam.tools.kirtan_splitter import phrases
@@ -35,19 +36,6 @@ from mam.tools.renamer.titles import date_place, kirtan_title
 log = logging.getLogger(__name__)
 TOOL = "kirtan-splitter"
 TOLERANCE_S = 1.5  # SPEC.md section 9
-
-
-# ------------------------------------------------------------------ timestamps
-def parse_time(text: str) -> float:
-    """'28:13.048', '1:02:03' or '1693.05' (seconds) to seconds."""
-    text = text.strip().replace(",", ".")
-    if not re.fullmatch(r"\d+(:\d{1,2}){0,2}(\.\d+)?", text):
-        raise MamError(f"'{text}' is not a time. Use minutes:seconds, e.g. 28:13.048")
-    parts = [float(p) for p in text.split(":")]
-    seconds = 0.0
-    for p in parts:
-        seconds = seconds * 60 + p
-    return seconds
 
 
 # --------------------------------------------------------------------- the job

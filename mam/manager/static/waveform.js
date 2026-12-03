@@ -20,16 +20,35 @@
   }
 
   function parseTime(text) {
-    // "28:13.048", "1:02:03" or "90.5" -> seconds; null when it is not a time
-    const parts = String(text || "").trim().split(":");
-    if (!parts[0] || parts.length > 3) return null;
-    let seconds = 0;
-    for (const part of parts) {
-      const n = Number(part);
-      if (!isFinite(n) || n < 0 || part.trim() === "") return null;
-      seconds = seconds * 60 + n;
+    // the same rules as the server (mam/helpers/timecode.py): "28:13.048", "00:28:13.048",
+    // "00:28:13:048" or "90.5" -> seconds; null for anything else
+    let cleaned = String(text || "").trim().replace(/,/g, ".");
+    const colonMs = cleaned.match(/^(\d+(?::\d{1,2}){1,2}):(\d{3})$/);
+    if (colonMs) cleaned = colonMs[1] + "." + colonMs[2];
+    if (!/^\d+(?::\d{1,2}){0,2}(?:\.\d+)?$/.test(cleaned)) return null;
+    const parts = cleaned.split(":").map(Number);
+    if (parts.slice(1).some((p) => p >= 60)) return null;
+    return parts.reduce((total, p) => total * 60 + p, 0);
+  }
+
+  function copyText(text) {
+    // the clipboard API where the browser allows it, else the old copy command
+    const fallback = () => {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      const done = document.execCommand("copy");
+      area.remove();
+      return done ? Promise.resolve() : Promise.reject(new Error("copy refused"));
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).catch(fallback);
     }
-    return seconds;
+    return fallback();
   }
 
   function rgba(hex, alpha) {
@@ -62,6 +81,8 @@
       error: "",
       playing: false,
       now: 0,
+      copied: false,
+      cutProblem: "",
       zoomLevel: 4,
       mantra: cfg.mantra,
       review: !!cfg.review, // a Kirtan splitter review: the cut can be set; else the player only plays
@@ -131,6 +152,8 @@
             ws.pause();
           }
         });
+        ws.on("interaction", (t) => (this.now = t));
+        ws.on("seeking", (t) => (this.now = t));
         ws.on("play", () => (this.playing = true));
         ws.on("pause", () => (this.playing = false));
         ws.on("error", (err) => {
@@ -204,9 +227,11 @@
       typed() {
         const t = parseTime(this.cutText);
         if (t === null) {
+          this.cutProblem = "'" + this.cutText + "' is not a time. Use hh:mm:ss.mmm.";
           this.cutText = this.cut == null ? "" : formatTime(this.cut);
           return;
         }
+        this.cutProblem = "";
         this.setCut(t);
         this.audition();
       },
@@ -215,6 +240,17 @@
         if (this.cut == null) return;
         this.setCut(this.cut + delta);
         this.audition();
+      },
+
+      // the playhead's time, in the form the time fields take
+      copyTime() {
+        if (!this._ws) return;
+        this.now = this._ws.getCurrentTime();
+        copyText(formatTime(this.now)).then(() => {
+          this.copied = true;
+          clearTimeout(this._copiedTimer);
+          this._copiedTimer = setTimeout(() => (this.copied = false), 1500);
+        }).catch(() => window.prompt("Copy the time:", formatTime(this.now)));
       },
 
       cutHere() {

@@ -373,3 +373,74 @@ def test_a_wav_recording_without_an_mp3_is_trimmed_and_restored(prepared):
     with session_scope() as s:
         trimmer.undo_trim(s, s.get(m.MediaFile, rid))
     assert abs(probe(wav).duration - before) < 0.5
+
+
+def _pending(prepared):
+    rid, copy = prepared
+    with session_scope() as s:  # the announcement was not heard: the result waits
+        s.get(m.MediaFile, rid).meta = {"class_discoverer": {}}
+    run(rid)
+    with session_scope() as s:
+        review = s.scalar(select(m.Review).where(m.Review.tool == "class-trimmer"))
+        return copy, review.id, [Section.from_dict(x) for x in review.proposal["sections"]]
+
+
+def _decide(review_id, sections, **kwargs):
+    with session_scope() as s:
+        review = s.get(m.Review, review_id)
+        return trimmer.decide_review(
+            s, review, sections=sections, operator="t", note=None, **kwargs
+        )
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda s: setattr(s[0], "end", s[0].end + 20), "does not start where"),
+        (lambda s: setattr(s[1], "start", s[1].start + 20), "does not start where"),
+        (lambda s: setattr(s[0], "start", 1.0), "first section"),
+        (lambda s: setattr(s[-1], "end", s[-1].end - 20), "last section"),
+    ],
+)
+def test_an_approval_with_a_hole_or_overlap_cuts_nothing(prepared, edit, message):
+    copy, review_id, sections = _pending(prepared)
+    assert len(sections) > 1
+    before = sha256(copy)
+    edit(sections)
+    with pytest.raises(MamError, match=message):
+        _decide(review_id, sections)
+    assert sha256(copy) == before
+    with session_scope() as s:
+        assert s.get(m.Review, review_id).outcome == "pending"
+
+
+def test_cutting_more_than_half_by_hand_needs_a_tick(prepared):
+    copy, review_id, _ = _pending(prepared)
+    sections = [Section(0, 250, "ambience", False), Section(250, probe(copy).duration,
+                "recording", True)]  # fmt: skip
+    before = sha256(copy)
+    with pytest.raises(MamError, match="more than half"):
+        _decide(review_id, sections)
+    assert sha256(copy) == before
+    assert "Approved" in _decide(review_id, sections, cut_much=True)
+    assert probe(copy).duration < 60
+
+
+def test_the_form_accepts_a_colon_before_the_milliseconds(prepared, reference, no_baserow):
+    from fastapi.testclient import TestClient
+
+    from mam.manager.app import create_app
+
+    copy, review_id, _ = _pending(prepared)
+    duration = probe(copy).duration
+    data = {
+        "action": "trim",
+        "label": ["ambience", "recording"],
+        "start": ["00:00:00.000", "00:00:31:576"],
+        "end": ["00:00:31:575", trimmer.format_time(duration)],
+        "keep": ["1"],
+    }
+    with TestClient(create_app(start_queue=False)) as client:
+        done = client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
+    assert done.status_code == 303 and "error" not in done.headers["location"]
+    assert probe(copy).duration == pytest.approx(duration - 31.575, abs=1.0)

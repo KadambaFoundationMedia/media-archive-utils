@@ -30,6 +30,7 @@ from mam.helpers.local_db import models as m
 from mam.helpers.local_db.hashing import fingerprint, sha256
 from mam.helpers.local_db.repo import record_event, set_status
 from mam.helpers.progress import report, uninterruptible
+from mam.helpers.timecode import parse_time
 from mam.helpers.transcriber import (
     Transcript,
     load_transcript,
@@ -65,19 +66,6 @@ def format_time(seconds: float) -> str:
     minutes, ms = divmod(ms, 60_000)
     s, ms = divmod(ms, 1000)
     return f"{h:02d}:{minutes:02d}:{s:02d}.{ms:03d}"
-
-
-def parse_time(text: str) -> float:
-    """`hh:mm:ss.mmm`, `mm:ss` or seconds."""
-    text = text.strip()
-    try:
-        parts = [float(p) for p in text.split(":")]
-    except ValueError as exc:
-        raise MamError(f"'{text}' is not a time (use hh:mm:ss.mmm)") from exc
-    seconds = 0.0
-    for part in parts:
-        seconds = seconds * 60 + part
-    return seconds
 
 
 # ------------------------------------------------------------------ the input
@@ -657,6 +645,38 @@ def sections_from_form(
     return out
 
 
+CONTIGUOUS_S = 0.05  # neighbouring rows of the review form must meet this closely
+MUCH_SHARE = 0.5  # a hand edit that cuts more than this needs a tick
+
+
+def edit_problems(
+    sections: list[Section], original: list[Section], duration: float, *, cut_much: bool
+) -> list[str]:
+    """What is wrong with the sections a person approves. The rows cover the recording from
+    the first to the last without holes: a hole would be cut away without anyone seeing it."""
+    problems = validate(sections, duration)
+    for a, b in zip(sections, sections[1:], strict=False):
+        if abs(b.start - a.end) > CONTIGUOUS_S:
+            problems.append(
+                f"'{LABELS[b.label]}' does not start where '{LABELS[a.label]}' ends "
+                f"({format_time(b.start)} and {format_time(a.end)})"
+            )
+    if sections[0].start > original[0].start + CONTIGUOUS_S:
+        problems.append(f"The first section must start at {format_time(original[0].start)}")
+    if sections[-1].end < original[-1].end - CONTIGUOUS_S:
+        problems.append(f"The last section must end at {format_time(original[-1].end)}")
+    if problems:
+        return problems
+    cut = duration - sum(b - a for a, b in keep_ranges(sections))
+    proposed = duration - sum(b - a for a, b in keep_ranges(original))
+    if not cut_much and cut > duration * MUCH_SHARE and cut > proposed + 1.0:
+        problems.append(
+            f"These times would cut more than half of the recording ({format_time(cut)} of "
+            f"{format_time(duration)}). Check them, or tick 'Cut more than half' to go ahead"
+        )
+    return problems
+
+
 def decide_review(
     session: Session,
     review: m.Review,
@@ -664,12 +684,22 @@ def decide_review(
     sections: list[Section] | None,
     operator: str,
     note: str | None,
+    cut_much: bool = False,
 ) -> str:
     """Approve the (possibly edited) sections and trim, or approve with no trim (`None`)."""
     settings = get_settings()
     record = session.get(m.MediaFile, review.media_file_id)
     proposal = review.proposal
     audio = Path(proposal.get("audio") or source_audio(record, dry_run=False))
+    if sections is not None:
+        problems = edit_problems(
+            sections,
+            [Section.from_dict(x) for x in proposal["sections"]],
+            probe(audio).duration,
+            cut_much=cut_much,
+        )
+        if problems:
+            raise MamError("Nothing was cut. " + "; ".join(problems))
     review.operator, review.note, review.decided_at = operator, note, datetime.now(UTC)
     if sections is None:
         review.outcome = "edited"
