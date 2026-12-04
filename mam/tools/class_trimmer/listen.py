@@ -226,7 +226,7 @@ def transcribe_pieces(
     first_index: int = 0,
     spans: list[tuple[float, float]] | None = None,
     known: dict[tuple[float, float], Piece] | None = None,
-    total: int | None = None,
+    tell: Callable[[int], None] | None = None,
 ) -> Heard:
     """Transcribe each utterance of `window` (or each of `spans`) with `hear(index, start,
     end)`, which answers like Whisper with times relative to `start`."""
@@ -234,6 +234,8 @@ def transcribe_pieces(
     pieces = []
     for n, (a, b) in enumerate(spans):
         check_cancelled()
+        if tell:
+            tell(first_index + n)
         if known and _key(a, b) in known:
             pieces.append(known[_key(a, b)])
             continue
@@ -251,8 +253,6 @@ def transcribe_pieces(
                 if text:
                     words += spread_words(text, start + seg["start"], start + seg["end"])
         pieces.append(Piece(a, b, words))
-        if (first_index + n) % 10 == 0:
-            report(f"Listening to the edges: piece {first_index + n + 1} of {total or len(spans)}")
     return Heard(window, pieces)
 
 
@@ -263,6 +263,7 @@ def transcribe(
     *,
     wanted: list[tuple[float, float]] | None = None,
     known: dict[tuple[float, float], Piece] | None = None,
+    progress: tuple[float, float] | None = None,
 ) -> list[Heard]:
     """Listen within `scans`: everything, or only the pieces that touch a `wanted` stretch.
     The pauses are found over the whole scan either way, so a piece is the same piece."""
@@ -275,13 +276,32 @@ def transcribe(
             inside = [(max(a, lo), min(b, hi)) for a, b in wanted if b > lo and a < hi]
             groups += cover(spans, inside)
     total = sum(len(spans) for _, spans in groups)
+    # the live progress counts the opening and the end apart
+    closing = max(0.0, len(samples) / SR - END_S) - 1.0
+    parts = ["the end" if w[0] >= closing > 0 else "the opening" for w, _ in groups]
+    counts = {name: 0 for name in parts}
+    for name, (_, spans) in zip(parts, groups, strict=True):
+        counts[name] += len(spans)
+    done = {name: 0 for name in parts}
+
+    def telling(name: str) -> Callable[[int], None]:
+        def tell(index: int) -> None:
+            done[name] += 1
+            fraction = None
+            if progress:
+                fraction = progress[0] + (progress[1] - progress[0]) * index / max(1, total)
+            report(f"Listening to {name} {done[name]}/{counts[name]}", fraction)
+
+        return tell
+
     out, index = [], 0
-    for window, spans in groups:
+    for name, (window, spans) in zip(parts, groups, strict=True):
         out.append(
             transcribe_pieces(
-                samples, window, hear, first_index=index, spans=spans, known=known, total=total
+                samples, window, hear, first_index=index, spans=spans, known=known,
+                tell=telling(name),
             )
-        )
+        )  # fmt: skip
         index += len(spans)
     return out
 
@@ -307,12 +327,14 @@ def listen(
     *,
     wanted: list[tuple[float, float]] | None = None,
     known: dict[tuple[float, float], Piece] | None = None,
+    progress: tuple[float, float] | None = None,
 ) -> list[Heard]:
     """Transcribe pieces within `spans` (all, or those touching `wanted`), with mlx-whisper or
     whisper.cpp."""
     from mam.helpers.transcriber.backends import _cpp_fallback_for, pick_backend
     from mam.helpers.transcriber.mlx_runner import REPAIR_OPTIONS, MlxRunner
 
+    report("Reading the audio to listen to", progress[0] if progress else None)
     samples = decode(audio)
     timeout = float(settings.transcribe_chunk_timeout_s)
     runner = None
@@ -343,7 +365,7 @@ def listen(
             return chunk(start, end)
 
     try:
-        return transcribe(samples, spans, hear, wanted=wanted, known=known)
+        return transcribe(samples, spans, hear, wanted=wanted, known=known, progress=progress)
     finally:
         if runner is not None:
             runner.stop()

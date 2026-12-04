@@ -56,6 +56,34 @@ class ToolSpec:
     sets_status: bool = True  # read-only checks leave the processing status alone
     first_step: str | None = None  # a hidden tool that runs first, on its own pool
     hidden: bool = False  # a step of another tool: not in the action menu
+    # An approved review (or Undo trim) applied in the background: the tool it belongs to. While
+    # such a job is queued or running the file is locked, and a failed or stopped one gives the
+    # file back the status it had (queue.py).
+    applies: str | None = None
+
+
+def _split_approval(ctx: JobContext) -> ToolOutcome:
+    from mam.tools.kirtan_splitter.tool import run_split_approval
+
+    return run_split_approval(ctx)
+
+
+def _trim_approval(ctx: JobContext) -> ToolOutcome:
+    from mam.tools.class_trimmer.tool import run_trim_approval
+
+    return run_trim_approval(ctx)
+
+
+def _trim_undo(ctx: JobContext) -> ToolOutcome:
+    from mam.tools.class_trimmer.tool import run_trim_undo
+
+    return run_trim_undo(ctx)
+
+
+def _apply_step(name: str, label: str, run, tool: str, description: str) -> ToolSpec:
+    """A hidden job on the "edit" pool: a person waits for it, so it never queues behind
+    transcriptions or a batch."""
+    return ToolSpec(name, label, "edit", run, description, hidden=True, applies=tool)
 
 
 def _scan(ctx: JobContext) -> ToolOutcome:
@@ -169,6 +197,27 @@ TOOLS: dict[str, ToolSpec] = {
         "ml",  # it listens to the opening again with the transcription model
         _class_trimmer,
         "Trim the class to the editing standard (ambience, mantra, repeats)",
+    ),
+    "kirtan-split-approval": _apply_step(
+        "kirtan-split-approval",
+        "Kirtan splitter",
+        _split_approval,
+        "kirtan-splitter",
+        "Cut an approved split",
+    ),
+    "class-trim-approval": _apply_step(
+        "class-trim-approval",
+        "Class trimmer",
+        _trim_approval,
+        "class-trimmer",
+        "Trim a class as approved and raise the audience questions",
+    ),
+    "class-trim-undo": _apply_step(
+        "class-trim-undo",
+        "Class trimmer",
+        _trim_undo,
+        "class-trimmer",
+        "Put the untrimmed copy back",
     ),
     "scan": ToolSpec(
         "scan",

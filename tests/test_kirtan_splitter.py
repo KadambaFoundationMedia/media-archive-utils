@@ -29,7 +29,7 @@ from mam.tools.kirtan_splitter.features import (
     sound_profile,
     speech_profile,
 )
-from tests.conftest import make_tone
+from tests.conftest import make_tone, run_approvals
 
 CLASS_S = 200  # a class has at least 3 minutes of speech (detect.MIN_CLASS_S)
 
@@ -775,10 +775,50 @@ def test_review_page_and_approval_through_the_portal(prepared):
             follow_redirects=False,
         )
         assert done.status_code == 303
+        assert probe(copy).duration > 299, "nothing is cut inside the request"
+        assert "changing this file in the background" in client.get(f"/details/{rid}").text
+        assert run_approvals()
     with session_scope() as s:
         review = s.get(m.Review, review_id)
         assert review.outcome == "approved" and review.final["split_at"] == 190
     assert probe(copy).duration == pytest.approx(300 - 190, abs=0.5)
+    with session_scope() as s:
+        assert s.get(m.MediaFile, rid).status == "Splitter: Done"
+
+
+def test_an_approved_split_continues_the_pipeline_and_a_failed_one_waits(prepared, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from mam.manager.app import create_app
+
+    rid, copy = prepared(SURE, steady=True)
+    run(rid)
+    with session_scope() as s:
+        review_id = s.scalars(select(m.Review)).one().id
+        s.add(m.Job(media_file_id=rid, tool="kirtan-splitter", pool="cpu", pipeline=True,
+                    dry_run=False, state="done"))  # fmt: skip
+    data = {"action": "approve", "split_at": "3:10", "mantra": "Jaya-radha-madhava"}
+    before = copy.stat().st_size
+
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+
+    with TestClient(create_app(start_queue=False)) as client:
+        client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
+        with monkeypatch.context() as patch:
+            patch.setattr(splitter, "stream_cut", broken)
+            run_approvals()
+        with session_scope() as s:
+            assert s.get(m.Review, review_id).outcome == "pending"
+            assert s.get(m.MediaFile, rid).status != "Queued"
+        assert copy.stat().st_size == before
+        assert "00:03:10.000" in client.get(f"/details/{rid}").text
+        client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
+        run_approvals()
+    with session_scope() as s:
+        assert s.get(m.Review, review_id).outcome == "approved"
+        queued = s.scalars(select(m.Job.tool).where(m.Job.state == "queued")).all()
+    assert "class-loudness" in queued
 
 
 def test_the_waveform_endpoints_and_page(prepared):

@@ -35,7 +35,8 @@ from mam.statuses import PROCESSING, QUEUED, is_busy
 
 log = logging.getLogger(__name__)
 
-POOLS = ("ml", "cpu", "io")
+POOLS = ("ml", "cpu", "io", "edit")
+APPLY_TOOLS = tuple(name for name, spec in TOOLS.items() if spec.applies)
 
 
 def now() -> datetime:
@@ -113,6 +114,37 @@ def enqueue(
     return count
 
 
+def applying(session: Session, file_id: int) -> str | None:
+    """The label of the tool whose approved change to this file is queued or being applied. The
+    file is locked meanwhile: no run, save, undo or decision starts on it."""
+    tool = session.scalar(
+        select(m.Job.tool)
+        .where(
+            m.Job.media_file_id == file_id,
+            m.Job.tool.in_(APPLY_TOOLS),
+            m.Job.state.in_(("queued", "running")),
+        )
+        .limit(1)
+    )
+    return TOOLS[tool].label if tool else None
+
+
+def changing(session: Session, file_id: int) -> str | None:
+    """The label of a job that is queued or running on this file and may change it."""
+    tool = session.scalar(
+        select(m.Job.tool)
+        .where(
+            m.Job.media_file_id == file_id,
+            m.Job.dry_run.is_(False),
+            m.Job.state.in_(("queued", "running")),
+        )
+        .limit(1)
+    )
+    if tool is None:
+        return None
+    return TOOLS[tool].label if tool in TOOLS else tool
+
+
 def review_blocking(session: Session, file_id: int, tool: str) -> str | None:
     """The label of an earlier pipeline tool whose review of this file is still open, if any.
     Only tools after the first one wait; a tool outside the pipeline never does."""
@@ -178,6 +210,7 @@ class JobQueue:
             "ml": pool_settings.workers_ml,
             "cpu": pool_settings.workers_cpu,
             "io": pool_settings.workers_io,
+            "edit": 1,  # approved cuts, one at a time
         }
         for pool, size in sizes.items():
             for i in range(max(1, size)):
@@ -372,9 +405,14 @@ class JobQueue:
                     job.error = f"{exc}\n\n{traceback.format_exc()[-3000:]}"
                     if job.media_file_id and spec.sets_status and not dry_run:
                         record = session.get(m.MediaFile, job.media_file_id)
-                        set_status(
-                            session, record, status_for(spec.label, "failed"), tool, str(exc)
+                        # an approval that could not be applied changed nothing: the file goes
+                        # back to where it was (its review is still open)
+                        status = (
+                            stable_status(session, record)
+                            if spec.applies
+                            else status_for(spec.label, "failed")
                         )
+                        set_status(session, record, status, tool, str(exc))
             return
 
         clear_cancel(job_id)
@@ -391,7 +429,7 @@ class JobQueue:
             and not dry_run
             and (outcome.state == "done" or outcome.data.get("continue_pipeline"))
         ):
-            following = next_in_pipeline(tool)
+            following = next_in_pipeline(TOOLS[tool].applies or tool)
             if following:
                 with session_scope() as session:
                     enqueue(session, following, [job.media_file_id], dry_run=False, pipeline=True)

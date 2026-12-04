@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -116,7 +117,14 @@ def check_intervals(intervals: list[Interval], duration: float) -> None:
         last_end = iv.end + iv.ramp
 
 
-def apply_gains(src: Path, dst: Path, intervals: list[Interval], *, dry_run: bool = True) -> Path:
+def apply_gains(
+    src: Path,
+    dst: Path,
+    intervals: list[Interval],
+    *,
+    dry_run: bool = True,
+    on_time: Callable[[float], None] | None = None,
+) -> Path:
     """Re-encode `src` to `dst` with the interval gains (same codec and bitrate)."""
     info = probe(src)
     check_intervals(intervals, info.duration)
@@ -125,5 +133,5 @@ def apply_gains(src: Path, dst: Path, intervals: list[Interval], *, dry_run: boo
     _, enc_args = encoder_args(info)
     assert_writable(dst)
     expr = gain_expression(sorted(intervals, key=lambda i: i.start))
-    _encode(src, dst, f"volume='{expr}':eval=frame", enc_args)
+    _encode(src, dst, f"volume='{expr}':eval=frame", enc_args, on_time)
     return dst

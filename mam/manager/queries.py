@@ -213,8 +213,18 @@ _SHORT_STEPS = (
     ("Measuring and adjusting", "Loudness"),
     ("Transcribing: preparing", "Preparing audio"),
     ("Looking for the verse", "Verse check"),
+    ("Listening to the end for", "Listening"),
     ("Listening", "Listening"),
     ("Cutting", "Cutting"),
+    ("Keeping the untrimmed", "Keeping a copy"),
+    ("Raising the audience", "Raising questions"),
+    ("Checking the new", "Checking"),
+    ("Checking the loudness", "Checking loudness"),
+    ("Checking the untrimmed", "Checking"),
+    ("Correcting the loudness", "Loudness"),
+    ("Replacing the copy", "Replacing"),
+    ("Putting the untrimmed", "Restoring"),
+    ("Saving", "Saving"),
     ("Reading the name", "Reading"),
     ("Copying", "Copying"),
     ("Moving", "Moving"),
@@ -231,6 +241,9 @@ def short_step(step: str | None) -> str:
     match = re.match(r"Transcribing: part (\d+) of (\d+)", step)
     if match:
         return f"Transcribing {match.group(1)}/{match.group(2)}"
+    match = re.match(r"Listening to the (opening|end) (\d+)/(\d+)", step)
+    if match:
+        return f"{match.group(1).title()} {match.group(2)}/{match.group(3)}"
     for prefix, short in _SHORT_STEPS:
         if step.startswith(prefix):
             return short

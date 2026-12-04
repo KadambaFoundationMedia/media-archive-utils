@@ -66,6 +66,18 @@ def category_rows():
     return json.loads((FIXTURES / "category_terms.json").read_text(encoding="utf-8"))
 
 
+def run_approvals() -> list[int]:
+    """Run the queued approval jobs (the "edit" pool), as the portal's worker would."""
+    from mam.manager.queue import JobQueue
+
+    queue = JobQueue()
+    done = []
+    while (job_id := queue.claim("edit")) is not None:
+        queue.execute(job_id)
+        done.append(job_id)
+    return done
+
+
 def make_tone(path: Path, *, seconds: float = 10, volume_db: float = -30, codec_args=None) -> Path:
     """Generate a short test clip with ffmpeg (no real media in the repo)."""
     if shutil.which("ffmpeg") is None:

@@ -18,7 +18,7 @@
       <td>{{ tools[r.tool].label if r.tool in tools else r.tool }}</td>
       <td class="small">{% for line in r.reason.split('\n') %}<div>{{ line }}</div>{% endfor %}</td>
       <td class="small font-monospace text-break">{{ r.proposal.final_name or r.proposal.new_name or (r.proposal.mode | replace('_', ' ')) }}</td>
-      <td><span class="badge text-bg-{{ 'warning' if r.outcome == 'pending' else 'success' if r.outcome in ('approved','edited') else 'secondary' }}">{{ r.outcome }}</span></td>
+      <td><span class="badge text-bg-{{ 'warning' if r.outcome == 'pending' else 'success' if r.outcome in ('approved','edited') else 'secondary' }}">{{ 'being applied' if r.outcome == 'pending' and r.media_file_id in locked else r.outcome }}</span></td>
     </tr>
   {% else %}
     <tr><td colspan="5" class="text-center text-body-secondary py-4">Nothing to review</td></tr>
