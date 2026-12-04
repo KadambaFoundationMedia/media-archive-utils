@@ -82,6 +82,16 @@ def class_trim(
     _run_tool_cli("class-trimmer", path, dry_run)
 
 
+@app.command("speaker-model")
+def speaker_model() -> None:
+    """Download the speaker model (about 101 MB, once) that tells the audience from the
+    speaker."""
+    from mam.helpers.speaker_profile.model import download
+
+    path = download(get_settings())
+    console.print(f"Speaker model ready: {path}")
+
+
 @app.command()
 def doctor() -> None:
     """Check the environment: binaries, models, .env, local DB and Baserow (read-only)."""

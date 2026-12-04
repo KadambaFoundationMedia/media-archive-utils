@@ -24,6 +24,7 @@ FOLDER_FIELDS = (
     "transcriptions_path",
     "local_db_path",
     "work_dir",
+    "models_dir",
     "log_dir",
 )
 
@@ -101,6 +102,12 @@ class Settings(BaseSettings):
     content_overwrite_baserow: bool = True  # write over themes/description already in Baserow
     # Class trimmer: cut without a review when it is sure (off until it is tuned on real classes)
     class_trim_without_review: bool = False
+    # Audience gain: passages in another voice than the speaker's are raised to the speaker's
+    # level. A window counts as the speaker from this similarity to the voice profile, as the
+    # audience up to the lower one, and as unsure in between.
+    class_audience_gain: bool = True
+    class_speaker_similarity: float = 0.42
+    class_audience_similarity: float = 0.30
     # Vaisnava calendar export (festival and appearance days), used by the Renamer as evidence
     vaisnava_calendar_path: Path = (
         REPO_ROOT / "docs" / "references" / "vaisnava-calendar-amsterdam-export.ics"
@@ -118,6 +125,7 @@ class Settings(BaseSettings):
     # Local state (never on the NAS share)
     local_db_path: Path = DEFAULT_HOME / "mam.sqlite"
     work_dir: Path = DEFAULT_HOME / "work"
+    models_dir: Path = DEFAULT_HOME / "models"  # downloaded models (the speaker model)
     log_dir: Path = DEFAULT_HOME / "logs"
 
     # Auto/review decisions (SPEC.md section 10)

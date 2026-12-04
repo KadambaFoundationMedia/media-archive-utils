@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Class trimmer, Speaker profile helper (new): quiet audience speech is found by the voice instead of by "any questions?" and pauses, so discussions are covered. Every audience passage is measured in LUFS against the speaker and raised to within 2 LU (at most 12 dB on its own, limited where peaks need it); unsure passages wait for a person. The review lists every passage with a play button, a Raise switch and an editable gain. Needs a speaker model of about 101 MB, downloaded once (`uv run mam speaker-model`) and kept in `~/.mam/models/`.
 - Media manager, Class trimmer: **Approve and trim** no longer hangs the portal. The cut and the audience-question gain run as a background job; the page returns at once and the status banner, file list and Jobs page show what the trimmer is doing with its progress. The file is locked until it is done, and a failed or stopped job changes nothing and leaves the review open.
 - Media manager, Kirtan splitter, Class trimmer: **Approve and split** and **Undo trim** are background jobs too, with the same rules. Approved jobs have a worker of their own, so they never wait behind transcriptions or a batch.
 - Media manager: saving, running, deciding and the Settings actions no longer stop other pages from answering while they work.

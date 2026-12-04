@@ -137,15 +137,20 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
                     )
                     cut_much = bool(form.get("cut_much"))
                     trimmer.check_approval(session, review, sections, cut_much=cut_much)
+                    gains = trimmer.gains_from_form(form)
+                    found = review.proposal.get("audience")
+                    if gains and found:
+                        trimmer.check_gains(trimmer.AudiencePlan.from_dict(found), gains)
                     approved = [s.to_dict() for s in sections]
                     params = {
                         "review_id": review.id,
                         "sections": approved,
                         "cut_much": cut_much,
+                        "gains": gains,
                         "operator": operator,
                         "note": note,
                     }
-                    review.final = {"sections": approved}  # shown again if the job fails
+                    review.final = {"sections": approved, "gains": gains}  # shown if the job fails
                     queued = _queue(session, review, "class-trim-approval", params)
                     result_msg = "Approved: the class is being trimmed in the background"
                 elif review.tool == "kirtan-splitter" and action == "no_split":

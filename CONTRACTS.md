@@ -17,6 +17,7 @@
 - helpers/baserow/
 - helpers/file-organizer/
 - helpers/local-db/
+- helpers/speaker-profile/
 - helpers/vaisnava-calendar/
 
 ## Media File Processing flow
@@ -77,6 +78,7 @@ When a tool discovers new metadata (date, WHAT, place, ...), it does not rename 
     - Dependency: docs/references/sanskrit-glossary.json
 
 - tools/class-trimmer/
+    - Dependency: helpers/speaker-profile/SPECS.md
     - Dependency: docs/references/editing-standard.md
     - Dependency: docs/references/verse-structure.md
     - Dependency: docs/references/recording-common-phrases.md

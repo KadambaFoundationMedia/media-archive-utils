@@ -52,6 +52,16 @@ def settings(tmp_path, monkeypatch):
     from mam.tools.renamer import knowledge
 
     monkeypatch.setattr(knowledge, "fetch_raw", no_network)
+
+    from mam.errors import MamError
+    from mam.helpers.speaker_profile import model as speaker_model
+    from mam.tools.class_trimmer import speakers
+
+    def no_model(*args, **kwargs):  # tests never download; tests that need voices fake them
+        raise MamError("no speaker model in tests")
+
+    monkeypatch.setattr(speaker_model, "download", no_model)
+    monkeypatch.setattr(speakers, "load_embedder", no_model)
     s = get_settings()
     local_db.migrate()
     yield s
