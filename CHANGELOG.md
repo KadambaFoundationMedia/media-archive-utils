@@ -6,6 +6,10 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Media manager, Class trimmer: **Approve and trim** no longer hangs the portal. The cut and the audience-question gain run as a background job; the page returns at once and the status banner, file list and Jobs page show what the trimmer is doing with its progress. The file is locked until it is done, and a failed or stopped job changes nothing and leaves the review open.
+- Media manager, Kirtan splitter, Class trimmer: **Approve and split** and **Undo trim** are background jobs too, with the same rules. Approved jobs have a worker of their own, so they never wait behind transcriptions or a batch.
+- Media manager: saving, running, deciding and the Settings actions no longer stop other pages from answering while they work.
+- Class trimmer: listening to the edges says which part it hears (`Listening to the opening 12/48`).
 - Renamer, Kirtan splitter: a kirtan title with an event also has the day, so two kirtans of one festival differ (`Kirtan - Janmastami 2015, Ljubljana (6 Sep)`); the earlier form without the day is replaced.
 - Renamer, Kirtan splitter: a kirtan title names the festival or event of the parent folder instead of the date (`Kirtan - Janmastami 2015, Ljubljana` for a recording in `JANMASTAMI LJUBLJANA 2015`), with a comma before the place; without an event it stays the date and place. A split kirtan's title no longer ends in the country code.
 - Class trimmer: the review page has a waveform editor. Sections are regions with a KEEP/TRIM button, boundaries can be dragged, nudged, set at the playhead or typed, a section can be split (to trim something in the middle) or merged with its neighbor, each boundary can be auditioned, and **Preview** plays without the trimmed parts. An invalid time is marked and nothing is sent; a refused approval keeps your edits.

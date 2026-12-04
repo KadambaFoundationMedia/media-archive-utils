@@ -120,7 +120,7 @@ def probe(path: Path) -> AudioInfo:
     )
 
 
-def verify_decode(path: Path) -> list[str]:
+def verify_decode(path: Path, on_time: Callable[[float], None] | None = None) -> list[str]:
     """Strict full decode; returns the decoder errors (empty list means the file is clean)."""
     proc = run(
         [
@@ -138,6 +138,7 @@ def verify_decode(path: Path) -> list[str]:
             "-",
         ],
         check=False,
+        on_time=on_time,
     )
     errors = [line for line in proc.stderr.splitlines() if line.strip()]
     if proc.returncode != 0 and not errors:

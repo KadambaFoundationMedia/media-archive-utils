@@ -28,10 +28,12 @@
 </div>
 {% endif %}
 
+{% if locked_by %}<div class="alert alert-info py-2" role="status"><i class="fa-solid fa-lock me-1"></i>The {{ locked_by }} is changing this file in the background. It can be run, saved or reviewed again when that is finished.</div>{% endif %}
+
 {% if review_tool == 'class-discoverer' %}{% include "_discoverer_form.html" %}{% endif %}
 {% if review_tool == 'content-discoverer' %}{% include "_content_form.html" %}{% endif %}
 {% if review_tool == 'class-trimmer' %}{% include "_trim_editor.html" %}{% endif %}
-{% if f.meta and f.meta.get('class_trimmer') and not review_tool %}{% include "_trimmed_note.html" %}{% endif %}
+{% if f.meta and f.meta.get('class_trimmer') and not review_tool and not locked_by %}{% include "_trimmed_note.html" %}{% endif %}
 
 {# The waveform is always above the form; with a Kirtan splitter review it also holds the cut,
    and a Class trimmer review brings its own editor. #}
@@ -49,7 +51,7 @@
 </div>
 {% endif %}
 
-{% if not review_tool %}
+{% if not review_tool and not locked_by %}
 <form method="post" action="/actions" class="card mb-3 run-card">
       <div class="card-header">Run a tool on this file</div>
       <div class="card-body d-flex flex-wrap gap-2 align-items-center">

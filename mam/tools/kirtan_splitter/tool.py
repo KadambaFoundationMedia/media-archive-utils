@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime
 from multiprocessing import get_context
@@ -237,12 +238,20 @@ def apply_split(
     *,
     dry_run: bool,
     operator: str | None = None,
+    span: tuple[float, float] = (0.9, 1.0),
+    decided: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Cut `audio` at `decision['split_at']` into a kirtan file and the class file.
 
     The kirtan goes to its category folder; the class replaces the combined processed copy
     (which is a copy, never the original) and keeps its row. The kirtan gets a new row.
+    `span` is the part of the job's progress the cut takes. `decided` records an approval with
+    the first commit after the files are written, so it can never be applied twice.
     """
+
+    def at(fraction: float) -> float:
+        return span[0] + (span[1] - span[0]) * fraction
+
     split_at = float(decision["split_at"])
     start = float(decision.get("kirtan_start") or 0.0)
     mantra = decision.get("mantra") or phrases.MAHA_MANTRA
@@ -271,10 +280,13 @@ def apply_split(
     kirtan_master: Path | None = None
     class_master_tmp: Path | None = None
     try:
+        if not dry_run:
+            report("Cutting out the kirtan", at(0.1))
         cmds = stream_cut(audio, kirtan_dst, [(start, split_at)], dry_run=dry_run)
         if master is not None and not dry_run:
             # The WAV master is cut with the same times (decided 2026-12-02); the class master
             # is made beside the old one and takes its place once the class MP3 is cut.
+            report("Cutting the WAV master", at(0.25))
             kirtan_master = masters.master_name(kirtan_dst)
             masters.cut_like(master, kirtan_master, [(start, split_at)])
             class_master_tmp = master.with_name(f".{master.stem}.class.wav")
@@ -296,6 +308,7 @@ def apply_split(
         result["summary"] = f"Would write {kirtan_dst.name} and {class_dst.name}."
         return result
     try:
+        report("Cutting out the class", at(0.5))
         stream_cut(audio, class_dst, [(split_at, None)], dry_run=False)
     except BaseException:  # the combined copy is still whole: drop the kirtan cut too
         kirtan_dst.unlink(missing_ok=True)
@@ -311,15 +324,16 @@ def apply_split(
         masters.set_master(record, masters.master_name(class_dst), generated=False)
         result["master"] = masters.master_name(class_dst).name
     with uninterruptible():  # the files are written: the bookkeeping must finish
+        report("Saving the kirtan and the class", at(0.8), safe_to_stop=False)
         return _register_split(
             session, record, audio, kirtan_dst, class_dst, split_at, start, mantra, match,
-            operator, video, result, proposal, settings,
+            operator, video, result, proposal, settings, decided,
         )  # fmt: skip
 
 
 def _register_split(
     session, record, audio, kirtan_dst, class_dst, split_at, start, mantra, match, operator,
-    video, result, proposal, settings,
+    video, result, proposal, settings, decided=None,
 ):  # fmt: skip
     record_event(
         session,
@@ -372,6 +386,8 @@ def _register_split(
         "operator": operator,
     }
     record.meta = meta
+    if decided is not None:
+        decided()
     # Baserow writes log through their own database session: release ours first (SQLite lock).
     session.commit()
     baserow = _write_kirtan_row(record, kirtan, kirtan_dst, mantra, proposal, settings)
@@ -457,6 +473,43 @@ def _write_kirtan_row(
 
 
 # ------------------------------------------------------------------- reviews
+def review_audio(record: m.MediaFile) -> Path:
+    return Path((record.meta or {}).get("splitter", {}).get("audio") or combined_source(record))
+
+
+def check_approval(session: Session, review: m.Review, split_at: str | None) -> float:
+    """Refuse a cut that cannot be made. Quick, so the review page can say so at once.
+    Returns the cut in seconds."""
+    record = session.get(m.MediaFile, review.media_file_id)
+    if not split_at:
+        raise MamError("Enter the time where the kirtan ends")
+    cut = parse_time(split_at)
+    start = float(review.proposal.get("kirtan_start") or 0.0)
+    if cut <= start:
+        raise MamError("The kirtan would be empty: the cut must be after its start")
+    if cut >= probe(review_audio(record)).duration - 1:
+        raise MamError("The cut is at the end of the recording; there is no class after it")
+    return cut
+
+
+def run_split_approval(ctx: JobContext) -> ToolOutcome:
+    """An approved Kirtan splitter review, cut in the background."""
+    params = ctx.params
+    review = ctx.session.get(m.Review, params["review_id"])
+    if review is None or review.outcome != "pending":
+        raise MamError("This review is already decided")
+    message = decide_review(
+        ctx.session,
+        review,
+        action="approve",
+        split_at=params["split_at"],
+        mantra=params.get("mantra"),
+        operator=params["operator"],
+        note=params.get("note"),
+    )
+    return ToolOutcome("done", message, {}, status=SPLITTER_SPLIT)
+
+
 def decide_review(
     session: Session,
     review: m.Review,
@@ -471,7 +524,6 @@ def decide_review(
     settings = get_settings()
     record = session.get(m.MediaFile, review.media_file_id)
     proposal = review.proposal
-    audio = Path((record.meta or {}).get("splitter", {}).get("audio") or combined_source(record))
     if action == "no_split":
         review.outcome = "edited" if proposal.get("mode") == "split" else "approved"
         review.final = {"mode": "no_split"}
@@ -484,21 +536,23 @@ def decide_review(
             status = SPLITTER_CLASS if mode == "class_only" else SPLITTER_NOT_SPLIT
         set_status(session, record, status, TOOL, f"not split (approved by {operator})")
         return "Approved: the recording is not split"
-    if not split_at:
-        raise MamError("Enter the time where the kirtan ends")
-    cut = parse_time(split_at)
+    cut = check_approval(session, review, split_at)
+    audio = review_audio(record)
     decision = dict(proposal)
     decision.update(mode="split", split_at=cut, mantra=mantra or proposal.get("mantra"))
     if proposal.get("split_at") is None or proposal.get("mode") != "split":
         decision["kirtan_start"] = float(proposal.get("kirtan_start") or 0.0)
-    result = apply_split(
-        session, record, audio, decision, settings, dry_run=False, operator=operator
-    )
     moved = proposal.get("split_at") is None or abs(cut - float(proposal["split_at"])) > TOLERANCE_S
-    review.outcome = (
-        "edited" if moved or decision["mantra"] != proposal.get("mantra") else "approved"
-    )
-    review.final = {"mode": "split", "split_at": cut, "mantra": decision["mantra"]}
-    review.operator, review.note, review.decided_at = operator, note, datetime.now(UTC)
-    set_status(session, record, SPLITTER_SPLIT, TOOL, f"split at {format_time(cut)}")
+
+    def decided() -> None:
+        changed = moved or decision["mantra"] != proposal.get("mantra")
+        review.outcome = "edited" if changed else "approved"
+        review.final = {"mode": "split", "split_at": cut, "mantra": decision["mantra"]}
+        review.operator, review.note, review.decided_at = operator, note, datetime.now(UTC)
+        set_status(session, record, SPLITTER_SPLIT, TOOL, f"split at {format_time(cut)}")
+
+    result = apply_split(
+        session, record, audio, decision, settings, dry_run=False, operator=operator,
+        span=(0.0, 1.0), decided=decided,
+    )  # fmt: skip
     return f"Approved and split at {format_time(cut)}: {result['summary']}"

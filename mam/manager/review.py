@@ -2,15 +2,44 @@
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from mam.errors import MamError
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.app_settings import operator_name
 from mam.helpers.local_db.db import session_scope
-from mam.manager.queue import resume_after_review, stable_status
+from mam.manager.forms import Posted, one_at_a_time
+from mam.manager.queue import applying, changing, enqueue, resume_after_review, stable_status
+from mam.manager.tools import TOOLS, next_in_pipeline
+
+
+class Queued(NamedTuple):
+    review_tool: str
+    pipeline: bool
+
+
+def _queue(session: Session, review: m.Review, tool: str, params: dict) -> Queued:
+    """Queue the job that applies an approval. The review stays open until the job has done it,
+    so a failed or stopped one can simply be approved again."""
+    pipeline = bool(
+        session.scalar(
+            select(m.Job.id).where(
+                m.Job.media_file_id == review.media_file_id,
+                m.Job.tool == review.tool,
+                m.Job.pipeline.is_(True),
+            )
+        )
+    )
+    if not enqueue(
+        session, tool, [review.media_file_id], dry_run=False, pipeline=pipeline, params=params
+    ):
+        raise MamError("Nothing was queued: this file takes no more jobs")
+    return Queued(review.tool, pipeline)
 
 
 def register_review_routes(app: FastAPI, render, notify) -> None:
@@ -21,6 +50,11 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
             if show == "pending":
                 stmt = stmt.where(m.Review.outcome == "pending")
             reviews = session.scalars(stmt).all()
+            locked = {
+                r.media_file_id
+                for r in reviews
+                if r.outcome == "pending" and applying(session, r.media_file_id)
+            }
             files = {
                 f.id: f
                 for f in session.scalars(
@@ -29,7 +63,9 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
                     )
                 )
             }
-        return render(request, "reviews.html", reviews=reviews, files=files, show=show)
+        return render(
+            request, "reviews.html", reviews=reviews, files=files, show=show, locked=locked
+        )
 
     @app.get("/review/{review_id}", response_class=HTMLResponse)
     def review_page(request: Request, review_id: int, error: str | None = None):
@@ -43,10 +79,13 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
         return RedirectResponse(f"/details/{record.id}{suffix}", status_code=303)
 
     @app.post("/review/{review_id}/decide")
-    async def review_decide(request: Request, review_id: int):
+    def review_decide(request: Request, review_id: int, form: Posted):
+        with one_at_a_time():
+            return _decide(request, review_id, form)
+
+    def _decide(request: Request, review_id: int, form: Posted):
         from mam.tools.renamer import tool as renamer
 
-        form = await request.form()
         action = form.get("action")
         operator = operator_name()
         note = (form.get("note") or "").strip() or None
@@ -60,13 +99,56 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
         result_msg = messages.get(action, "")
         file_id = None
         resumed = None  # the next tool of the pipeline, queued by this approval
+        queued = None  # the tool whose approved change is applied in the background
         try:
             with session_scope() as session:
                 review = session.get(m.Review, review_id)
                 if review is None or review.outcome != "pending":
                     raise HTTPException(409, "This review is already decided")
                 file_id = review.media_file_id
-                if review.tool == "kirtan-splitter" and action in ("approve", "no_split"):
+                busy = changing(session, file_id)
+                if busy:
+                    raise MamError(
+                        f"Nothing was done: a {busy} job of this file is queued or running. "
+                        "Try again when it is finished"
+                    )
+                if review.tool == "kirtan-splitter" and action == "approve":
+                    from mam.tools.kirtan_splitter import tool as splitter
+
+                    cut = splitter.check_approval(session, review, form.get("split_at"))
+                    params = {
+                        "review_id": review.id,
+                        "split_at": str(form.get("split_at")),
+                        "mantra": form.get("mantra"),
+                        "operator": operator,
+                        "note": note,
+                    }
+                    review.final = {"split_at": cut, "mantra": form.get("mantra")}
+                    queued = _queue(session, review, "kirtan-split-approval", params)
+                    result_msg = "Approved: the recording is being split in the background"
+                elif review.tool == "class-trimmer" and action == "trim":
+                    from mam.tools.class_trimmer import tool as trimmer
+
+                    sections = trimmer.sections_from_form(
+                        [str(v) for v in form.getlist("start")],
+                        [str(v) for v in form.getlist("end")],
+                        [str(v) for v in form.getlist("label")],
+                        {str(v) for v in form.getlist("keep")},
+                    )
+                    cut_much = bool(form.get("cut_much"))
+                    trimmer.check_approval(session, review, sections, cut_much=cut_much)
+                    approved = [s.to_dict() for s in sections]
+                    params = {
+                        "review_id": review.id,
+                        "sections": approved,
+                        "cut_much": cut_much,
+                        "operator": operator,
+                        "note": note,
+                    }
+                    review.final = {"sections": approved}  # shown again if the job fails
+                    queued = _queue(session, review, "class-trim-approval", params)
+                    result_msg = "Approved: the class is being trimmed in the background"
+                elif review.tool == "kirtan-splitter" and action == "no_split":
                     from mam.tools.kirtan_splitter import tool as splitter
 
                     record = session.get(m.MediaFile, review.media_file_id)
@@ -133,27 +215,12 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
                         )
                     ):
                         resumed = resume_after_review(session, record, review.tool)
-                elif review.tool == "class-trimmer" and action in ("trim", "no_trim"):
+                elif review.tool == "class-trimmer" and action == "no_trim":
                     from mam.tools.class_trimmer import tool as trimmer
 
                     record = session.get(m.MediaFile, review.media_file_id)
-                    sections = (
-                        trimmer.sections_from_form(
-                            [str(v) for v in form.getlist("start")],
-                            [str(v) for v in form.getlist("end")],
-                            [str(v) for v in form.getlist("label")],
-                            {str(v) for v in form.getlist("keep")},
-                        )
-                        if action == "trim"
-                        else None
-                    )
                     result_msg = trimmer.decide_review(
-                        session,
-                        review,
-                        sections=sections,
-                        operator=operator,
-                        note=note,
-                        cut_much=bool(form.get("cut_much")),
+                        session, review, sections=None, operator=operator, note=note
                     )
                     if session.scalar(
                         select(m.Job.id).where(
@@ -241,6 +308,11 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
         notify(request)
         target = form.get("next") or "/reviews"
         sep = "&" if "?" in target else "?"
+        if queued:
+            following = next_in_pipeline(queued.review_tool) if queued.pipeline else None
+            if following:
+                result_msg += f". The pipeline continues with the {TOOLS[following].label} after it"
+            return RedirectResponse(f"{target}{sep}msg={result_msg}&live=1", status_code=303)
         if resumed:
             # the pipeline goes on by itself: say so, and show the progress in the flash message
             result_msg += (

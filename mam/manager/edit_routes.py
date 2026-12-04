@@ -9,6 +9,8 @@ from mam.errors import MamError
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.app_settings import operator_name
 from mam.helpers.local_db.db import session_scope
+from mam.manager.forms import Posted, one_at_a_time
+from mam.manager.queue import applying
 
 
 def form_values(form) -> dict:
@@ -59,12 +61,11 @@ def form_context(record: m.MediaFile, values: dict, checked: dict | None = None)
 
 def register_edit_routes(app: FastAPI, render, notify) -> None:
     @app.post("/files/{file_id}/edit/sync")
-    async def edit_sync(request: Request, file_id: int) -> JSONResponse:
+    def edit_sync(file_id: int, form: Posted) -> JSONResponse:
         """New values for the form after one field changed. Only values are returned: the
         page fills them into the existing fields, so the form and its buttons stay in place."""
         from mam.tools.renamer.editing import record_ext, sync
 
-        form = await request.form()
         with session_scope() as session:
             record = session.get(m.MediaFile, file_id)
             if record is None:
@@ -76,16 +77,24 @@ def register_edit_routes(app: FastAPI, render, notify) -> None:
         return JSONResponse({"values": values, "problems": problems, "hints": hints, **warnings})
 
     @app.post("/files/{file_id}/edit")
-    async def edit_save(request: Request, file_id: int):
+    def edit_save(request: Request, file_id: int, form: Posted):
+        with one_at_a_time():
+            return _save(request, file_id, form)
+
+    def _save(request: Request, file_id: int, form: Posted):
         from mam.tools.renamer.editing import save
         from mam.tools.renamer.tool import baserow_summary
 
-        form = await request.form()
         try:
             with session_scope() as session:
                 record = session.get(m.MediaFile, file_id)
                 if record is None:
                     raise HTTPException(404)
+                busy = applying(session, file_id)
+                if busy:
+                    raise MamError(
+                        f"Not saved: the {busy} is changing this file. Save when it is finished"
+                    )
                 values = form_values(form)
                 data = save(session, record, values, operator_name())
                 content_msg = None

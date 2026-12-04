@@ -21,7 +21,7 @@ from mam.manager.tools import TOOLS, JobContext
 from mam.tools.class_trimmer import tool as trimmer
 from mam.tools.class_trimmer.listen import Heard, Piece, Word
 from mam.tools.class_trimmer.sections import Section
-from tests.conftest import make_tone
+from tests.conftest import make_tone, run_approvals
 
 VERSE = Verse(
     transliteration="sutah pratyaksa-vaktrenasya kimcid atmano grhe tasmad bhagavan svayam",
@@ -158,6 +158,7 @@ def test_review_page_renders_and_approves(prepared, reference, no_baserow):
         }
         done = client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
         assert done.status_code == 303 and "error" not in done.headers["location"]
+        assert run_approvals()
         assert "Undo trim" in client.get(f"/details/{rid}").text
 
 
@@ -250,7 +251,7 @@ def test_the_rest_is_listened_to_only_when_a_part_is_missing(
     rid, _ = prepared
     asked = []
 
-    def fake(audio, spans, settings, language="en", *, wanted=None, known=None):
+    def fake(audio, spans, settings, language="en", *, wanted=None, known=None, progress=None):
         asked.append(wanted)
         return [Heard((0.0, 20.0), [Piece(1.0, 2.0, [Word(1.0, 2.0, "om")])])]
 
@@ -443,6 +444,7 @@ def test_the_form_accepts_a_colon_before_the_milliseconds(prepared, reference, n
     with TestClient(create_app(start_queue=False)) as client:
         done = client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
     assert done.status_code == 303 and "error" not in done.headers["location"]
+    assert run_approvals()
     assert probe(copy).duration == pytest.approx(duration - 31.575, abs=1.0)
 
 
@@ -490,4 +492,249 @@ def test_a_section_split_in_the_editor_trims_the_middle(prepared, reference, no_
     with TestClient(create_app(start_queue=False)) as client:
         done = client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
     assert done.status_code == 303 and "error" not in done.headers["location"]
+    assert run_approvals()
     assert probe(copy).duration == pytest.approx(duration - 30, abs=1.0)
+
+
+# ------------------------------------------------- approvals are applied in the background
+def _form(sections):
+    return {
+        "action": "trim",
+        "label": [s.label for s in sections],
+        "start": [trimmer.format_time(s.start) for s in sections],
+        "end": [trimmer.format_time(s.end) for s in sections],
+        "keep": [str(i) for i, s in enumerate(sections) if s.keep],
+    }
+
+
+def _approve(client, review_id, sections):
+    return client.post(f"/review/{review_id}/decide", data=_form(sections), follow_redirects=False)
+
+
+@pytest.fixture
+def portal(prepared, reference, no_baserow):
+    """A pending review with one audience question, and a client of the portal."""
+    from fastapi.testclient import TestClient
+
+    from mam.manager.app import create_app
+
+    copy, review_id, sections = _pending(prepared)
+    with session_scope() as s:
+        review = s.get(m.Review, review_id)
+        s.get(m.MediaFile, review.media_file_id).status = "Class trimmer Review"
+        from mam.helpers.local_db.repo import set_status
+
+        set_status(s, s.get(m.MediaFile, prepared[0]), "Processing", "t")
+        set_status(s, s.get(m.MediaFile, prepared[0]), "Class trimmer Review", "t")
+        review.proposal = {
+            **review.proposal,
+            "audience": {
+                "cue_at": 100.0,
+                "reference": -20.0,
+                "turns": [
+                    {"start": 150.0, "end": 160.0, "level": -26.0, "gain_db": 6.0,
+                     "text": "Maharaj, why?", "note": ""}
+                ],
+                "reasons": [],
+            },
+        }  # fmt: skip
+    with TestClient(create_app(start_queue=False)) as client:
+        yield client, prepared[0], copy, review_id, sections
+
+
+def _state(rid, review_id):
+    with session_scope() as s:
+        jobs = s.scalars(select(m.Job).order_by(m.Job.id)).all()
+        return s.get(m.MediaFile, rid), s.get(m.Review, review_id), jobs
+
+
+def _steps(monkeypatch):
+    """Every step the jobs report, with the progress."""
+    from mam.manager.queue import JobQueue
+
+    seen = []
+    original = JobQueue._reporter
+
+    def spy(self, job_id):
+        write = original(self, job_id)
+
+        def reporter(step, fraction):
+            seen.append((step, fraction))
+            write(step, fraction)
+
+        return reporter
+
+    monkeypatch.setattr(JobQueue, "_reporter", spy)
+    return seen
+
+
+def _events(*actions):
+    with session_scope() as s:
+        return s.scalars(select(m.FileEvent).where(m.FileEvent.action.in_(actions))).all()
+
+
+def _clean(copy):
+    return [p.name for p in copy.parent.iterdir() if p != copy] == []
+
+
+def test_approving_queues_the_cut_and_locks_the_file(portal, monkeypatch):
+    client, rid, copy, review_id, sections = portal
+    before = sha256(copy)
+    done = _approve(client, review_id, sections)
+    assert done.status_code == 303 and "live=1" in done.headers["location"]
+    record, review, jobs = _state(rid, review_id)
+    assert sha256(copy) == before, "nothing is cut inside the request"
+    assert review.outcome == "pending" and record.status == "Queued"
+    assert [(j.tool, j.pool, j.state) for j in jobs] == [("class-trim-approval", "edit", "queued")]
+    assert "1 waiting in the queue" in client.get("/nav/status").text
+    page = client.get(f"/details/{rid}").text
+    assert "changing this file in the background" in page
+    assert "Approve and trim" not in page and "Run a tool on this file" not in page
+    assert "being applied" in client.get("/reviews").text
+    # nothing else starts on the file meanwhile
+    again = _approve(client, review_id, sections)
+    assert "error" in again.headers["location"]
+    run_it = client.post(
+        "/actions", data={"tool": "renamer", "ids": str(rid), "mode": "run"},
+        follow_redirects=False,
+    )  # fmt: skip
+    assert "0%20file" in run_it.headers["location"] or "0 file" in run_it.headers["location"]
+    saved = client.post(f"/files/{rid}/edit", data={}, follow_redirects=False)
+    assert "Not%20saved" in saved.headers["location"] or "Not saved" in saved.headers["location"]
+    assert len(_state(rid, review_id)[2]) == 1
+
+    steps = _steps(monkeypatch)
+    run_approvals()
+    record, review, jobs = _state(rid, review_id)
+    assert jobs[0].state == "done", jobs[0].error
+    assert "Raised 1 audience" in jobs[0].result["summary"]
+    assert review.outcome == "approved" and record.status == "Class trimmer Done"
+    assert sha256(copy) != before and _clean(copy)
+    assert len(_events("trim", "gain")) == 2
+    named = [step for step, _ in steps]
+    for step in ("Keeping the untrimmed copy", "Cutting the sections",
+                 "Raising the audience questions", "Checking the new file",
+                 "Checking the loudness", "Replacing the copy", "Saving the result"):  # fmt: skip
+        assert step in named
+    fractions = [f for _, f in steps if f is not None]
+    assert fractions == sorted(fractions) or max(fractions) <= 1.0
+
+
+@pytest.mark.parametrize("how", ["fails", "stopped"])
+def test_a_trim_that_fails_or_is_stopped_changes_nothing(portal, monkeypatch, how):
+    from mam.helpers.progress import check_cancelled, request_cancel
+    from mam.manager.queue import JobQueue
+
+    client, rid, copy, review_id, sections = portal
+    before = sha256(copy)
+    _approve(client, review_id, sections)
+
+    def broken(*args, **kwargs):
+        if how == "fails":
+            raise MamError("ffmpeg broke")
+        with session_scope() as s:
+            job_id = s.scalar(select(m.Job.id).where(m.Job.state == "running"))
+        queue.stop_requested.add(job_id)
+        request_cancel(job_id)
+        check_cancelled()
+
+    queue = JobQueue()
+    with monkeypatch.context() as patch:
+        patch.setattr(trimmer, "apply_gains", broken)
+        queue.execute(queue.claim("edit"))
+    record, review, jobs = _state(rid, review_id)
+    assert jobs[0].state == ("failed" if how == "fails" else "cancelled")
+    assert record.status == "Class trimmer Review" and review.outcome == "pending"
+    assert sha256(copy) == before and _clean(copy) and not _events("trim", "gain")
+    page = client.get(f"/details/{rid}").text
+    assert "Approve and trim" in page  # and it can simply be approved again
+    if how == "fails":
+        assert "ffmpeg broke" in page
+
+
+def test_stopping_a_queued_trim_gives_the_review_back(portal):
+    client, rid, copy, review_id, sections = portal
+    _approve(client, review_id, sections)
+    client.post(f"/files/{rid}/stop")
+    record, review, jobs = _state(rid, review_id)
+    assert jobs[0].state == "cancelled"
+    assert record.status == "Class trimmer Review" and review.outcome == "pending"
+
+
+def test_undo_trim_is_a_background_job(portal, monkeypatch):
+    client, rid, copy, review_id, sections = portal
+    before = sha256(copy)
+    _approve(client, review_id, sections)
+    run_approvals()
+    trimmed = sha256(copy)
+    done = client.post(f"/files/{rid}/undo-trim", follow_redirects=False)
+    assert "live=1" in done.headers["location"] and sha256(copy) == trimmed
+    assert "Undo trim</button>" not in client.get(f"/details/{rid}").text
+    steps = _steps(monkeypatch)
+    run_approvals()
+    record, _, jobs = _state(rid, review_id)
+    assert jobs[-1].state == "done", jobs[-1].error
+    assert sha256(copy) == before and _clean(copy) and record.status == "Class trimmer Done"
+    assert "Putting the untrimmed copy back" in [s for s, _ in steps]
+
+
+def test_a_failed_undo_changes_nothing(portal, monkeypatch):
+    client, rid, copy, review_id, sections = portal
+    _approve(client, review_id, sections)
+    run_approvals()
+    trimmed = sha256(copy)
+    client.post(f"/files/{rid}/undo-trim", follow_redirects=False)
+
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(trimmer.shutil, "copy2", broken)
+        run_approvals()
+    record, _, jobs = _state(rid, review_id)
+    assert jobs[-1].state == "failed" and record.status == "Class trimmer Done"
+    assert sha256(copy) == trimmed and _clean(copy)
+    assert record.meta["class_trimmer"]["backup"]
+
+
+def test_the_listening_names_what_it_hears(monkeypatch):
+    import numpy as np
+
+    from mam.helpers.progress import reporting
+    from mam.tools.class_trimmer import listen
+
+    monkeypatch.setattr(
+        listen, "pieces_in", lambda samples, w: [(w[0] + 1, w[0] + 2), (w[0] + 3, w[0] + 4)]
+    )
+    seen = []
+    with reporting(lambda step, fraction: seen.append((step, fraction))):
+        listen.transcribe(
+            np.zeros(listen.SR * 1000, dtype=np.int16),
+            [(0.0, 200.0), (850.0, 1000.0)],
+            lambda i, a, b: {"segments": []},
+            progress=(0.1, 0.35),
+        )
+    assert [s for s, _ in seen] == [
+        "Listening to the opening 1/2",
+        "Listening to the opening 2/2",
+        "Listening to the end 1/2",
+        "Listening to the end 2/2",
+    ]
+    assert all(0.1 <= f <= 0.35 for _, f in seen)
+
+
+def test_no_route_runs_on_the_event_loop():
+    """A route that is `async def` runs on the server's event loop, where file work stops every
+    other page from answering (an approval did, 2026-12-04)."""
+    import inspect
+
+    from fastapi.routing import APIRoute
+
+    from mam.manager.app import create_app
+
+    app = create_app(start_queue=False)
+    slow = [
+        r.path for r in app.routes
+        if isinstance(r, APIRoute) and inspect.iscoroutinefunction(r.endpoint)
+    ]  # fmt: skip
+    assert slow == []
