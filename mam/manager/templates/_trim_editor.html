@@ -1,7 +1,7 @@
 {# The class trimmer's review: the sections it found, on the waveform and in a table. Both edit
    the same values (static/trimmer.js); the table is what Approve and trim submits. #}
 {% from "_tips.html" import tip %}
-{% set editor_cfg = {"fileId": f.id, "reviewId": review.id, "duration": p.duration, "sections": p.sections, "labels": trimmer_labels, "colors": {"keep": keep_color}, "restore": request.query_params.get('error') is not none} %}
+{% set editor_cfg = {"fileId": f.id, "reviewId": review.id, "duration": p.duration, "sections": p.sections, "labels": trimmer_labels, "colors": {"keep": keep_color}, "restore": request.query_params.get('error') is not none, "passages": (p.audience.turns if p.audience else []), "gains": p.gains or {}} %}
 {% include "_wave_scripts.html" %}
 <script src="/static/trimmer.js?v={{ asset_version() }}"></script>
 <div class="mb-3" x-data='trimEditor({{ editor_cfg | tojson }})' @keydown.window="seekKey($event)">
@@ -100,14 +100,37 @@
       <div x-ref="problem" class="text-danger mb-2" role="alert" x-show="problem" x-text="problem" x-cloak></div>
       <div class="mb-2">Cuts <span class="font-monospace" data-cut x-text="formatTime(cutSeconds)"></span> of <span class="font-monospace" x-text="formatTime(duration)"></span>.</div>
       {% if p.audience and p.audience.turns %}
-      <div class="fw-semibold mb-1">Audience questions (reference level {{ p.audience.reference }} dB)</div>
-      <ul class="mb-2">
-        {% for t in p.audience.turns %}
-        <li>{{ t.start | hms }} to {{ t.end | hms }}: {{ t.text }}
-          {% if t.applied %}<span class="text-success">+{{ t.gain_db }} dB with Approve and trim</span>
-          {% else %}<span class="text-warning">no gain: {{ t.note }}</span>{% endif %}</li>
-        {% endfor %}
-      </ul>
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+        <span class="fw-semibold">Audience speech{{ tip("Told apart by the voice. Switched on passages are raised with Approve and trim; the speaker is never raised on its own. Levels are in LUFS; 'after' is an estimate until the file is made.") }}
+          <span class="fw-normal text-body-secondary">(speaker {{ p.audience.reference }} LUFS, <span data-raised x-text="raisedCount"></span> to be raised)</span></span>
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" id="show_all" x-model="showAll">
+          <label class="form-check-label" for="show_all">Show all passages</label>
+        </div>
+      </div>
+      <div class="table-responsive mb-2" style="max-height: 28rem; overflow-y: auto">
+        <table class="table table-sm align-middle mb-0">
+          <thead class="sticky-top bg-body"><tr><th></th><th>Passage</th><th>Voice</th><th>Before</th><th>After</th><th>Gain (dB)</th><th class="text-center">Raise</th></tr></thead>
+          <tbody>
+            <template x-for="g in shownPassages" :key="g.index">
+              <tr data-passage>
+                <td><button type="button" class="btn btn-sm" :class="listening === g.index && playing ? 'btn-primary' : 'btn-outline-secondary'" @click="listen(g)" :disabled="status !== 'ready'" aria-label="Play this passage" title="Play this passage"><i class="fa-solid" :class="listening === g.index && playing ? 'fa-pause' : 'fa-play'"></i></button></td>
+                <td><span class="font-monospace text-nowrap" x-text="formatTime(g.start) + ' - ' + formatTime(g.end)"></span>
+                  <div class="text-body-secondary" x-text="g.text"></div>
+                  <div class="text-warning-emphasis" x-show="g.note" x-text="g.note"></div></td>
+                <td><span class="badge" :class="voiceClass(g.label)" x-text="voiceName(g.label)"></span></td>
+                <td class="text-nowrap"><span x-text="lufs(g.level)"></span><div class="text-body-secondary" x-text="against(g.below)"></div></td>
+                <td class="text-nowrap" data-after><template x-if="g.on && g.gain > 0"><span><span x-text="lufs(g.level + g.gain)"></span><span class="d-block text-body-secondary" x-text="against(g.below - g.gain)"></span></span></template><template x-if="!(g.on && g.gain > 0)"><span class="text-body-secondary">unchanged</span></template></td>
+                <td><input class="form-control form-control-sm font-monospace" style="width: 5.5em" inputmode="decimal" aria-label="Gain in dB"
+                           x-model="g.gainText" @change="typedGain(g)" @keydown.enter.prevent="typedGain(g)" :class="g.problem ? 'is-invalid' : ''"></td>
+                <td class="text-center"><input class="form-check-input" type="checkbox" aria-label="Raise" :checked="g.on" @change="setRaise(g, $event.target.checked)"></td>
+              </tr>
+            </template>
+            <tr x-show="shownPassages.length === 0"><td colspan="7" class="text-body-secondary">No quieter voice than the speaker was heard.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <input type="hidden" name="gains" :value="changedGains">
       {% endif %}
       <div class="form-check mb-2" data-bs-toggle="tooltip" data-bs-title="Only needed when your own times cut more than half of the recording.">
         <input class="form-check-input" type="checkbox" id="cut_much" name="cut_much" value="1" x-model="cutMuch">

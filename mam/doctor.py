@@ -40,6 +40,19 @@ def run_checks(settings: Settings) -> list[Check]:
                     False,
                 )
             )
+    from mam.helpers.speaker_profile import model as speaker
+
+    wrong = speaker.problem(speaker.model_path(settings))
+    checks.append(
+        Check(
+            "speaker model",
+            wrong is None,
+            str(speaker.model_path(settings))
+            if wrong is None
+            else f"{wrong}: run `uv run mam speaker-model` (needed for the audience gain)",
+            False,
+        )
+    )
     whisper_cli = shutil.which("whisper-cli")
     checks.append(
         Check(

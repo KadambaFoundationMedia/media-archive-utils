@@ -57,6 +57,8 @@ When the file example is edited these sections should remain
 - Explanation and discussion of the purport (the actual class)
 
 ## Increase audibility of audience questions
+Who is the audience is decided by the voice (helpers/speaker-profile/SPECS.md); the rules are in SPEC.md section 4, Class-trimmer, step two.
+
 Usually after the verse discussion is over the speaker will inquire from the audience if there are questions about his class. The gain level of those questions is usually much lower compared to the speaker. The goals is to increase the gain level of the questions to the same level as the speaker to make it more audible.
 
 ## Where a recording ends

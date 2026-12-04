@@ -613,7 +613,7 @@ def test_approving_queues_the_cut_and_locks_the_file(portal, monkeypatch):
     assert len(_events("trim", "gain")) == 2
     named = [step for step, _ in steps]
     for step in ("Keeping the untrimmed copy", "Cutting the sections",
-                 "Raising the audience questions", "Checking the new file",
+                 "Raising the audience", "Checking the new file",
                  "Checking the loudness", "Replacing the copy", "Saving the result"):  # fmt: skip
         assert step in named
     fractions = [f for _, f in steps if f is not None]
@@ -738,3 +738,70 @@ def test_no_route_runs_on_the_event_loop():
         if isinstance(r, APIRoute) and inspect.iscoroutinefunction(r.endpoint)
     ]  # fmt: skip
     assert slow == []
+
+
+# ------------------------------------------------- audience passages on the review page
+def test_the_review_lists_the_passages_and_takes_the_persons_choice(portal):
+    client, rid, copy, review_id, sections = portal
+    page = client.get(f"/details/{rid}").text
+    assert "Audience speech" in page and 'name="gains"' in page and "Maharaj, why?" in page
+    too_much = client.post(
+        f"/review/{review_id}/decide",
+        data={**_form(sections), "gains": '{"0": [true, 25]}'}, follow_redirects=False,
+    )  # fmt: skip
+    assert "between%200%20and%2020" in too_much.headers["location"].replace("+", "%20")
+    unreadable = client.post(
+        f"/review/{review_id}/decide",
+        data={**_form(sections), "gains": "[1"}, follow_redirects=False,
+    )  # fmt: skip
+    assert "error" in unreadable.headers["location"]
+    assert not _state(rid, review_id)[2], "nothing was queued"
+    done = client.post(
+        f"/review/{review_id}/decide",
+        data={**_form(sections), "gains": '{"0": [true, 9.5]}'}, follow_redirects=False,
+    )  # fmt: skip
+    assert "error" not in done.headers["location"]
+    run_approvals()
+    record, review, jobs = _state(rid, review_id)
+    assert jobs[0].state == "done", jobs[0].error
+    assert review.outcome == "edited"
+    assert record.meta["class_trimmer"]["audience"]["turns"][0]["gain_db"] == 9.5
+
+
+def test_a_switched_off_passage_is_not_raised(portal):
+    client, rid, copy, review_id, sections = portal
+    client.post(
+        f"/review/{review_id}/decide",
+        data={**_form(sections), "gains": '{"0": [false, 6]}'}, follow_redirects=False,
+    )  # fmt: skip
+    run_approvals()
+    assert _state(rid, review_id)[2][0].state == "done"
+    assert not _events("gain") and len(_events("trim")) == 1
+
+
+def test_an_approval_teaches_the_stored_voice(portal):
+    client, rid, copy, review_id, sections = portal
+    with session_scope() as s:
+        review = s.get(m.Review, review_id)
+        audience = {**review.proposal["audience"]}
+        audience["profile"] = {
+            "model": "titanet_large", "vector": [1.0, 0.0], "windows": 200, "trusted": True,
+        }  # fmt: skip
+        review.proposal = {**review.proposal, "audience": audience}
+    _approve(client, review_id, sections)
+    run_approvals()
+    with session_scope() as s:
+        stored = s.scalar(select(m.VoiceProfile))
+        assert stored.embedding == [1.0, 0.0] and len(stored.sources) == 1
+
+
+def test_a_doubtful_passage_sends_an_automatic_trim_to_review(prepared, monkeypatch):
+    from mam.tools.class_trimmer.audience import AudiencePlan, Turn
+
+    rid, copy = prepared
+    plan = AudiencePlan(reference=-20.0)
+    plan.turns = [Turn(150.0, 160.0, -36.0, 12.0, "?", applied=False, label="unsure")]
+    monkeypatch.setattr(trimmer, "analyse_audience", lambda *a, **k: plan)
+    out = run(rid)
+    assert out.state == "review" and "1 passage(s) need your decision" in out.summary
+    assert probe(copy).duration > 299

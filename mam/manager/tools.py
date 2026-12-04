@@ -210,7 +210,7 @@ TOOLS: dict[str, ToolSpec] = {
         "Class trimmer",
         _trim_approval,
         "class-trimmer",
-        "Trim a class as approved and raise the audience questions",
+        "Trim a class as approved and raise the audience",
     ),
     "class-trim-undo": _apply_step(
         "class-trim-undo",

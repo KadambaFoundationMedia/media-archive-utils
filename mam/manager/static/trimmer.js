@@ -45,8 +45,24 @@
         keep: !!s.keep,
       });
 
+      // the passages of the speaker analysis; `was` is what the tool proposed
+      const passage = (t, index) => {
+        const was = { on: !!t.applied && t.gain_db > 0, gain: t.gain_db || 0 };
+        const mine = (cfg.gains || {})[index];
+        const on = mine ? !!mine[0] : was.on;
+        const gain = mine ? Number(mine[1]) : was.gain;
+        return {
+          index, start: t.start, end: t.end, label: t.label, level: t.level, below: t.below,
+          text: t.text || "", note: t.applied ? "" : t.note || "", was, on, gain,
+          gainText: String(gain), problem: "",
+        };
+      };
+
       return {
         rows: [],
+        passages: [],
+        showAll: false,
+        listening: null,
         sel: null, // the selected boundary: between rows sel-1 and sel
         duration: cfg.duration,
         status: "loading", // loading | ready | error
@@ -75,6 +91,14 @@
             sessionStorage.removeItem(draftKey);
           }
           this.rows = sections.map(row);
+          this.passages = (cfg.passages || []).map(passage);
+          if (draft) {
+            const chosen = JSON.parse(draft).gains || {};
+            for (const [index, [on, gain]] of Object.entries(chosen)) {
+              const g = this.passages[index];
+              if (g) Object.assign(g, { on, gain, gainText: String(gain) });
+            }
+          }
           this.sel = this.rows.length > 1 ? 1 : null;
           try {
             const data = await loadPeaks(cfg.fileId);
@@ -232,7 +256,79 @@
             if (r.startProblem) return r.startProblem;
             if (r.endProblem) return r.endProblem;
           }
+          for (const g of this.passages) {
+            if (g.problem) return g.problem;
+          }
           return this.message;
+        },
+
+        // ------------------------------------------------------------ audience passages
+        get shownPassages() {
+          // by default only what could be raised: another voice that is quieter
+          return this.passages.filter(
+            (g) => this.showAll || this.differs(g) || (g.label !== "speaker" && g.was.gain > 0)
+          );
+        },
+
+        get raisedCount() {
+          return this.passages.filter((g) => g.on && g.gain > 0).length;
+        },
+
+        differs(g) {
+          return g.on !== g.was.on || Math.abs(g.gain - g.was.gain) > 0.001;
+        },
+
+        // only what the person changed is sent
+        get changedGains() {
+          const out = {};
+          for (const g of this.passages) if (this.differs(g)) out[g.index] = [g.on, g.gain];
+          return Object.keys(out).length ? JSON.stringify(out) : "";
+        },
+
+        voiceName: (label) => ({ speaker: "Speaker", audience: "Audience", unsure: "Unsure" })[label] || label,
+        voiceClass: (label) =>
+          ({ speaker: "text-bg-secondary", audience: "text-bg-primary", unsure: "text-bg-warning" })[label] || "text-bg-secondary",
+        lufs: (v) => (v == null ? "" : v.toFixed(1) + " LUFS"),
+        against(below) {
+          if (below == null) return "";
+          if (Math.abs(below) < 0.05) return "as loud as the speaker";
+          return Math.abs(below).toFixed(1) + (below > 0 ? " LU under" : " LU over");
+        },
+
+        typedGain(g) {
+          const value = Number(String(g.gainText).trim().replace(",", "."));
+          if (String(g.gainText).trim() === "" || !Number.isFinite(value) || value < 0 || value > 20) {
+            g.problem = "'" + g.gainText + "' is not a gain. Use 0 to 20 dB.";
+            return;
+          }
+          g.problem = "";
+          if (value !== g.gain) {
+            g.gain = value;
+            g.on = value > 0;
+          }
+        },
+
+        setRaise(g, on) {
+          // switched on without a gain: propose what brings it to the speaker
+          if (on && g.gain <= 0) {
+            g.gain = Math.min(Math.max(Math.round((g.below || 0) * 2) / 2, 0), 12);
+            g.gainText = String(g.gain);
+            if (g.gain <= 0) g.problem = "This passage is not quieter than the speaker: type a gain.";
+          } else {
+            g.problem = "";
+          }
+          g.on = on;
+        },
+
+        listen(g) {
+          if (!ws) return;
+          if (this.listening === g.index && ws.isPlaying()) {
+            stopAt = null;
+            ws.pause();
+            return;
+          }
+          this._play(g.start, g.end);
+          this.listening = g.index;
         },
 
         get cutSeconds() {
@@ -327,6 +423,7 @@
 
         _play(from, to) {
           if (!ws) return;
+          this.listening = null;
           this.skipping = false;
           stopAt = to;
           ws.setTime(Math.max(0, from));
@@ -405,14 +502,17 @@
         submit(event) {
           const action = event.submitter && event.submitter.value;
           if (action !== "trim") return;
-          if (this.rows.some((r) => r.startProblem || r.endProblem)) {
+          if (this.rows.some((r) => r.startProblem || r.endProblem) || this.passages.some((g) => g.problem)) {
             event.preventDefault();
             this.$refs.problem.scrollIntoView({ block: "center" });
             return;
           }
           sessionStorage.setItem(
             draftKey,
-            JSON.stringify({ sections: this.rows, note: this.note, cutMuch: this.cutMuch })
+            JSON.stringify({
+              sections: this.rows, note: this.note, cutMuch: this.cutMuch,
+              gains: JSON.parse(this.changedGains || "{}"),
+            })
           );
         },
       };

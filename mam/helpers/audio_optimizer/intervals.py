@@ -18,7 +18,7 @@ import numpy as np
 
 from mam.errors import MamError
 from mam.helpers.audio_optimizer.ffmpeg import binary, probe
-from mam.helpers.audio_optimizer.loudness import _encode, encoder_args
+from mam.helpers.audio_optimizer.loudness import LIMITER_MARGIN_DB, _encode, encoder_args
 from mam.helpers.file_organizer.organizer import assert_writable
 
 log = logging.getLogger(__name__)
@@ -94,6 +94,15 @@ def peak_db(samples: np.ndarray, start: float, end: float, rate: int = ANALYSIS_
     return float(20 * np.log10(max(float(np.max(np.abs(part))), 1e-9))) if len(part) else -120.0
 
 
+def _sum(parts: list[str]) -> str:
+    """A balanced sum: ffmpeg refuses an expression that nests about 100 deep, which a flat
+    chain of that many additions does."""
+    if len(parts) == 1:
+        return parts[0]
+    half = len(parts) // 2
+    return f"({_sum(parts[:half])}+{_sum(parts[half:])})"
+
+
 def gain_expression(intervals: list[Interval]) -> str:
     """`volume` expression: 1 plus, for each interval, its extra gain times a 0..1 ramp."""
     parts = []
@@ -104,7 +113,7 @@ def gain_expression(intervals: list[Interval]) -> str:
             f"{extra:.5f}*clip(min((t-{iv.start - r:.3f})/{r:.3f},"
             f"({iv.end + r:.3f}-t)/{r:.3f}),0,1)"
         )
-    return "1+" + "+".join(parts)
+    return "1+" + _sum(parts)
 
 
 def check_intervals(intervals: list[Interval], duration: float) -> None:
@@ -124,8 +133,11 @@ def apply_gains(
     *,
     dry_run: bool = True,
     on_time: Callable[[float], None] | None = None,
+    ceiling_db: float | None = None,
 ) -> Path:
-    """Re-encode `src` to `dst` with the interval gains (same codec and bitrate)."""
+    """Re-encode `src` to `dst` with the interval gains (same codec and bitrate). With a
+    `ceiling_db` a limiter, run at four times the sample rate so that peaks between the samples
+    are caught too, holds the raised speech under it; what is already below it is untouched."""
     info = probe(src)
     check_intervals(intervals, info.duration)
     if dry_run or not intervals:
@@ -133,5 +145,13 @@ def apply_gains(
     _, enc_args = encoder_args(info)
     assert_writable(dst)
     expr = gain_expression(sorted(intervals, key=lambda i: i.start))
-    _encode(src, dst, f"volume='{expr}':eval=frame", enc_args, on_time)
+    chain = f"volume='{expr}':eval=frame"
+    if ceiling_db is not None:
+        limit = 10 ** ((ceiling_db - LIMITER_MARGIN_DB) / 20)
+        chain += (
+            f",aresample={info.sample_rate * 4},"
+            f"alimiter=limit={limit:.4f}:level=false:attack=5:release=50,"
+            f"aresample={info.sample_rate}"
+        )
+    _encode(src, dst, chain, enc_args, on_time)
     return dst
