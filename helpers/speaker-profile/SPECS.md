@@ -21,6 +21,10 @@ English-only model and only marks changes, and its stereo option needs one speak
 - Features: the model's own log mel spectrogram (80 bands, 25 ms windows every 10 ms), computed
   with numpy (`features.py`).
 
+- Time on the project's Mac (M1 Max), for an 86 minute class: about 3 to 3.5 minutes to find the
+  voices (voice check 18 s, embeddings about 2.7 minutes, measuring 15 s), about 2 GB of memory;
+  the result is kept in the work folder, so a second run is quick. CoreML was slower than the CPU.
+
 ## Who speaks when (`passages.py`)
 - Windows of 1.5 s every 0.5 s over the seconds in which the voice-activity model hears speech.
 - Each window gets a similarity (-1 to 1) to the speaker's profile, smoothed over 1.5 s.
@@ -42,6 +46,7 @@ English-only model and only marks changes, and its stereo option needs one speak
 ## Limits
 - Two people talking at once, a few words, or a voice close to the speaker's can be labelled
   wrong; that is why every passage can be played and switched on or off.
-- Tested before building (2026-12-04) on one discussion class against 28 passages labelled from
-  the text: the voice agreed with 26 to 28 of them, depending on the profile and threshold. The
+- Tested (2026-12-04) on one discussion class against 28 passages labelled from the text, 14 of
+  each: at the settings 12 of the speaker's passages score as speaker and 12 of the audience's as
+  audience; one on each side lands clearly on the wrong side and the others are unsure. The
   thresholds rest on very little data and are to be tuned on more classes.

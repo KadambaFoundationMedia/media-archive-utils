@@ -27,7 +27,7 @@ NAME = "titanet_large"
 FILE = "nemo_en_titanet_large.onnx"
 URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/" + FILE
 SIZE = 101_405_493
-SHA256 = ""  # pinned from the first checked download
+SHA256 = "d51abcf31717ef28162f26acb9d44dd4127c3d44c9b8624f699f3425daca8e77"
 DIMENSIONS = 192
 BATCH = 32
 
@@ -110,7 +110,11 @@ class OnnxEmbedder:
     def __post_init__(self) -> None:
         import onnxruntime as ort
 
-        self.session = ort.InferenceSession(str(self.path), providers=["CPUExecutionProvider"])
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = max(1, (os.cpu_count() or 4) - 2)  # two cores stay free
+        self.session = ort.InferenceSession(
+            str(self.path), options, providers=["CPUExecutionProvider"]
+        )
         inputs = self.session.get_inputs()
         self.features = next(i.name for i in inputs if len(i.shape) == 3)
         self.length = next((i.name for i in inputs if len(i.shape) == 1), None)
