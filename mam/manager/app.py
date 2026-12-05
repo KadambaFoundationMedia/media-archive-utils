@@ -279,6 +279,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
         from mam.helpers.local_db.app_settings import baserow_writes_enabled
 
         context["baserow_on"] = baserow_writes_enabled()
+        context["show_resources"] = bool(option_value(OPTION_BY_KEY["show_resources"], settings))
         context.setdefault("reset", reset_task.snapshot())
         context["now_year"] = str(datetime.now().year)
         context["code_changed"] = stale.code_changed()
@@ -675,6 +676,8 @@ def create_app(start_queue: bool = True) -> FastAPI:
         """CPU, GPU, memory and temperature bars of the header (see _resources.html)."""
         from mam.manager.resources import level, snapshot
 
+        if not option_value(OPTION_BY_KEY["show_resources"], settings):
+            return HTMLResponse("")  # switched off in Settings: nothing is measured
         data = snapshot()
         bars = [
             ("CPU", "cpu", data["cpu"], "%", "CPU"),
