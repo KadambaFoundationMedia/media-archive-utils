@@ -39,6 +39,9 @@ def tr(*texts):
         ("Caitanya-caritamrta, Madhya lila, chapter twenty, text one hundred fifty-four",
          "CC-Madhya-20-154"),
         ("Srimad Bhagavatam 3.6.6", "SB-3-6-6"),
+        # 2008-04 Czech sample: 'first chapter' after 'canto' is not the canto
+        ("We are reading from Srimad Bhagavatam from the third canto, first chapter, entitled "
+         "Questions by Vidura, text number 21.", "SB-3-1-21"),
     ],
 )  # fmt: skip
 def test_read_window(text, what):

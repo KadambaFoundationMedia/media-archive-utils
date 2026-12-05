@@ -84,11 +84,18 @@ def _numbers_after(tokens: list[str], keywords: set[str]) -> list[tuple[str, int
         j = i + 1
         while j < len(tokens) and tokens[j] in NOISE:
             j += 1
+        # 'the third canto, first chapter': the ordinal before a keyword is its number, unless
+        # that word follows another keyword ('chapter first text ...')
+        before = tokens[i - 1] if i > 0 else ""
+        after_keyword = i > 1 and tokens[i - 2] in keywords
+        if before in ORDINALS and not after_keyword:
+            found.append((tok, ORDINALS[before], i))
+            continue
         number = parse_number(tokens, j)
         if number is not None:
             found.append((tok, number[0], i))
-        elif i > 0 and tokens[i - 1] in ORDINALS:  # 'first canto'
-            found.append((tok, ORDINALS[tokens[i - 1]], i))
+        elif before in ORDINALS:  # 'first canto'
+            found.append((tok, ORDINALS[before], i))
         elif i > 0 and tok in CANTO_WORDS and tokens[i - 1].isdigit():  # '3rd kanto'
             found.append((tok, int(tokens[i - 1]), i))
     return found
