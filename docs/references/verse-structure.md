@@ -78,7 +78,9 @@ How many numbers a single verse has depends on the scripture, so any extra numbe
 ## Verse announcements in a recording
 The class-discoverer reads the speaker's announcement of the verse in the transcript, then confirms it on vedabase.io (see SPEC.md section 4):
 - A book name ("Bhagavad-gita as it is", "Srimad-Bhagavatam", "Caitanya-caritamrta", "Madhya lila") followed or surrounded by the numbers: "chapter two, text fifty-one", "first canto, chapter nineteen, text thirty-one", or digits ("SB 3.6.6").
-- A range the speaker announces is added to a filename that has only its first verse, once vedabase.io confirms it (SPEC.md section 4).
+- A range the speaker announces does not change a filename that has its first verse (SPEC.md section 4).
+- Verses explained together share one vedabase.io page (BG 14.22-25): the first verse of an announced range must exist, the last may have no page of its own.
+- A chapter or canto said as a digit ordinal ("the 14th chapter") is that chapter or canto.
 - A range is "text 20 to 27" (a range has no vedabase.io page of its own: the first and the last verse are checked).
 - An announcement missing a number ("It's thirty one, first canto") is not a verse.
 - A verse is confirmed when the English translation on vedabase.io is heard in the transcript (the speaker reads it), or the chanted Sanskrit matches; the chanting is heard with a Sanskrit speech model (only near the announcement), and the lines of a confirmed verse, and of the known prayers (docs/references/sanskrit-prayers.json), are written in the transcript in their proper spelling (decided 2026-12-05).

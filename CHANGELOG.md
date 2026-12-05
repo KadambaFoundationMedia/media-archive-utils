@@ -9,7 +9,6 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 - Class discoverer: a range of verses explained together (BG 14.22-25) was rejected as "BG 14.25 is not on vedabase.io"; the first verse of a range must exist, the last may share its page.
 - Class discoverer: a chapter said as "the 14th chapter" is read, so "reading from the Bhagavad-gita ... the 14th chapter ..., text 22 to 25" is found as BG 14.22-25 (it was not seen as an announcement at all).
-- Class discoverer: a verse range the speaker announces ("22 to 25") is added to a filename that has only the first verse (`BG-14-22to15` becomes `BG-14-22-25`); before, the same first verse counted as agreement and the filename was kept. An unconfirmed or different range goes to review.
 - Command line (`mam <tool> <file>`): only the jobs of the given files are run. A run beside a working media manager took over its queue and ran its jobs a second time, so they failed. A file the media manager still has a job for is refused.
 - Class discoverer: the loudness step writes its temporary file under a name of its own, so two jobs on one recording no longer delete each other's file ("No such file or directory ... .gain.mp3").
 - Media manager: the CPU, GPU, memory and temperature bars in the top bar are off by default. The Settings option *Show CPU, GPU and memory in the top bar* (General) turns them on; while off they are hidden, the page does not ask for them and nothing is measured for them.

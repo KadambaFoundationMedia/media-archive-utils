@@ -359,11 +359,10 @@ def decide(data: dict[str, Any]) -> dict[str, Any]:
             "sure": True,
             "reasons": ["No verse was announced in the recording."],
         }
-    named = VerseRef.from_what(file_what)
-    announced = VerseRef.from_what(found["what"])
-    if named is not None and named.same_verse_as(announced):  # type: ignore[arg-type]
-        if announced.range_end not in (None, named.range_end):  # type: ignore[union-attr]
-            return _announced_range(found, file_what, named.range_end is None)
+    same = file_what is not None and VerseRef.from_what(file_what).same_verse_as(  # type: ignore[union-attr]
+        VerseRef.from_what(found["what"])  # type: ignore[arg-type]
+    )
+    if same:
         return {
             "action": "keep",
             "sure": True,
@@ -432,29 +431,6 @@ def decide(data: dict[str, Any]) -> dict[str, Any]:
         "action": "review",
         "sure": False,
         "reasons": [f"The recording announces {found['what']}, but it is not confirmed: {why}."],
-    }
-
-
-def _announced_range(found: dict[str, Any], file_what: str, single: bool) -> dict[str, Any]:
-    """The speaker announces a range from the filename's verse ('22 to 25' on `BG-14-22`):
-    confirmed, it goes into a filename that has only the first verse (decided 2026-12-05)."""
-    if single and found["confirmed"]:
-        return {
-            "action": "name",
-            "sure": True,
-            "reasons": [
-                f"The recording announces {found['what']} and vedabase.io confirms it; the "
-                f"range is added to the filename's {file_what}."
-            ],
-        }
-    why = "it is not confirmed on vedabase.io" if single else "the filename has another range"
-    return {
-        "action": "review",
-        "sure": False,
-        "reasons": [
-            f"The recording announces {found['what']}, but the filename says {file_what} and "
-            f"{why}. The filename is kept until you choose."
-        ],
     }
 
 
@@ -783,20 +759,6 @@ def evidence_for(found: dict[str, Any], languages: list[str]) -> dict[str, Any]:
     }
 
 
-def with_name_words(old: str | None, what: str) -> str:
-    """`what` (a verse range) with the other words the old WHAT has after the same first verse:
-    `BG-14-22-Sundayfeast` becomes `BG-14-22-25-Sundayfeast`. Numbers left over from a range
-    written another way (`to15`) are dropped."""
-    before, after = VerseRef.from_what(old), VerseRef.from_what(what)
-    if before is None or after is None or after.range_end is None:
-        return what
-    if not before.same_verse_as(after):
-        return what
-    rest = old[len(before.what) :].split("-")  # type: ignore[index]
-    words = [w for w in rest if w and not re.fullmatch(r"(?:to|till|and)?\d*", w, re.I)]
-    return "-".join([what, *words])
-
-
 def queue_evidence(
     session: Session, record: m.MediaFile, found: dict[str, Any], languages: list[str]
 ) -> list[int]:
@@ -805,8 +767,6 @@ def queue_evidence(
     from mam.manager.queue import enqueue
 
     evidence = evidence_for(found, merge_languages(record, languages))
-    old = ((record.meta or {}).get("proposal") or {}).get("what")
-    evidence["what"] = with_name_words(old, evidence["what"])
     queued = []
     targets = [record]
     parent = session.get(m.MediaFile, record.parent_id) if record.parent_id else None

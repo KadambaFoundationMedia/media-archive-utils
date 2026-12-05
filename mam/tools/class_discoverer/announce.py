@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 from mam.helpers.transcriber import Transcript
@@ -259,12 +259,6 @@ def best_announcement(found: list[Announcement]) -> tuple[Announcement | None, C
     if not complete:
         return None, Counter()
     votes: Counter = Counter(a.ref.what for a in complete)  # type: ignore[union-attr]
-    # a range and its first verse are the same verse: their mentions count together, and the
-    # range is what the class is about ('22 to 25', afterwards 'text 22')
-    ranges = [a for a in complete if a.ref.range_end is not None]  # type: ignore[union-attr]
-    for r in {a.ref.what: a.ref for a in ranges}.values():  # type: ignore[union-attr]
-        single = replace(r, range_end=None).what  # type: ignore[type-var]
-        votes[r.what] += votes.pop(single, 0)  # type: ignore[union-attr]
     top = max(votes.values())
     for a in complete:
         if votes[a.ref.what] == top:  # type: ignore[union-attr]
