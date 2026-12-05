@@ -92,6 +92,44 @@ def speaker_model() -> None:
     console.print(f"Speaker model ready: {path}")
 
 
+@app.command("sanskrit-model")
+def sanskrit_model() -> None:
+    """Download the Sanskrit speech model (about 138 MB, once) that hears chanted verses and
+    prayers."""
+    from mam.helpers.sanskrit_asr import download
+
+    path = download(get_settings())
+    console.print(f"Sanskrit speech model ready: {path}")
+
+
+@app.command("vedabase-corpus")
+def vedabase_corpus(book: Annotated[str, typer.Argument()] = "bg") -> None:
+    """Fetch every verse of a book from vedabase.io into the cache (BG: 700 pages, about two
+    hours at one page per 10 seconds; run it again to continue), so a class can be matched to
+    its verse by what is said."""
+    from mam.helpers.vedabase import VedabaseClient
+    from mam.helpers.vedabase.corpus import fetch_book
+
+    _ready_db()
+    found = fetch_book(
+        VedabaseClient(),
+        book,
+        lambda i, n: console.print(f"{i}/{n}", end="\r") if i % 10 == 0 else None,
+    )
+    console.print(f"{found} verse pages of {book.upper()} are in the cache")
+
+
+@app.command("vedabase-epubs")
+def vedabase_epubs(folder: Annotated[Path, typer.Argument()]) -> None:
+    """Read the verses of bg.epub, sb-canto-*.epub and cc-*.epub of a folder into the verse
+    cache (no crawling), so a class can be matched to its verse by what is said."""
+    from mam.helpers.vedabase.epub import import_books
+
+    _ready_db()
+    counts = import_books(folder, progress=lambda name, n: console.print(f"{name}: {n}"))
+    console.print(", ".join(f"{book} {n}" for book, n in counts.items()) + " verses stored")
+
+
 @app.command()
 def doctor() -> None:
     """Check the environment: binaries, models, .env, local DB and Baserow (read-only)."""

@@ -53,6 +53,19 @@ def run_checks(settings: Settings) -> list[Check]:
             False,
         )
     )
+    from mam.helpers.sanskrit_asr import model as sanskrit
+
+    wrong = sanskrit.problem(sanskrit.model_dir(settings))
+    checks.append(
+        Check(
+            "Sanskrit speech model",
+            wrong is None,
+            str(sanskrit.model_dir(settings))
+            if wrong is None
+            else f"{wrong}: run `uv run mam sanskrit-model` (needed for verses and prayers)",
+            False,
+        )
+    )
     whisper_cli = shutil.which("whisper-cli")
     checks.append(
         Check(

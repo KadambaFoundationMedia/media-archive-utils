@@ -32,7 +32,7 @@ All recordings are from ISKCON temples, (the International Society for Krishna c
 - See @docs/references/verse-structure.md for the default verse structure
 - See @docs/references/editing-standard.md for insights into the recording and editing standards
 - Use @docs/references/sanskrit-glossary.json for sanskrit terms and matching words during transcription
-- The chanted verse is heard a second time as Hindi, and a confirmed verse's own lines are written in the transcript (see @SPEC.md section 4, decided 2026-12-05)
+- Chanted verses and prayers are heard with a Sanskrit speech model, and the lines of a confirmed verse and of known prayers are written in the transcript (helpers/sanskrit-asr/SPECS.md, see @SPEC.md section 4, decided 2026-12-05)
 - Never present a guess as what was said: words Whisper was not sure of are written as `[unclear]` in the transcript file (see @SPEC.md section 5, decided 2026-12-01)
 
 ## Evidence and confidence

@@ -84,3 +84,6 @@ cache/
 
 # Full session exports (large; the Markdown transcript is committed)
 docs/sessions/*.zip
+
+# private copies of the books: never committed
+docs/vedabase-original-books/

@@ -80,16 +80,16 @@ class Settings(BaseSettings):
     transcribe_words: bool = False  # word timestamps cost speed; segment timestamps suffice
     # words Whisper was less sure of than this show as [unclear]; 0 turns it off
     transcribe_unclear_below: float = 0.4
-    # listen to the chanted verse again as Hindi (class discoverer)
-    class_chant_listen: bool = True
+    # hear chanted verses and prayers with the Sanskrit speech model (class discoverer)
+    class_sanskrit_listen: bool = True
     # a recording is marked poor audio when this many 5-minute stretches (after the first 10
     # minutes) have more than this percentage of unclear words
     poor_audio_unclear_percent: float = 5.0
     poor_audio_stretches: int = 2
 
-    # Vedabase (robots.txt asks for a 10 s crawl delay; verse pages are cached for good)
+    # Vedabase (robots.txt asks 10 s; Edwin chose 3 s on 2026-12-05; pages are cached)
     vedabase_url: str = "https://vedabase.io"
-    vedabase_delay_s: float = 10.0
+    vedabase_delay_s: float = 3.0
 
     # LLM (SPEC.md section 1): a pluggable provider; the Claude API is the default. Used by the
     # content discoverer. An empty key falls back to the SDK's own credentials (`ant auth login`).
@@ -127,7 +127,7 @@ class Settings(BaseSettings):
     # Local state (never on the NAS share)
     local_db_path: Path = DEFAULT_HOME / "mam.sqlite"
     work_dir: Path = DEFAULT_HOME / "work"
-    models_dir: Path = DEFAULT_HOME / "models"  # downloaded models (the speaker model)
+    models_dir: Path = DEFAULT_HOME / "models"  # downloaded models (speaker, Sanskrit speech)
     log_dir: Path = DEFAULT_HOME / "logs"
 
     # Auto/review decisions (SPEC.md section 10)
@@ -142,7 +142,7 @@ class Settings(BaseSettings):
     # Class discoverer, Advanced: words that count like chapter / text in other languages
     words_chapter: str = ""
     words_verse: str = ""
-    noise_words: str = "hh,his,holiness,mp3,wav,stereo,jet,clean,copy,unedited"
+    noise_words: str = "hh,his,holiness,mp3,wav,stereo,jet,clean,copy,edited,unedited"
 
     operator_name: str = Field(default_factory=getpass.getuser)
 

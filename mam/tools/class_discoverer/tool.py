@@ -11,8 +11,10 @@ Decisions (Edwin, 2026-11-21, see SPEC.md section 4):
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -42,21 +44,22 @@ from mam.helpers.transcriber import (
 )
 from mam.helpers.transcriber.unclear import marked_transcript
 from mam.helpers.vedabase import VedabaseClient, VerseRef
+from mam.helpers.vedabase.corpus import cached_verses
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer import chant
 from mam.tools.class_discoverer.announce import (
     Announcement,
+    bare_numbers,
     best_announcement,
     find_announcements,
     set_extra_words,
 )
 from mam.tools.class_discoverer.gain import apply_gain
 from mam.tools.class_discoverer.match import (
-    SANSKRIT_CONFIRM_SHARE,
     VerseMatch,
-    match_sanskrit,
     match_translation,
 )
+from mam.tools.class_discoverer.search import chant_hint, find_verse, find_verse_by_chant
 
 log = logging.getLogger(__name__)
 TOOL = "class-discoverer"
@@ -94,6 +97,24 @@ def filename_verse(record: m.MediaFile) -> VerseRef | None:
     return None
 
 
+PREFIX_RE = re.compile(
+    r"(?<![A-Za-z])(?P<book>BG|SB)[-_. ]*(?P<a>\d{1,2})(?:[-_.,; ]+(?P<b>\d{1,2}))?(?![\d])"
+)
+
+
+def filename_prefix(record: m.MediaFile) -> tuple[str | None, tuple[int, ...]]:
+    """The book and the first numbers a filename names without a complete verse (`SB 3` is
+    canto 3, `BG 6` chapter 6), to narrow the search by what is said."""
+    proposal = (record.meta or {}).get("proposal") or {}
+    for text in (proposal.get("what"), record.current_name, Path(record.original_path or "").name):
+        found = PREFIX_RE.search(text or "")
+        if found:
+            nums = tuple(int(n) for n in (found.group("a"), found.group("b")) if n)
+            limit = {"BG": 1, "SB": 2}[found.group("book")]
+            return found.group("book"), nums[:limit]
+    return None, ()
+
+
 def source_audio(record: m.MediaFile, *, dry_run: bool) -> Path:
     path = Path(record.processed_path) if record.processed_path else None
     if path is not None and path.exists():
@@ -120,14 +141,13 @@ def _confirm(
     client: VedabaseClient,
     ref: VerseRef,
     transcript: Transcript,
-    chanted: list[tuple[float, str]] | None = None,
     announced_at: float | None = None,
+    heard: chant.Heard | None = None,
 ) -> tuple[bool, VerseMatch | None, str]:
     """(page exists, how well the verse's translation was heard, note) for the first and last
     verse of `ref`. A verse that is not on vedabase.io is a mishearing."""
     segments = [(s.start, s.text) for s in transcript.segments]
-    # the chanting is near the announcement (or in the opening when none was heard)
-    span = (announced_at - 30.0, announced_at + 300.0) if announced_at is not None else (0.0, 600.0)
+    span = chant.span(announced_at)  # where the verse is chanted
     best: VerseMatch | None = None
     verses = ref.verses()
     for single in {verses[0], verses[-1]}:
@@ -135,14 +155,14 @@ def _confirm(
         if verse is None:
             return False, None, f"{single.readable} is not on vedabase.io"
         got = match_translation(verse, segments, span)
-        if chanted:  # the chanting heard again: the better of the two hearings counts
-            share, at = match_sanskrit(verse, chanted)
-            if share > got.sanskrit:
+        if heard is not None:  # the Sanskrit model's hearing of the chanting
+            share, at = chant.chant_score(verse, heard.around())
+            if share >= chant.CHANT_CONFIRM or share > got.sanskrit:
                 got = replace(
                     got,
-                    sanskrit=share,
+                    sanskrit=max(share, got.sanskrit),
                     sanskrit_at=at,
-                    confirmed=got.confirmed or share >= SANSKRIT_CONFIRM_SHARE,
+                    confirmed=got.confirmed or share >= chant.CHANT_CONFIRM,
                 )
         if best is None or got.share > best.share:
             best = got
@@ -150,14 +170,15 @@ def _confirm(
     return True, best, ""
 
 
-Chant = Callable[[float], list[tuple[float, float, str]]]
+Listen = Callable[[float], chant.Heard]
 
 
 def discover(
     transcript: Transcript,
     file_ref: VerseRef | None,
     client: VedabaseClient,
-    listen_chant: Chant | None = None,
+    listen_sanskrit: Listen | None = None,
+    prefix: tuple[str | None, tuple[int, ...]] = (None, ()),
 ) -> dict[str, Any]:
     """The verse evidence, without side effects on files or the database (but fetching and
     caching the verse pages)."""
@@ -169,20 +190,83 @@ def discover(
         "file": file_ref.what if file_ref else None,
         "quality": transcript_quality(transcript.segments, transcript.fallback),
     }
-    pieces: list[tuple[float, float, str]] = []
-    if listen_chant is not None and (best is not None or file_ref is not None):
+    bare_tried = False
+    if best is None and file_ref is not None:
+        # no 'reading from ...': the speaker may only say the numbers ('Ok, six five')
+        candidates = bare_numbers(transcript, file_ref)
+        if candidates:
+            best, votes = best_announcement(candidates)
+            bare_tried = best is not None
+            if best is not None:
+                data["announcements"] = [a.to_dict() for a in candidates[:10]] + data[
+                    "announcements"
+                ]
+    if best is None:
+        # no verse named at all: the translation the speaker reads tells which verse it is
+        # (every verse of the books in the vedabase.io cache is compared; decided 2026-12-05)
+        book = file_ref.book if file_ref is not None else prefix[0]
+        numbers = prefix[1] if file_ref is None else ()
+        got = find_verse(transcript, cached_verses(book), book, numbers)
+        if got is not None:
+            best = Announcement(
+                got.ref.book,
+                got.ref,
+                {"by_content": True, "share": round(got.share, 3)},
+                got.start,
+                "The translation of this verse is heard in the recording",
+            )
+            votes = Counter({got.ref.what: 1})
+            bare_tried = True  # only counts when vedabase.io confirms it below
+            data["announcements"] = [best.to_dict()] + data["announcements"]
+    heard: chant.Heard | None = None
+    if listen_sanskrit is not None:
         try:
-            pieces = listen_chant(best.start if best else 0.0)
+            heard = listen_sanskrit(best.start if best else 0.0)
         except JobCancelled:
             raise
         except MamError as exc:  # the transcript alone still tells most verses
-            log.warning("The chanting could not be heard again: %s", exc)
+            log.warning("The Sanskrit could not be heard: %s", exc)
             data["chant_problem"] = str(exc)
-    chanted = chant.as_segments(pieces)
-    data["chant_pieces"] = pieces
+    data["sanskrit_heard"] = heard
+    if best is None and heard is not None:
+        # nothing said or numbered: the verse chanted tells which verse it is
+        chant_book = file_ref.book if file_ref is not None else prefix[0]
+        chant_numbers = prefix[1] if file_ref is None else ()
+        verses = cached_verses(chant_book)
+        chanted = find_verse_by_chant(heard, verses, chant_book, chant_numbers)
+        if chanted is None and listen_sanskrit is not None:
+            # a verse chanted later than the first 200 s, or running past them (SB 3.6.6 is
+            # chanted from 265 s): listen closely where the first pass hears a likely verse,
+            # unless a whole minute of it lies inside what was heard closely already
+            hint = chant_hint(heard, verses, chant_book, chant_numbers)
+            if hint is not None and not (
+                heard.start <= hint <= heard.start + chant.WINDOW_S - chant.CHANT_SPAN_S
+            ):
+                try:
+                    closer = listen_sanskrit(max(0.0, hint - 10.0))
+                except JobCancelled:
+                    raise
+                except MamError as exc:
+                    log.warning("The Sanskrit could not be heard again: %s", exc)
+                    closer = None
+                if closer is not None:
+                    heard = closer
+                    data["sanskrit_heard"] = heard
+                    chanted = find_verse_by_chant(heard, verses, chant_book, chant_numbers)
+        if chanted is not None:
+            best = Announcement(
+                chanted.ref.book,
+                chanted.ref,
+                {"by_chant": True, "share": round(chanted.share, 3)},
+                chanted.start,
+                "The Sanskrit of this verse is chanted in the recording",
+            )
+            votes = Counter({chanted.ref.what: 1})
+            bare_tried = True  # only counts when vedabase.io confirms it below
+            data["announcements"] = [best.to_dict()] + data["announcements"]
     if best is not None and best.ref is not None:
         heard_times = votes[best.ref.what]
-        exists, match, note = _confirm(client, best.ref, transcript, chanted, best.start)
+        exists, match, note = _confirm(client, best.ref, transcript, best.start, heard)
         if not (exists and match and match.confirmed):
             # the speaker may have corrected himself ('chapter 9 ... no, chapter 19'): the last
             # reading is tried first, the first reading is the alternative
@@ -190,13 +274,14 @@ def discover(
                 alt_ref = VerseRef.from_what(alt)
                 if alt_ref is None:
                     continue
-                a_exists, a_match, a_note = _confirm(
-                    client, alt_ref, transcript, chanted, best.start
-                )
+                a_exists, a_match, a_note = _confirm(client, alt_ref, transcript, best.start, heard)
                 if a_exists and a_match and a_match.confirmed:
                     best = replace(best, ref=alt_ref)
                     exists, match, note = a_exists, a_match, a_note
                     break
+        if bare_tried and not (exists and match and match.confirmed):
+            best = None  # numbers that vedabase.io does not confirm are not an announcement
+    if best is not None and best.ref is not None:
         data["found"] = {
             "what": best.ref.what,
             "tag": best.ref.tag,
@@ -207,10 +292,11 @@ def discover(
             "match": match.to_dict() if match else None,
             "note": note,
             "confirmed": exists and bool(match and match.confirmed),
+            "by_chant": bool(best.partial.get("by_chant")),
         }
     if file_ref is not None:
         at = best.start if best else None
-        exists, match, note = _confirm(client, file_ref, transcript, chanted, at)
+        exists, match, note = _confirm(client, file_ref, transcript, at, heard)
         data["file_match"] = {
             "on_vedabase": exists,
             "match": match.to_dict() if match else None,
@@ -226,12 +312,23 @@ def decide(data: dict[str, Any]) -> dict[str, Any]:
     if found is None:
         if file_what:
             fm = (data.get("file_match") or {}).get("match") or {}
-            note = (
-                "The filename's verse is heard in the recording."
-                if fm.get("confirmed")
-                else "No verse was announced; the filename's verse is kept (not confirmed)."
-            )
-            return {"action": "keep", "sure": True, "reasons": [note]}
+            if fm.get("confirmed"):
+                return {
+                    "action": "keep",
+                    "sure": True,
+                    "reasons": ["The filename's verse is heard in the recording."],
+                }
+            # nothing announced and the filename's verse is not heard either: the filename
+            # may be wrong (decided 2026-12-05, BG 14.6 named for a class on BG 6.5)
+            return {
+                "action": "review",
+                "sure": False,
+                "reasons": [
+                    f"No verse was announced and the filename's verse {file_what} is not heard "
+                    "in the recording (neither its translation nor its Sanskrit). "
+                    "The filename may be wrong. Listen to the start of the class."
+                ],
+            }
         quality = data.get("quality") or {}
         if quality.get("unreliable") and not quality.get("lines"):
             return {
@@ -266,6 +363,18 @@ def decide(data: dict[str, Any]) -> dict[str, Any]:
             "action": "keep",
             "sure": True,
             "reasons": [f"The transcript confirms the filename's verse ({found['tag']})."],
+        }
+    if found.get("by_chant"):
+        # nothing was said or numbered: the chanting alone named this verse, which is a
+        # chance for a mistake the person should see before the file is renamed
+        return {
+            "action": "review",
+            "sure": False,
+            "reasons": [
+                f"No verse was announced, but the Sanskrit chanted in the recording matches "
+                f"{found['what']}. Listen to the start of the class and approve the verse if "
+                "it is right."
+            ],
         }
     if file_what:
         file_match = (data.get("file_match") or {}).get("match") or {}
@@ -344,25 +453,28 @@ def class_start(announcements: list[dict[str, Any]], found: dict[str, Any] | Non
     return found["time"] if found else None
 
 
-def write_chant(
+def write_sanskrit(
     transcript: Transcript,
     data: dict[str, Any],
-    pieces: list[tuple[float, float, str]],
+    heard: chant.Heard | None,
     client: VedabaseClient,
+    settings: Settings,
 ) -> int:
-    """Write the confirmed verse's own lines where its chanting was heard. Only a verse that is
-    confirmed is written: never a guess. Returns the number of pieces written."""
+    """Write the lines of known texts where they were heard: the prayers, and the verse once it
+    is confirmed. Never a guess. Returns the number of lines written."""
+    if heard is None:
+        return 0
     found = data.get("found") or {}
     named = (data.get("file_match") or {}).get("match") or {}
-    if found.get("confirmed"):
-        what = found["what"]
-    elif named.get("confirmed"):
+    what = found["what"] if found.get("confirmed") else None
+    if what is None and named.get("confirmed"):
         what = data["file"]
-    else:
-        return 0
-    verses = VerseRef.from_what(what).verses()  # type: ignore[union-attr]
-    pages = [client.fetch(v) for v in {verses[0], verses[-1]}]
-    return chant.restore(transcript, [p for p in pages if p], pieces)[1]
+    verses = []
+    if what:
+        refs = VerseRef.from_what(what).verses()  # type: ignore[union-attr]
+        verses = [page for page in (client.fetch(v) for v in {refs[0], refs[-1]}) if page]
+    lines = chant.passages_heard(heard, verses, chant.load_prayers(settings))
+    return chant.restore(transcript, lines)[1]
 
 
 # --------------------------------------------------------------------- the job
@@ -491,17 +603,18 @@ def run_class_discoverer(ctx: JobContext) -> ToolOutcome:
     transcribed = time.monotonic()
     if prefetch is not None:
         prefetch.join()
-    listen_chant = None
-    if run_settings.class_chant_listen:
-        listen_chant = partial(chant.hear, audio, sha, settings=run_settings)
+    listen_sanskrit = None
+    if run_settings.class_sanskrit_listen:
+        listen_sanskrit = partial(chant.hear, audio, sha, settings=run_settings)
     try:
-        data = discover(transcript, file_ref, client, listen_chant)
-        pieces = data.pop("chant_pieces")
-        written = write_chant(transcript, data, pieces, client)
+        data = discover(transcript, file_ref, client, listen_sanskrit, filename_prefix(record))
+        heard_sanskrit = data.pop("sanskrit_heard")
+        report("Writing the verse and prayers", 0.98)
+        written = write_sanskrit(transcript, data, heard_sanskrit, client, run_settings)
     except VedabaseError as exc:
         # vedabase.io unreachable: keep the transcript, the job can be retried
         raise MamError(f"The transcript is saved, but {exc}") from exc
-    data["chant_lines"] = written
+    data["sanskrit_lines"] = written
     if written:
         save_transcript(ctx.session, transcript)
         ctx.session.commit()

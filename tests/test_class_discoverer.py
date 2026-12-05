@@ -183,7 +183,13 @@ def test_decide_flags_an_unconfirmed_verse():
 
 def test_decide_no_verse_heard():
     assert discoverer.decide({"found": None, "file": None})["action"] == "none"
-    assert discoverer.decide({"found": None, "file": "SB-1-2-3"})["action"] == "keep"
+    heard = {"match": {"share": 0.5, "confirmed": True}}
+    got = discoverer.decide({"found": None, "file": "SB-1-2-3", "file_match": heard})
+    assert got["action"] == "keep"
+    # nothing announced and the filename's verse is not heard either: the filename may be wrong
+    unheard = {"match": {"share": 0.0, "confirmed": False}}
+    got = discoverer.decide({"found": None, "file": "BG-14-6", "file_match": unheard})
+    assert got["action"] == "review" and "BG-14-6" in got["reasons"][0]
 
 
 # ------------------------------------------------------------------ transcriber
@@ -467,7 +473,7 @@ def test_discover_tries_the_first_reading_when_the_correction_is_not_confirmed(m
 
     tried = []
 
-    def fake_confirm(client, ref, transcript, chanted=None, *_):
+    def fake_confirm(client, ref, transcript, announced_at=None, heard=None):
         tried.append(ref.what)
         ok = ref.what == "SB-1-9-31"  # only the first reading is really heard
         return True, VerseMatch(0.9 if ok else 0.0, 3.0 if ok else None, ok), ""
@@ -601,3 +607,12 @@ def test_a_rerun_that_needs_no_review_closes_the_old_one(prepared):
     with session_scope() as s:
         review = s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer"))
         assert review.outcome == "superseded"
+
+
+def test_decide_sends_a_verse_found_only_by_its_chanting_to_review():
+    got = discoverer.decide({"found": FOUND | {"by_chant": True}, "file": None})
+    assert got["action"] == "review" and not got["sure"]
+    assert "chanted" in got["reasons"][0]
+    # the same verse as the filename needs no review
+    same = discoverer.decide({"found": FOUND | {"by_chant": True}, "file": "BG-2-51"})
+    assert same["action"] == "keep"

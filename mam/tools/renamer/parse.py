@@ -293,6 +293,11 @@ class NameParser:
                     result.categories.append(hint)
         return rest
 
+    def _is_noise(self, segment: str) -> bool:
+        """A segment of only dropped words (and index numbers): `edited`, `edited-2`."""
+        keys = [norm_key(t) for t in self._tokens(segment) if not t.isdigit()]
+        return bool(keys) and all(k in self.noise for k in keys)
+
     @staticmethod
     def _tokens(text: str) -> list[str]:
         # Split glued words: RadhastamiBhajanas -> Radhastami Bhajanas
@@ -328,7 +333,8 @@ class NameParser:
             what_parts = [who, *what_parts[1:]] if what_parts else [who]
 
         where_text, cc = None, None
-        segs = [s for s in rest if s]
+        # A marker such as `_edited` at the end is not the WHERE.
+        segs = [s for s in rest if s and not self._is_noise(s)]
         if segs and re.fullmatch(r"[A-Za-z]{2}", segs[-1]):
             cc = segs.pop().lower()
         elif segs:

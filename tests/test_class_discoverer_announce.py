@@ -1,7 +1,13 @@
 import pytest
 
 from mam.helpers.transcriber import Segment, Transcript
-from mam.tools.class_discoverer.announce import best_announcement, find_announcements, read_window
+from mam.helpers.vedabase import VerseRef
+from mam.tools.class_discoverer.announce import (
+    bare_numbers,
+    best_announcement,
+    find_announcements,
+    read_window,
+)
 from mam.tools.class_discoverer.numbers import parse_number, tokenize
 
 
@@ -148,3 +154,120 @@ def test_extra_words_for_other_languages():
         assert ref is None
     finally:
         announce.set_extra_words()
+
+
+def test_bare_numbers_are_read_in_the_filenames_book():
+    """BG 6.5 announced as 'Ok, six five.' on a file named BG 14.6 (2008-04, Czech class)."""
+    t = tr("Hare Krishna", "Ok, six five.", "Today we speak about the mind")
+    got = bare_numbers(t, VerseRef.from_what("BG-14-6"))
+    assert [a.ref.what for a in got] == ["BG-6-5"]
+    got = bare_numbers(tr("Ok 6.5"), VerseRef.from_what("BG-14-6"))
+    assert [a.ref.what for a in got] == []  # one dotted token is not two numbers
+    # talk that merely contains numbers is no announcement
+    assert not bare_numbers(
+        tr("We were six people and five came late"), VerseRef.from_what("BG-14-6")
+    )
+    # an SB filename needs three numbers
+    got = bare_numbers(
+        tr("third canto, first chapter, twenty one"), VerseRef.from_what("SB-3-1-20")
+    )
+    assert [a.ref.what for a in got] == []
+
+
+def test_find_verse_by_what_is_read():
+    from mam.helpers.vedabase import Verse
+    from mam.tools.class_discoverer.search import find_verse
+
+    verses = [
+        (
+            VerseRef("BG", (6, 5)),
+            Verse(translation="A man must elevate himself by his own mind, not degrade himself."),
+        ),
+        (
+            VerseRef("BG", (14, 6)),
+            Verse(translation="O sinless one, the mode of goodness, being purer than the others."),
+        ),
+    ]
+    t = tr(
+        "Hare Krishna",
+        "Ok, we read: a man must elevate himself by his own mind, not degrade himself.",
+        "Purport",
+        "o sinless one, the mode of goodness, being purer than the others",
+    )
+    got = find_verse(t, verses, "BG")
+    assert got and got.ref.what == "BG-6-5"  # the quotation after 'Purport' does not count
+    assert find_verse(tr("Nothing about a verse here"), verses) is None
+
+
+def _t(segments):
+    return Transcript(segments, "en", "test", None, "m", None, "cpu")
+
+
+def test_search_ignores_the_maha_mantra_and_narrows_by_prefix():
+    from mam.helpers.vedabase import Verse, VerseRef
+    from mam.tools.class_discoverer.search import find_verse
+
+    mantra = "Hare Krishna Hare Krishna Krishna Krishna Hare Hare Hare Rama Hare Rama Rama Rama"
+    verses = [
+        (VerseRef("CC", (9, 56), "Antya"), Verse(translation=mantra)),
+        (
+            VerseRef("SB", (3, 1, 21)),
+            Verse(
+                translation="the great sage heard of the death of his "
+                "relatives at the place of pilgrimage and went away"
+            ),
+        ),
+    ]
+    t = _t([Segment(0.0, 9.0, mantra), Segment(10.0, 20.0, mantra)])
+    assert find_verse(t, verses) is None
+    said = verses[1][1].translation
+    t = _t([Segment(0.0, 9.0, said)])
+    assert find_verse(t, verses).ref.what == "SB-3-1-21"
+    assert find_verse(t, verses, "SB", (3,)).ref.what == "SB-3-1-21"
+    assert find_verse(t, verses, "SB", (4,)) is None
+
+
+def test_find_verse_by_chant():
+    from mam.helpers.vedabase import Verse
+    from mam.tools.class_discoverer.chant import Heard, Stream
+    from mam.tools.class_discoverer.match import skeleton
+    from mam.tools.class_discoverer.search import find_verse_by_chant
+
+    one = (
+        "uddhared ātmanātmānaṁ\nnātmānam avasādayet\n"
+        "ātmaiva hy ātmano bandhur\nātmaiva ripur ātmanaḥ"
+    )
+    two = (
+        "tatrātha śuśrāva suhṛd-vinaṣṭiṁ\nvanaṁ yathā veṇuja-vahni-saṁśrayam\n"
+        "snātvā prabhāse tam avāpya sāgaram"
+    )
+    verses = [
+        (VerseRef("BG", (6, 5)), Verse(transliteration=one)),
+        (VerseRef("SB", (3, 1, 21)), Verse(transliteration=two)),
+    ]
+    sounds = skeleton(two)
+    heard = Heard([Stream(sounds, [100.0 + i for i in range(len(sounds))])], [], 0.0)
+    got = find_verse_by_chant(heard, verses)
+    assert got is not None and got.ref.what == "SB-3-1-21" and got.start >= 99
+    assert find_verse_by_chant(heard, verses, "BG") is None
+    # the closer listening of the opening counts too
+    close = Heard([], [Stream(sounds, [30.0 + i for i in range(len(sounds))])], 0.0)
+    assert find_verse_by_chant(close, verses, "SB").ref.what == "SB-3-1-21"
+    assert find_verse_by_chant(Heard([], [], 0.0), verses) is None
+
+
+def test_chant_hint_says_where_a_late_verse_is_chanted():
+    from mam.helpers.vedabase import Verse
+    from mam.tools.class_discoverer.chant import Heard, Stream
+    from mam.tools.class_discoverer.match import skeleton
+    from mam.tools.class_discoverer.search import chant_hint
+
+    two = (
+        "tatrātha śuśrāva suhṛd-vinaṣṭiṁ\nvanaṁ yathā veṇuja-vahni-saṁśrayam\n"
+        "snātvā prabhāse tam avāpya sāgaram"
+    )
+    verses = [(VerseRef("SB", (3, 1, 21)), Verse(transliteration=two))]
+    sounds = skeleton(two)
+    late = Heard([Stream(sounds, [740.0 + i for i in range(len(sounds))])], [], 0.0)
+    assert 730 <= chant_hint(late, verses) <= 760
+    assert chant_hint(Heard([], [], 0.0), verses) is None
