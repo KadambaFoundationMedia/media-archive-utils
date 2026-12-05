@@ -18,7 +18,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, aliased
 
 from mam.config import Settings, get_settings
-from mam.errors import JobCancelled
+from mam.errors import JobCancelled, MamError
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.app_settings import tuned
 from mam.helpers.local_db.db import session_scope
@@ -70,6 +70,10 @@ def enqueue(
     A file whose earlier pipeline tool still has a review open is not queued: it waits for that
     review (SPEC.md section 4; a dry run is not blocked). The earlier tool's label is added to
     `waiting` for each such file."""
+    from mam.manager.maintenance import reset_task
+
+    if reset_task.running():
+        raise MamError("The media manager is being reset. Wait until it is done.")
     spec = TOOLS[tool]
     count = 0
     if not spec.per_file:

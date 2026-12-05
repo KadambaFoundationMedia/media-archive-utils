@@ -7,6 +7,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+- Media manager: Reset on the Settings page runs in the background (deleting many Baserow rows took minutes with the page loading). The Reset block shows the step and a progress bar, and every page shows "Reset: <step> (n%)" in the status banner; the outcome is shown in the block when it ends. Refusals (jobs running, writes switch off) still show at once, and no job can be queued during a reset.
 - Class discoverer: chanted Sanskrit only confirms a verse when heard near the announcement, so a chance resemblance later in the class cannot rename a file.
 - Class discoverer: the chanted verse is listened to a second time as Hindi, which hears Sanskrit far better; it confirms more verses, and the lines of a confirmed verse are written in the transcript with vedabase.io's spelling instead of the garbled text (adds about 1 to 2 minutes per class). A re-run that needs no review closes the older review.
 - Content discoverer: a long class (over about 25 minutes of speech) is read part by part: the model writes notes per part, then the title, themes and description from the notes. A failed title shortening no longer fails the job.

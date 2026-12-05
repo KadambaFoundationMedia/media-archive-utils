@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import shutil
+import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -27,6 +29,9 @@ log = logging.getLogger(__name__)
 LEARNED_TABLES = (m.AliasRule, m.Calibration, m.VoiceProfile)
 CACHE_TABLES = (m.VedabaseCache, m.LlmCache, m.TranscriptSegment, m.TranscriptRun)
 KEEP_FILES = {".gitkeep"}
+
+
+Progress = Callable[[str, float], None]
 
 
 @dataclass
@@ -86,7 +91,9 @@ def created_rows(settings: Settings | None = None) -> list[tuple[int, int]]:
         ]
 
 
-def delete_created_rows(settings: Settings, result: ResetResult) -> None:
+def delete_created_rows(
+    settings: Settings, result: ResetResult, progress: Progress | None = None
+) -> None:
     """Delete the media rows the portal created (each through the write log's undo). A row that
     is already gone counts as done. Needs the Baserow writes switch on."""
     from mam.helpers.baserow import BaserowClient
@@ -98,7 +105,10 @@ def delete_created_rows(settings: Settings, result: ResetResult) -> None:
             "or reset without that option."
         )
     with BaserowClient(settings) as client:
-        for log_id, row_id in created_rows(settings):
+        rows = created_rows(settings)
+        for number, (log_id, row_id) in enumerate(rows):
+            if progress:
+                progress(f"Deleting Baserow rows {number + 1}/{len(rows)}", number / len(rows))
             try:
                 client.undo(log_id, dry_run=False)
                 result.baserow_deleted += 1
@@ -221,8 +231,9 @@ def clear_trimmer_work(settings: Settings, options: ResetOptions, result: ResetR
         shutil.rmtree(heard)
 
 
-def reset(options: ResetOptions, settings: Settings | None = None) -> ResetResult:
-    settings = settings or get_settings()
+def check_reset(options: ResetOptions, settings: Settings) -> list[Path]:
+    """Refuse a reset that cannot be done safely; returns the folders to empty. Raises
+    `MamError` at once, so the Settings page can say why before any work is queued."""
     roots = _check_processed_roots(settings) if options.processed_files else []
     if options.processed_files and (only := sole_copies()):
         raise MamError(
@@ -245,14 +256,29 @@ def reset(options: ResetOptions, settings: Settings | None = None) -> ResetResul
                 "The Baserow writes switch is off, so no Baserow rows can be deleted. Switch it "
                 "on or reset without that option."
             )
+    return roots
 
+
+def reset(
+    options: ResetOptions, settings: Settings | None = None, progress: Progress | None = None
+) -> ResetResult:
+    """Do the reset; `progress(step, fraction)` is called as it goes (shown on Settings)."""
+    settings = settings or get_settings()
+    roots = check_reset(options, settings)
+
+    def say(step: str, fraction: float) -> None:
+        if progress:
+            progress(step, fraction)
+
+    say("Making a database backup", 0.02)
     backup_dir = settings.local_db_path.parent / "backups"
     backup_dir.mkdir(parents=True, exist_ok=True)
     backup = export_db(get_engine(), backup_dir)
     result = ResetResult(backup=str(backup))
     if options.baserow_rows:  # before the write log is cleared
-        delete_created_rows(settings, result)
+        delete_created_rows(settings, result, lambda step, f: say(step, 0.08 + 0.52 * f))
     if options.old_backups:
+        say("Deleting earlier backups", 0.62)
         for old in old_backups(settings, keep=backup):
             shutil.rmtree(old)
             result.backups_deleted += 1
@@ -262,6 +288,7 @@ def reset(options: ResetOptions, settings: Settings | None = None) -> ResetResul
         keep |= {t.__tablename__ for t in LEARNED_TABLES}
     if not options.caches:
         keep |= {t.__tablename__ for t in CACHE_TABLES}
+    say("Clearing the database", 0.66)
     with session_scope() as s:
         for table in reversed(m.Base.metadata.sorted_tables):  # children before parents
             if table.name in keep:
@@ -273,6 +300,7 @@ def reset(options: ResetOptions, settings: Settings | None = None) -> ResetResul
                 stmt = stmt.where(m.AppSetting.key == BASEROW_WRITES)
             outcome = s.execute(stmt)
             result.rows_deleted[table.name] = outcome.rowcount or 0
+    say("Compacting the database", 0.74)
     with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
         conn.exec_driver_sql("VACUUM")
 
@@ -284,12 +312,14 @@ def reset(options: ResetOptions, settings: Settings | None = None) -> ResetResul
     from mam.tools.renamer.knowledge import get_reference, reset_cache
 
     reset_cache()
+    say("Fetching the Baserow reference data again", 0.8)
     try:
         get_reference(refresh=True)
     except Exception as exc:  # noqa: BLE001 - Baserow may be down; the next run fetches it
         log.warning("Could not refresh the Baserow reference data after the reset: %s", exc)
 
-    for root in roots:
+    for number, root in enumerate(roots):
+        say("Deleting the processed copies", 0.88 + 0.1 * number / max(len(roots), 1))
         if not root.is_dir():
             continue
         for child in root.iterdir():
@@ -303,5 +333,86 @@ def reset(options: ResetOptions, settings: Settings | None = None) -> ResetResul
                 child.unlink()
                 result.files_deleted += 1
     clear_trimmer_work(settings, options, result)
+    say("Done", 1.0)
     log.warning("Media manager reset: %s", result.to_dict())
     return result
+
+
+def done_message(options: ResetOptions, result: ResetResult) -> str:
+    files = sum(v for k, v in result.rows_deleted.items() if k == "media_file")
+    msg = (
+        f"Reset done: {files} file record(s) and {result.files_deleted} processed file(s) "
+        f"removed. Backup: {result.backup}"
+    )
+    if options.old_backups:
+        msg += f" ({result.backups_deleted} earlier backup(s) deleted)"
+    if options.baserow_rows:
+        msg += (
+            f" {result.baserow_deleted} Baserow row(s) deleted"
+            f" ({result.baserow_gone} were already gone)."
+        )
+    return msg
+
+
+# ------------------------------------------------------------ the reset as a background task
+# A reset with many Baserow rows takes minutes, so the Settings page starts it on a thread and
+# shows its progress (decided 2026-12-05). The state is in memory: the reset clears the jobs
+# table, so it cannot be a queued job itself.
+class ResetTask:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.state = "idle"  # idle | running | done | failed
+        self.step = ""
+        self.fraction = 0.0
+        self.message = ""
+        self.seen = True  # the finished outcome was shown once
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {
+                "state": self.state,
+                "step": self.step,
+                "percent": round(self.fraction * 100),
+                "message": self.message,
+            }
+
+    def running(self) -> bool:
+        return self.state == "running"
+
+    def take_outcome(self) -> bool:
+        """True once for a finished outcome, so it is not shown again after a reload."""
+        with self._lock:
+            if self.state in ("done", "failed") and not self.seen:
+                self.seen = True
+                return True
+        return False
+
+    def _set(self, step: str, fraction: float) -> None:
+        with self._lock:
+            self.step, self.fraction = step, fraction
+
+    def start(self, options: ResetOptions, settings: Settings | None = None) -> None:
+        settings = settings or get_settings()
+        with self._lock:
+            if self.state == "running":
+                raise MamError("A reset is already running.")
+        check_reset(options, settings)  # refusals are shown at once
+        with self._lock:
+            self.state, self.step, self.fraction, self.message = "running", "Starting", 0.0, ""
+            self.seen = False
+        threading.Thread(
+            target=self._run, args=(options, settings), name="mam-reset", daemon=True
+        ).start()
+
+    def _run(self, options: ResetOptions, settings: Settings) -> None:
+        try:
+            result = reset(options, settings, self._set)
+            message, state = done_message(options, result), "done"
+        except Exception as exc:  # noqa: BLE001 - shown to the operator
+            log.exception("Reset failed")
+            message, state = f"Reset failed: {exc}", "failed"
+        with self._lock:
+            self.state, self.message = state, message
+
+
+reset_task = ResetTask()
