@@ -235,10 +235,13 @@ def discover(
         verses = cached_verses(chant_book)
         chanted = find_verse_by_chant(heard, verses, chant_book, chant_numbers)
         if chanted is None and listen_sanskrit is not None:
-            # a verse chanted later than the first 200 s: listen closely where the first
-            # pass hears a likely verse
+            # a verse chanted later than the first 200 s, or running past them (SB 3.6.6 is
+            # chanted from 265 s): listen closely where the first pass hears a likely verse,
+            # unless a whole minute of it lies inside what was heard closely already
             hint = chant_hint(heard, verses, chant_book, chant_numbers)
-            if hint is not None and not (heard.start <= hint <= heard.start + chant.WINDOW_S):
+            if hint is not None and not (
+                heard.start <= hint <= heard.start + chant.WINDOW_S - chant.CHANT_SPAN_S
+            ):
                 try:
                     closer = listen_sanskrit(max(0.0, hint - 10.0))
                 except JobCancelled:
