@@ -7,6 +7,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+- Audio optimizer: when the encoded result peaks above -1 dBTP (the MP3 encoder can push a pure gain over it), the recording is encoded again from the source with the peak limiter, instead of keeping a result that fails its own check.
 - Class discoverer: the loudness step writes its temporary file under a name of its own, so two jobs on one recording no longer delete each other's file ("No such file or directory ... .gain.mp3").
 - Media manager: the CPU, GPU, memory and temperature bars in the top bar are off by default. The Settings option *Show CPU, GPU and memory in the top bar* (General) turns them on; while off they are hidden, the page does not ask for them and nothing is measured for them.
 - Renamer: `_edited` (the mark of an audio-edited recording) is dropped from names instead of being read as a new place, so `..._BG-8-19-Sundayfeast_Sydney_edited` gives the place Sydney. A dropped word at the end of a name (`_unedited`, `_clean`) is never taken as the place.
