@@ -33,7 +33,6 @@ BEFORE_CLASS_S = 1.0  # the trim after the oblations ends this long before the c
 MIN_END_TRIM = 0.5
 MIN_REPEAT = 10.0  # shorter repetitions of the verse are left alone
 LONG_VERSE_S = 100.0  # a chanting this long without a recognised repeat is looked at
-REPEAT_TIMES = 3.0  # without a translation the repetitions last at most this many chantings
 REPEAT_REACH_S = 300.0  # without a translation, repeats later than this after the first chanting
 # are lines quoted in the class, not the verse repeated (BG 6.5 trimmed 29 min, 2026-12-05)
 MAX_TRIMMED_SHARE = 0.40  # more than this goes to review
@@ -342,9 +341,16 @@ def _verse_class(
             ]
             last = max(before, default=None)
             repeat_end = repeat_start if last is None else _piece_end(text, last)
-            if translation is None:  # nothing marks the end: at most 3 times the first chanting
-                first = max(chant.restart - chant.start, MIN_REPEAT)
-                repeat_end = min(repeat_end, repeat_start + REPEAT_TIMES * first)
+            if translation is None:
+                # no English translation (a translator speaks instead): nothing marks where the
+                # repetitions end, so nothing is trimmed and a person looks (BG 6.5, 2026-12-05)
+                repeat_end = repeat_start
+                unsure = True
+                reasons.append(
+                    "No synonyms or English translation were heard after the verse, so no "
+                    "repetition is trimmed. Listen to the stretch after the verse (a translator "
+                    "may speak there) and trim it by hand."
+                )
             if verse.synonyms:
                 unsure = True
                 reasons.append(
