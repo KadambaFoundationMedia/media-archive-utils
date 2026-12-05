@@ -92,6 +92,16 @@ def speaker_model() -> None:
     console.print(f"Speaker model ready: {path}")
 
 
+@app.command("sanskrit-model")
+def sanskrit_model() -> None:
+    """Download the Sanskrit speech model (about 138 MB, once) that hears chanted verses and
+    prayers."""
+    from mam.helpers.sanskrit_asr import download
+
+    path = download(get_settings())
+    console.print(f"Sanskrit speech model ready: {path}")
+
+
 @app.command()
 def doctor() -> None:
     """Check the environment: binaries, models, .env, local DB and Baserow (read-only)."""

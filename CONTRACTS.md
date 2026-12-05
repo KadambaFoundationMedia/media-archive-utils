@@ -17,6 +17,7 @@
 - helpers/baserow/
 - helpers/file-organizer/
 - helpers/local-db/
+- helpers/sanskrit-asr/
 - helpers/speaker-profile/
 - helpers/vaisnava-calendar/
 
@@ -69,6 +70,8 @@ When a tool discovers new metadata (date, WHAT, place, ...), it does not rename 
     - Dependency: docs/references/verse-structure.md
     - Dependency: docs/references/recording-common-phrases.md
     - Dependency: docs/references/sanskrit-glossary.json
+    - Dependency: helpers/sanskrit-asr/SPECS.md
+    - Dependency: docs/references/sanskrit-prayers.json
     - Dependency: https://vedabase.io
 
 - tools/content-discoverer/

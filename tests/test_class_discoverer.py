@@ -467,7 +467,7 @@ def test_discover_tries_the_first_reading_when_the_correction_is_not_confirmed(m
 
     tried = []
 
-    def fake_confirm(client, ref, transcript, chanted=None, *_):
+    def fake_confirm(client, ref, transcript, announced_at=None, heard=None):
         tried.append(ref.what)
         ok = ref.what == "SB-1-9-31"  # only the first reading is really heard
         return True, VerseMatch(0.9 if ok else 0.0, 3.0 if ok else None, ok), ""
