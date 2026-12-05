@@ -98,7 +98,7 @@ def filename_verse(record: m.MediaFile) -> VerseRef | None:
 
 
 PREFIX_RE = re.compile(
-    r"(?<![A-Za-z])(?P<book>BG|SB)[-_. ]*(?P<a>\d{1,2})(?:[-_. ]+(?P<b>\d{1,2}))?(?![\d])"
+    r"(?<![A-Za-z])(?P<book>BG|SB)[-_. ]*(?P<a>\d{1,2})(?:[-_.,; ]+(?P<b>\d{1,2}))?(?![\d])"
 )
 
 
