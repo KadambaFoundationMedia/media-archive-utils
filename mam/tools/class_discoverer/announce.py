@@ -211,6 +211,46 @@ def find_announcements(
     return out
 
 
+BARE_SECONDS = 360.0  # a bare 'six five' is only believed near the start
+BARE_FILLERS = {
+    "ok", "okay", "so", "yes", "text", "texts", "verse", "chapter", "number", "and", "is", "it",
+    "its", "the", "now", "then", "um", "uh", "yeah", "right", "alright", "again",
+}  # fmt: skip
+
+
+def bare_numbers(
+    transcript: Transcript, file_ref: VerseRef, *, max_seconds: float = BARE_SECONDS
+) -> list[Announcement]:
+    """Verses the speaker names with the numbers only ('Ok, six five.'), in the book of the
+    filename. Some speakers never say 'reading from ...' (decided 2026-12-05, after BG 6.5 was
+    announced as 'six five' on a file named BG 14.6). The result is only a candidate: it
+    counts when vedabase.io confirms it."""
+    need = len(file_ref.numbers)
+    out: list[Announcement] = []
+    for seg in transcript.segments:
+        if seg.start > max_seconds:
+            break
+        tokens = [t for t in tokenize(seg.text) if t not in BARE_FILLERS]
+        values: list[int] = []
+        i = 0
+        while i < len(tokens):
+            number = parse_number(tokens, i)
+            if number is None:
+                values = []
+                break
+            values.append(number[0])
+            i = number[1]
+        if len(values) != need or not all(0 < v < 1000 for v in values):
+            continue
+        ref = VerseRef(file_ref.book, tuple(values), file_ref.lila)
+        out.append(
+            Announcement(
+                file_ref.book, ref, {"bare": True}, seg.start, seg.text.strip()[:300], None, False
+            )
+        )
+    return out
+
+
 def best_announcement(found: list[Announcement]) -> tuple[Announcement | None, Counter]:
     """The complete announcement heard most often (the earliest on a tie)."""
     complete = [a for a in found if a.ref is not None and not a.quoted]
