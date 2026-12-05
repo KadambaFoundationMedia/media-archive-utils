@@ -48,6 +48,10 @@ from mam.tools.content_discoverer.validate import (
     youtube_description,
 )
 
+# The answer limit counts the model's thinking too; a long class needs room (4000 cut one off,
+# seen 2026-12-05 on an 80 minute class). It is only a ceiling: the answer itself is short.
+MAX_ANSWER_TOKENS = 16000
+
 log = logging.getLogger(__name__)
 TOOL = "content-discoverer"
 PURPORT_WORDS = 400
@@ -193,7 +197,7 @@ def ask(
             if reply is not None:
                 usage["cached"] = True
             else:
-                reply = provider.complete(system, user, max_tokens=4000)
+                reply = provider.complete(system, user, max_tokens=MAX_ANSWER_TOKENS)
             try:
                 data = fix_content(P.parse_reply(reply.text), glossary)
                 if data.get("title") and not title_fits(data["title"]):
