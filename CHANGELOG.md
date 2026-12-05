@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Class discoverer, Vedabase helper: with no verse announced, the verse is found by the translation the speaker reads, compared with every verse in the vedabase.io cache. New command `uv run mam vedabase-corpus bg` fetches all 700 Bhagavad-gita verses once (about two hours).
 - Class discoverer, Sanskrit speech helper (new): chanted verses and prayers are heard with a model made for Sanskrit (Su-śrotā) instead of a second Whisper hearing as Hindi. Many more verses are recognised, the opening prayers and mantras that Whisper garbled or dropped are written in proper spelling, and Sanskrit only confirms a verse near its announcement. Needs the model of about 138 MB, downloaded once (`uv run mam sanskrit-model`, or on first use).
 - Class discoverer: a verse the speaker only gives as numbers ("Ok, six five") is found and checked on vedabase.io, and a filename verse that is neither announced nor heard in the recording now goes to review instead of being kept.
 - Media manager: Reset on the Settings page runs in the background (deleting many Baserow rows took minutes with the page loading). The Reset block shows the step and a progress bar, and every page shows "Reset: <step> (n%)" in the status banner; the outcome is shown in the block when it ends. Refusals (jobs running, writes switch off) still show at once, and no job can be queued during a reset.

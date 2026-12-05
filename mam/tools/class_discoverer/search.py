@@ -1,0 +1,70 @@
+"""Find the verse of a recording by what is said, when the speaker names no verse (decided
+2026-12-05): the English translation read in the first minutes is compared with every verse in
+the vedabase.io cache (`mam vedabase-corpus bg` fills it)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from mam.helpers.transcriber import Transcript
+from mam.helpers.vedabase import Verse, VerseRef
+from mam.tools.class_discoverer.announce import is_section_marker
+from mam.tools.class_discoverer.match import CONFIRM_SHARE, N, ngrams, normalize_words
+
+SEARCH_SECONDS = 900.0  # the translation is read in the first quarter of an hour
+MARGIN = 0.10  # the best verse must beat the next one by this much
+
+
+@dataclass
+class Found:
+    ref: VerseRef
+    share: float
+    start: float
+    runner_up: float
+
+
+def _heard(transcript: Transcript) -> tuple[set[tuple[str, ...]], list[tuple[float, set]]]:
+    """The trigrams of the opening, stopping where the purport starts (a verse quoted in the
+    purport is not the verse of the class)."""
+    segs = []
+    for seg in transcript.segments:
+        if seg.start > SEARCH_SECONDS or is_section_marker(seg.text):
+            break
+        segs.append((seg.start, normalize_words(seg.text)))
+    heard: set[tuple[str, ...]] = set()
+    per_segment: list[tuple[float, set]] = []
+    for i, (start, words) in enumerate(segs):
+        grams = ngrams(words)
+        if i:  # a sentence is often cut between two segments
+            grams |= ngrams(segs[i - 1][1][-(N - 1) :] + words[: N - 1])
+        per_segment.append((start, grams))
+        heard |= grams
+    return heard, per_segment
+
+
+def find_verse(
+    transcript: Transcript, verses: list[tuple[VerseRef, Verse]], book: str | None = None
+) -> Found | None:
+    """The verse whose translation is heard (at least CONFIRM_SHARE of it, and clearly more
+    than any other verse), or None."""
+    heard, per_segment = _heard(transcript)
+    if not heard:
+        return None
+    scored: list[tuple[float, VerseRef, set]] = []
+    for ref, verse in verses:
+        if book and ref.book != book:
+            continue
+        wanted = ngrams(normalize_words(verse.translation))
+        if not wanted:
+            continue
+        hit = wanted & heard
+        scored.append((len(hit) / len(wanted), ref, hit))
+    scored.sort(key=lambda s: s[0], reverse=True)
+    if not scored or scored[0][0] < CONFIRM_SHARE:
+        return None
+    share, ref, hit = scored[0]
+    runner = scored[1][0] if len(scored) > 1 else 0.0
+    if share - runner < MARGIN:
+        return None
+    start = next((t for t, grams in per_segment if grams & hit), 0.0)
+    return Found(ref, share, start, runner)
