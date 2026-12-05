@@ -40,6 +40,7 @@ from mam.helpers.local_db.app_settings import (
 from mam.helpers.local_db.repo import media_kind
 from mam.manager import queries, related, stale
 from mam.manager.forms import Posted, one_at_a_time
+from mam.manager.maintenance import reset_task
 from mam.manager.queue import JobQueue, applying, changing, enqueue
 from mam.manager.tools import TOOLS, menu_tools, pipeline_start
 from mam.statuses import (
@@ -278,6 +279,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
         from mam.helpers.local_db.app_settings import baserow_writes_enabled
 
         context["baserow_on"] = baserow_writes_enabled()
+        context.setdefault("reset", reset_task.snapshot())
         context["now_year"] = str(datetime.now().year)
         context["code_changed"] = stale.code_changed()
         with session_scope() as session:
@@ -759,7 +761,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
         """The status banner shown on every page (see _status_banner.html)."""
         with session_scope() as session:
             data = queries.activity(session)
-        return render(request, "_status_banner.html", activity=data)
+        return render(request, "_status_banner.html", activity=data, reset=reset_task.snapshot())
 
     @app.get("/jobs/rows", response_class=HTMLResponse)
     def jobs_rows(request: Request):
@@ -974,9 +976,13 @@ def create_app(start_queue: bool = True) -> FastAPI:
     def settings_page(request: Request):
         from mam.manager.maintenance import summary
 
+        reset_now = reset_task.snapshot()
+        if reset_now["state"] in ("done", "failed") and not reset_task.take_outcome():
+            reset_now["state"] = "idle"  # its outcome was shown already
         return render(
             request,
             "settings.html",
+            reset=reset_now,
             info=summary(settings),
             places=place_country_status(),
             status_choices=queries.status_choices(),
@@ -1079,7 +1085,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
     @app.post("/settings/reset")
     def settings_reset(request: Request, form: Posted):
         from mam.errors import MamError
-        from mam.manager.maintenance import ResetOptions, reset
+        from mam.manager.maintenance import ResetOptions
 
         if (form.get("confirm") or "").strip() != "RESET":
             return RedirectResponse("/settings?error=Type RESET to confirm", status_code=303)
@@ -1091,22 +1097,18 @@ def create_app(start_queue: bool = True) -> FastAPI:
             baserow_rows=form.get("baserow_rows") == "on",
         )
         try:
-            result = reset(options, settings)
+            reset_task.start(options, settings)
         except MamError as exc:
             return RedirectResponse(f"/settings?error={exc}", status_code=303)
-        files = sum(v for k, v in result.rows_deleted.items() if k == "media_file")
-        msg = (
-            f"Reset done: {files} file record(s) and {result.files_deleted} processed file(s) "
-            f"removed. Backup: {result.backup}"
-        )
-        if options.old_backups:
-            msg += f" ({result.backups_deleted} earlier backup(s) deleted)"
-        if options.baserow_rows:
-            msg += (
-                f" {result.baserow_deleted} Baserow row(s) deleted"
-                f" ({result.baserow_gone} were already gone)."
-            )
-        return RedirectResponse(f"/settings?msg={msg}", status_code=303)
+        return RedirectResponse("/settings", status_code=303)
+
+    @app.get("/settings/reset/status", response_class=HTMLResponse)
+    def settings_reset_status(request: Request):
+        """The progress bar in the Reset block (polled while a reset runs)."""
+        snapshot = reset_task.snapshot()
+        if snapshot["state"] in ("done", "failed"):
+            reset_task.take_outcome()  # shown now, not again after a reload
+        return render(request, "_reset_progress.html", reset=snapshot, polled=True)
 
     @app.get("/duplicates", response_class=HTMLResponse)
     def duplicates_page(request: Request):

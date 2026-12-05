@@ -21,6 +21,40 @@ def client(settings):
         yield c
 
 
+def wait_for_reset(client) -> str:
+    """Poll the progress partial like the page does; returns its text when the reset ended."""
+    for _ in range(200):
+        text = client.get("/settings/reset/status").text
+        if "Reset: " not in text or "progress-bar" not in text:
+            return unquote(text)
+        time.sleep(0.05)
+    raise AssertionError("the reset did not finish")
+
+
+def test_reset_reports_progress_while_it_runs(client, worked, monkeypatch):
+    from mam.manager import maintenance
+
+    seen = []
+    real = maintenance.reset
+
+    def slow(options, settings=None, progress=None):
+        def spy(step, fraction):
+            seen.append((step, fraction))
+            progress(step, fraction)
+            time.sleep(0.05)
+
+        return real(options, settings, spy)
+
+    monkeypatch.setattr(maintenance, "reset", slow)
+    client.post("/settings/reset", data={"confirm": "RESET"}, follow_redirects=False)
+    banner = client.get("/nav/status").text
+    assert "Reset:" in banner or "Reset done" in wait_for_reset(client)
+    wait_for_reset(client)
+    assert seen[0][0] == "Making a database backup" and seen[-1] == ("Done", 1.0)
+    fractions = [f for _, f in seen]
+    assert fractions == sorted(fractions)
+
+
 def count(model):
     with session_scope() as s:
         return s.scalar(select(func.count()).select_from(model))
@@ -64,7 +98,9 @@ def test_reset_clears_records_and_copies_but_not_originals(client, worked, setti
         data={"confirm": "RESET", "processed_files": "on"},
         follow_redirects=False,
     )
-    assert "Reset done" in unquote(response.headers["location"])
+    assert response.headers["location"] == "/settings"  # started in the background
+    outcome = wait_for_reset(client)
+    assert "Reset done" in outcome
     for model in (m.MediaFile, m.Job, m.Review, m.WEvidence, m.FileEvent, m.StatusHistory):
         assert count(model) == 0
     assert count(m.AliasRule) == 1  # learned corrections kept by default

@@ -221,10 +221,11 @@
           <li>A full backup of the database is saved in <code>{{ settings.local_db_path.parent }}/backups</code> first. Restore it with <code>uv run mam db import &lt;backup folder&gt;</code>.</li>
         </ul>
         {% if info.active_jobs %}<div class="alert alert-warning py-2">{{ info.active_jobs }} job(s) are queued or running. Wait or <a href="/jobs">cancel them</a> before resetting.</div>{% endif %}
+        {% include "_reset_progress.html" %}
         <label class="form-label" for="confirm">Type <code>RESET</code> to confirm</label>
         <div class="d-flex gap-2">
           <input class="form-control form-control-sm w-auto" id="confirm" name="confirm" autocomplete="off" required>
-          <button class="btn btn-sm btn-danger" type="submit" {% if info.active_jobs %}disabled{% endif %}><i class="fa-solid fa-rotate-left me-1"></i>Reset</button>
+          <button class="btn btn-sm btn-danger" type="submit" {% if info.active_jobs or reset.state == "running" %}disabled{% endif %}><i class="fa-solid fa-rotate-left me-1"></i>Reset</button>
         </div>
       </div>
     </form>
