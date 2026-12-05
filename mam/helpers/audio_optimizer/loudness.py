@@ -29,7 +29,9 @@ ENCODER_HEADROOM_DB = 0.5
 LIMITER_MARGIN_DB = 0.5
 # Re-encode once more when limiting left the result further than this from the target.
 CORRECTION_LU = 0.3
-MAX_PASSES = 2
+# When the limited result still peaks over the ceiling, lower the limiter by the excess and this.
+PEAK_RETRY_MARGIN_DB = 0.2
+MAX_PASSES = 3
 
 # codec_name from ffprobe -> ffmpeg encoder
 ENCODERS = {
@@ -198,15 +200,16 @@ def normalize_whole(
     step: str = STEP,
     span: tuple[float, float] = (0.0, 1.0),
 ) -> NormalizeResult:
-    """Normalize to the speech target, re-encoded once at the source format.
+    """Normalize to the speech target at the source format.
 
     Uses a pure linear gain when the true peak allows it. Otherwise (`mode="dynamic"`) the gain
-    is followed by an oversampled peak limiter, with one corrective pass if limiting cost
-    loudness. Callers should surface dynamic results for review. `before` is the measurement of
-    `src` when the caller has it already (it is not measured twice). A job for which this is only
-    one part names its own `step` and the `span` of the job it takes. While it runs the job
-    reports real progress: measure 2-15%, encode 15-60%, check 60-75%, and a corrective pass
-    75-90% with its check to 98%.
+    is followed by an oversampled peak limiter. The result is measured: a lossy encoder can push
+    the peaks over the ceiling, and limiting can cost loudness, so the source is then encoded
+    again (with the limiter, up to `MAX_PASSES` encodes in all). Callers should surface dynamic
+    results for review. `before` is the measurement of `src` when the caller has it already (it
+    is not measured twice). A job for which this is only one part names its own `step` and the
+    `span` of the job it takes. While it runs the job reports real progress: measure 2-15%,
+    encode 15-60%, check 60-75%, and corrective passes from there to 98%.
     """
     info = probe(src)
     encoder, enc_args = encoder_args(info)
@@ -227,23 +230,31 @@ def normalize_whole(
 
     assert_writable(dst)
     dst.parent.mkdir(parents=True, exist_ok=True)
-    bounds = [(0.15, 0.60, 0.75), (0.75, 0.90, 0.98)]
+    bounds = [(0.15, 0.60, 0.75), (0.75, 0.85, 0.90), (0.90, 0.95, 0.98)]
+    ceiling = aim_tp
     for number in range(MAX_PASSES):
         start, mid, end = bounds[number]
         _encode(
             src,
             dst,
-            _gain_filter(gain, aim_tp, info.sample_rate, linear),
+            _gain_filter(gain, ceiling, info.sample_rate, linear),
             enc_args,
             stage(start, mid),
         )
+        result.gain_db = gain
         result.after = measure(dst, stage(mid, end))
         deficit = target_i - result.after.integrated
-        if linear or abs(deficit) <= CORRECTION_LU:
+        excess = result.after.true_peak - target_tp
+        short = not linear and abs(deficit) > CORRECTION_LU
+        if (excess <= 0 and not short) or number == MAX_PASSES - 1:
             break
-        # The limiter shaved some loudness off the peaks; add it back once.
-        gain = round(gain + deficit, 2)
-    result.gain_db = gain
+        if short:  # the limiter shaved some loudness off the peaks; add it back
+            gain = round(gain + deficit, 2)
+        if excess > 0:
+            if linear:  # the encoder pushed the pure gain over the ceiling
+                linear, result.mode = False, "dynamic"
+            else:
+                ceiling -= excess + PEAK_RETRY_MARGIN_DB
     result.qa_passed = result.after.meets_target(target_i, target_tp)
     log.info(
         "Normalized %s: %.1f -> %.1f LUFS, TP %.1f dBTP (%s, QA %s)",
