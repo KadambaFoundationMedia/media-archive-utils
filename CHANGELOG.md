@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Class discoverer: the second close listening also runs when the likely verse is heard less than a minute before the end of the first 200 s, because the verse runs past them (SB 3.6.6).
 - Class discoverer: when the first pass of the chant search hears a likely verse (60%) later than the first 200 s, the Sanskrit is listened to closely once more at that moment, so verses chanted late (SB 1.19.31, SB 3.6.6) are found too.
 - Class discoverer: the search by chanted Sanskrit also uses the closer listening of the opening (files 02 and 04 are found at 92% and 87%), asks for 85% when the filename names no book, and a verse found only by its chanting goes to review instead of renaming the file.
 - Class discoverer: when no verse is announced, said as numbers or read as a translation, the verse is found by its chanted Sanskrit: the consonants the Sanskrit model heard in the first 15 minutes are compared with every verse in the cache (a quick pass, then line by line), and the verse must be confirmed by its chanting and clearly beat the next one.
