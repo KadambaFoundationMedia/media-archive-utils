@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +41,8 @@ def apply_gain(
     before = measure(audio, _measuring(audio))
     if before.meets_target():
         return {"applied": False, "before": before.integrated, "reason": "already at the target"}
-    tmp = audio.with_name(f".{audio.stem}.gain{audio.suffix}")
+    # a name of its own per run: two jobs on one file must not delete each other's temporary file
+    tmp = audio.with_name(f".{audio.stem}.{uuid.uuid4().hex[:8]}.gain{audio.suffix}")
     try:
         result = normalize_whole(audio, tmp, dry_run=dry_run, before=before)
     except BaseException:  # also a stopped job: leave no hidden temporary file behind
