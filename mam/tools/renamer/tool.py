@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from mam.config import Settings, get_settings
 from mam.errors import BaserowError, MamError
+from mam.helpers import master as masters
 from mam.helpers.file_organizer import FileOrganizer
 from mam.helpers.file_organizer.organizer import DuplicateResult
 from mam.helpers.local_db import models as m
@@ -36,10 +37,11 @@ from mam.tools.renamer.knowledge import (
     norm_key,
 )
 from mam.tools.renamer.naming import build_name, format_where
-from mam.tools.renamer.resolve import NON_DESCRIPTIVE, Proposal, Resolver
+from mam.tools.renamer.resolve import Proposal, Resolver
 from mam.tools.renamer.tags import apply_tags
 from mam.tools.renamer.titles import (
     differs_only_in_separator,
+    is_dated_title,
     is_placeholder_title,
     is_stem_title,
     title_from_what,
@@ -98,6 +100,7 @@ def baserow_values(
     ref: Reference,
     settings: Settings,
     clear_unknown_place: bool = False,
+    master: Path | None = None,
 ) -> dict[str, Any]:
     """Media row values. With `clear_unknown_place` (a person's save) a place that is not a
     place_location option clears the old place_location instead of leaving it as it was."""
@@ -110,6 +113,8 @@ def baserow_values(
         ),
         "notes": f"Renamer: {Path(proposal['original_path']).name} -> {final_path.name}",
     }
+    if master is not None:  # the WAV master of this recording (same row, other column)
+        values["audio_wav_location"] = archive_path(master, settings)
     note = (proposal.get("notes_text") or "").strip()
     if note:  # the person's own note, e.g. where and on what it was recorded
         by = proposal.get("notes_by")
@@ -135,7 +140,7 @@ def _date_parts(text: str) -> tuple[int | None, int | None, int | None]:
     return tuple(int(p) if p.isdigit() else None for p in parts)  # type: ignore[return-value]
 
 
-LOCATION_FIELDS = frozenset({"audio_file_location", "video_file_location"})
+LOCATION_FIELDS = frozenset({"audio_file_location", "audio_wav_location", "video_file_location"})
 PERSON_FIELDS = frozenset({"title", "date", "category", "tag", "place_location", "country"})
 
 
@@ -147,21 +152,28 @@ def write_baserow(
     dry_run: bool,
     live: bool = False,
     overwrite_person: bool = False,
+    master: Path | None = None,
 ) -> dict[str, Any]:
     """Create or update the media row. Runs follow the "Baserow writes" switch; `live` (a
-    person's save, only passed while the switch is on) makes their values win.
-
-    Without a WHAT nothing is written, whoever asks (decided 2026-11-30): an existing row
-    cannot be recognised then, and a second one would be made."""
-    if not proposal.get("what"):
-        return {"action": "deferred", "row_id": None, "dry_run": True, "conflicts": {}}
+    person's save, only passed while the switch is on) makes their values win."""
+    from mam.helpers.audio_quality import row_values
     from mam.helpers.baserow import BaserowClient
 
     ref = get_reference()
     values = baserow_values(
-        proposal, final_path, record.kind, ref, settings, clear_unknown_place=live
+        proposal,
+        final_path,
+        record.kind,
+        ref,
+        settings,
+        clear_unknown_place=live,
+        master=master or masters.master_path(record),
     )
     with BaserowClient(settings) as client:
+        # the audio quality, when the file was transcribed before its row was written
+        measured = (getattr(record, "meta", None) or {}).get("audio_quality") or {}
+        quality = row_values(client, measured.get("score"))
+        values.update(quality)
         apply = (baserow_writes_enabled() or live) and not dry_run
         row_id = proposal.get("baserow_row_id") or record.baserow_row_id
 
@@ -176,6 +188,7 @@ def write_baserow(
                 # The file location always follows the file; a person's own save (live) also
                 # replaces the other values they set. Tools only fill empty fields.
                 overwrite=LOCATION_FIELDS
+                | frozenset(quality)  # a measurement: the newest counts
                 | (PERSON_FIELDS if live or overwrite_person else frozenset()),
                 # A title that only says the type ("SB 3.6.6 class") is completed with the
                 # content discoverer's title; a title that says more is a person's. The same words
@@ -184,6 +197,13 @@ def write_baserow(
                     "title": lambda old: (
                         is_placeholder_title(old, proposal.get("original_path"), ref.matcher)
                         or differs_only_in_separator(old, values.get("title"))
+                        or is_dated_title(
+                            old,
+                            proposal.get("category"),
+                            proposal.get("when"),
+                            proposal.get("place_name") or proposal.get("place"),
+                            proposal.get("cc"),
+                        )
                     )
                 },
             )
@@ -288,12 +308,12 @@ def latest_approval(session: Session, file_id: int) -> m.Review | None:
 
 def baserow_summary(baserow: dict | None, flagged: bool = False) -> str:
     """One line for the job result: what happened in Baserow."""
+    if baserow and baserow.get("held"):
+        return "Baserow: no row yet; it is written once the recording has a WHAT"
     if flagged or not baserow:
         return "Baserow: written when you approve the review"
     if baserow.get("skipped"):
         return "Baserow: no row created or changed (you chose not to)"
-    if baserow.get("action") == "deferred":
-        return "Baserow: no row yet; it is written once the recording has a WHAT"
     what = "new row" if baserow.get("action") == "create" else "row update"
     if baserow.get("dry_run"):
         return f"Baserow: {what} logged only (Baserow writes are off)"
@@ -337,6 +357,16 @@ def apply_tool_evidence(proposal: Proposal, evidence: dict[str, Any], ref: Refer
     _rebuild_name(proposal)
 
 
+def apply_kirtan_title(proposal: Proposal, ref: Reference, event_hint: str | None) -> None:
+    """Give a kirtan recording without verse a distinctive title (`Kirtan - Janmastami 2015,
+    Ljubljana`), unless a person's or a row's title stands (decided 2026-12-03)."""
+    from mam.tools.renamer.titles import kirtan_recording_title
+
+    new = kirtan_recording_title(proposal, ref, event_hint)
+    if new:
+        proposal.title = new
+
+
 def apply_recording_kind(proposal: Proposal, record: m.MediaFile, ref: Reference) -> bool:
     """A recording the Kirtan splitter found to be singing throughout is filed under Kirtan.
 
@@ -348,11 +378,6 @@ def apply_recording_kind(proposal: Proposal, record: m.MediaFile, ref: Reference
 
     if (record.meta or {}).get("recording_kind") != "kirtan":
         return False
-    if not proposal.what and (maha := ref.matcher.by_name(MAHA_MANTRA)):
-        # Singing throughout and no name: it is a Kirtan, which is its WHAT
-        proposal.what = maha.name
-        proposal.flags = [f for f in proposal.flags if not f.startswith(NON_DESCRIPTIVE)]
-        _rebuild_name(proposal)
     match = ref.matcher.match(proposal.what)
     if match and match.category.kind == "kirtan":
         proposal.category = match.category.name
@@ -451,6 +476,17 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     if record is None or not record.original_path:
         raise MamError("The Renamer needs an original file")
     settings = ctx.settings
+    if (record.meta or {}).get("master_of"):
+        return follow_twin(ctx, record)
+    info = masters.master_info(record)
+    # The Renamer only renames. An MP3 made from a WAV is the MP3 maker's work (`generated`):
+    # its record is then the MP3, with the WAV as its master.
+    generated = bool(info and info.get("generated"))
+    if record.kind == "audio" and info is None and masters.is_wav(source_path(record)):
+        twin = masters.find_companion(ctx.session, record, current_original(record))
+        if twin is not None:  # the same recording as an MP3: this WAV is its master
+            ctx.session.commit()
+            return keep_as_master(ctx, record, twin)
     confirmed = (record.meta or {}).get("confirmed")
     if confirmed is None:  # approvals made before confirmed values were stored
         approved = latest_approval(ctx.session, record.id)
@@ -461,15 +497,16 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     # The name evidence comes from the import path; the file itself (ID3 tags) is read from
     # wherever it is now, because a move or the postfix may have changed its location.
     proposal = res.propose(Path(record.original_path), tags_from=source_path(record))
+    if generated:  # the recording is distributed as MP3 (the WAV is its master)
+        proposal.ext = "mp3"
+        proposal.new_name = build_name(proposal.when, proposal.what, proposal.where, "mp3")
     # Other tools pass what they discovered, e.g. {"what": "BG-2-51", "source": "class-discoverer"}.
     evidence = dict(ctx.params.get("evidence") or {})
     apply_tool_evidence(proposal, evidence, res.ref)
-    if proposal.what:  # another tool found it: the missing-WHAT question is answered
-        proposal.flags = [f for f in proposal.flags if not f.startswith(NON_DESCRIPTIVE)]
     enriched: list[str] = []
     if confirmed:
         enriched = merge_confirmed(proposal, confirmed, evidence, res.ref.matcher)
-        if not enriched and not proposal.flags:
+        if not enriched and not proposal.flags and not waiting_for_master(ctx, record):
             unchanged = confirmed.get("final_name")
             if unchanged and record.current_name == unchanged:
                 return ToolOutcome(
@@ -479,7 +516,28 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
                     {"kept": unchanged, "continue_pipeline": True},
                 )
 
+    linked = (confirmed or {}).get("baserow_row_id") or record.baserow_row_id
+    if linked:  # a file is never moved to another row by a name that matches it better
+        res.keep_row(proposal, linked)
+    elif any(evidence.get(k) for k in ("what", "verse_tag", "title")):
+        others = ctx.session.scalars(
+            select(m.MediaFile.baserow_row_id).where(
+                m.MediaFile.id != record.id, m.MediaFile.baserow_row_id.is_not(None)
+            )
+        )
+        res.match_row_again(proposal, set(others), keep_title=bool(evidence.get("title")))
+
+    other_wav = None  # the master of a lossy file: the same recording as a WAV
+    if (
+        record.kind == "audio"
+        and not generated
+        and masters.master_info(record) is None
+        and not masters.is_wav(source_path(record))
+    ):
+        other_wav = masters.find_companion(ctx.session, record, current_original(record))
+    old_category = proposal.category
     kirtan_only = apply_recording_kind(proposal, record, res.ref)
+    apply_kirtan_title(proposal, res.ref, old_category if kirtan_only else None)
     # With a kirtan recording the folder comes from the Kirtan category, not from the WHAT.
     folder_what = None if kirtan_only else proposal.what
     # Release the session before helpers write through their own sessions (SQLite locking).
@@ -511,21 +569,40 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
         postfix=postfix,
         origin=origin,
     )
+    master_dst: Path | None = None
+    final_dst = placed.dst
     for warning in placed.warnings:
         proposal.notes.append(warning)
     if placed.clash:
         proposal.flags.append(
-            f"Another file already has the name {proposal.new_name}; saved as {placed.dst.name}."
+            f"Another file already has the name {proposal.new_name}; saved as {final_dst.name}."
         )
     if placed.duplicate:
-        proposal.notes.append(
-            f"Same name and size as an existing file; saved as {placed.dst.name}."
+        proposal.notes.append(f"Same name and size as an existing file; saved as {final_dst.name}.")
+    marked_wav: Path | None = None
+    if other_wav is not None:
+        if not ctx.dry_run:
+            report("Keeping the WAV as the master", safe_to_stop=False)
+        master_dst, marked_wav = masters.place_master(
+            current_original(other_wav),
+            final_dst,
+            move=False,  # a WAV master is always copied: Reject must be able to undo it
+            postfix=postfix,
+            dry_run=ctx.dry_run,
+            tool=TOOL,
+            media_file_id=other_wav.id,
+            settings=settings,
         )
-    data = proposal.to_dict(dry_run=ctx.dry_run, final_name=placed.dst.name, target=str(placed.dst))
+    elif not ctx.dry_run and masters.master_info(record):
+        masters.follow_rename(ctx.session, record, final_dst, tool=TOOL, settings=settings)
+        master_dst = masters.master_path(record)
+    data = proposal.to_dict(dry_run=ctx.dry_run, final_name=final_dst.name, target=str(final_dst))
+    if master_dst is not None:
+        data["master"] = str(master_dst)
     if not ctx.dry_run:
         report("Writing the ID3 tags", safe_to_stop=False)
     tagged = apply_tags(
-        placed.dst, data, res.ref, dry_run=ctx.dry_run, media_file_id=record.id, tool=TOOL
+        final_dst, data, res.ref, dry_run=ctx.dry_run, media_file_id=record.id, tool=TOOL
     )
     data["tags"] = tagged["tags"]
     if tagged["warning"]:
@@ -545,8 +622,20 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
             s.execute(
                 update(m.MediaFile)
                 .where(m.MediaFile.id == record.id)
-                .values(processed_path=str(placed.dst), current_name=placed.dst.name)
+                .values(processed_path=str(final_dst), current_name=final_dst.name)
             )
+            if other_wav is not None and master_dst is not None:
+                master_of = s.get(m.MediaFile, other_wav.id)
+                master_of.current_name = master_dst.name
+                master_of.meta = {
+                    **(master_of.meta or {}),
+                    "master_of": record.id,
+                    **({"original_now": str(marked_wav)} if marked_wav else {}),
+                }
+                set_status(
+                    s, master_of, "Skipped", TOOL, f"kept as the WAV master of {final_dst.name}"
+                )
+                masters.set_master(s.get(m.MediaFile, record.id), master_dst, generated=False)
             if dupes:  # remember each copy at once, so Reject can put moved ones back
                 row = s.get(m.MediaFile, record.id)
                 row.meta = {
@@ -575,11 +664,21 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
                         )
                     )
                 )
-        if not proposal.flags:
+        held = (
+            not proposal.what
+            and not record.baserow_row_id
+            and (record.meta or {}).get("recording_kind") != "kirtan"
+        )
+        if not proposal.flags and held:
+            # A recording with no WHAT cannot be matched to an existing row (date alone never
+            # decides), so a row would only become a duplicate: the row waits until a later
+            # tool has found the WHAT (decided 2026-11-30).
+            data["baserow"] = {"action": "none", "dry_run": True, "held": True}
+        elif not proposal.flags:
             report("Writing the Baserow row", safe_to_stop=False)
             extra = {"overwrite_person": True} if ctx.params.get("overwrite_baserow") else {}
             data["baserow"] = write_baserow(
-                record, data, placed.dst, settings, dry_run=False, **extra
+                record, data, final_dst, settings, dry_run=False, master=master_dst, **extra
             )
     else:
         data["baserow"] = {
@@ -594,22 +693,24 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
                 {
                     k: v
                     for k, v in (s.get(m.MediaFile, record.id).meta or {}).items()
-                    if k in ("original_moved", "original_now", "duplicates")
+                    if k in ("original_moved", "original_now", "duplicates", "master")
                 }
             )
     meta["proposal"] = data
-    meta["reserved"] = str(placed.dst)
+    meta["reserved"] = str(final_dst)
     record.meta = meta
     verb = "Would rename" if ctx.dry_run else "Renamed"
     if placed.moved_original:
         verb = "Would move and rename" if ctx.dry_run else "Moved and renamed"
-    summary = f"{verb} to {placed.dst.name}"
+    summary = f"{verb} to {final_dst.name}"
     if placed.marked_original:
         summary += (
             f"; original {'would be ' if ctx.dry_run else ''}renamed {placed.marked_original.name}"
         )
     for warning in placed.warnings:
         summary += f"; {warning}"
+    if master_dst is not None and other_wav is not None:
+        summary += f"; WAV {'would be kept' if ctx.dry_run else 'kept'} as {master_dst.name}"
     if tagged["tags"] and (ctx.dry_run or tagged["written"]):
         summary += "; tags " + ("would be written" if ctx.dry_run else "written")
     if tagged["warning"]:
@@ -632,19 +733,104 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     elif proposal.flags:
         summary += f" — {len(proposal.flags)} item(s) to review"
     if ctx.dry_run:
-        return ToolOutcome("info", summary, {"new_name": placed.dst.name, "flags": proposal.flags})
+        return ToolOutcome("info", summary, {"new_name": final_dst.name, "flags": proposal.flags})
     summary += " — " + baserow_summary(data.get("baserow"), flagged=bool(proposal.flags))
 
     _store_evidence(ctx.session, record, proposal)
-    _apply_display(record, data, placed.dst)
+    _apply_display(record, data, final_dst)
     if data.get("baserow", {}).get("row_id"):
         record.baserow_row_id = data["baserow"]["row_id"]
     if proposal.flags:
         _open_review(ctx.session, record, data, proposal)
-        return ToolOutcome(
-            "review", summary, {"new_name": placed.dst.name, "flags": proposal.flags}
+        return ToolOutcome("review", summary, {"new_name": final_dst.name, "flags": proposal.flags})
+    return ToolOutcome("done", summary, {"new_name": final_dst.name})
+
+
+def write_wav_location(
+    record: m.MediaFile, master: Path, settings: Settings, dry_run: bool
+) -> dict[str, Any]:
+    """Put the WAV master's path in the recording's media row (follows the writes switch)."""
+    from mam.helpers.baserow import BaserowClient
+
+    if not record.baserow_row_id:
+        return {"action": "none", "dry_run": True}
+    apply = baserow_writes_enabled() and not dry_run
+    with BaserowClient(settings) as client:
+        result = client.update_row(
+            client.media_table,
+            record.baserow_row_id,
+            {"audio_wav_location": archive_path(master, settings)},
+            tool=TOOL,
+            media_file_id=record.id,
+            dry_run=not apply,
+            overwrite=frozenset({"audio_wav_location"}),
         )
-    return ToolOutcome("done", summary, {"new_name": placed.dst.name})
+    return {"action": "update", "dry_run": not apply, "result": result}
+
+
+def waiting_for_master(ctx: JobContext, record: m.MediaFile) -> bool:
+    """A lossy recording whose WAV twin is not yet kept as its master (the early "nothing new"
+    return must not skip that)."""
+    if record.kind != "audio" or masters.master_path(record) is not None:
+        return False
+    source = source_path(record)
+    if masters.is_wav(source):
+        return False
+    return masters.find_companion(ctx.session, record, current_original(record)) is not None
+
+
+def follow_twin(ctx: JobContext, wav: m.MediaFile) -> ToolOutcome:
+    """A WAV that was noted as the master of an MP3: place it now when that did not happen yet
+    (the MP3 was renamed first, or earlier code left it half done)."""
+    other = ctx.session.get(m.MediaFile, (wav.meta or {}).get("master_of"))
+    if other is None:
+        meta = {k: v for k, v in (wav.meta or {}).items() if k != "master_of"}
+        wav.meta = meta  # its MP3 is gone: this WAV is a recording of its own again
+        return ToolOutcome("info", "Its MP3 is gone; run the Renamer again")
+    if masters.master_path(other) is not None:
+        return ToolOutcome(
+            "skipped", f"The WAV master of {Path(other.processed_path or '').name} (done)"
+        )
+    ctx.session.commit()
+    return keep_as_master(ctx, wav, other)
+
+
+def keep_as_master(ctx: JobContext, wav: m.MediaFile, mp3: m.MediaFile) -> ToolOutcome:
+    """This WAV is the same recording as another file (its MP3): it becomes that recording's
+    master. When the MP3 is already renamed the WAV is placed next to it now, otherwise the
+    MP3's own Renamer run places it."""
+    settings = ctx.settings
+    target = Path(mp3.processed_path) if mp3.processed_path else None
+    if target is None or not target.exists() or masters.master_path(mp3) is not None:
+        return ToolOutcome(
+            "skipped",
+            f"The same recording as {Path(mp3.original_path).name}; this WAV is kept as its "
+            "master when that file is renamed",
+        )
+    postfix = renamer_postfix()
+    dst, marked = masters.place_master(
+        current_original(wav),
+        target,
+        move=False,  # a WAV master is always copied
+        postfix=postfix,
+        dry_run=ctx.dry_run,
+        tool=TOOL,
+        media_file_id=wav.id,
+        settings=settings,
+    )
+    if ctx.dry_run:
+        return ToolOutcome("skipped", f"Would keep this WAV as the master of {target.name}")
+    with session_scope() as s:
+        masters.set_master(s.get(m.MediaFile, mp3.id), dst, generated=False)
+    wav.meta = {
+        **(wav.meta or {}),
+        "master_of": mp3.id,
+        **({"original_now": str(marked)} if marked else {}),
+    }
+    wav.current_name = dst.name  # the file list shows the name it was given as master
+    row = write_wav_location(mp3, dst, settings, dry_run=False)
+    verb = "row updated" if not row.get("dry_run") else "row logged only"
+    return ToolOutcome("skipped", f"Kept as the WAV master of {target.name} ({verb})")
 
 
 def _store_evidence(session: Session, record: m.MediaFile, proposal: Proposal) -> None:
@@ -755,6 +941,7 @@ def reject_review(session: Session, review: m.Review, operator: str, note: str |
             and any(r in copy.resolve().parents for r in settings.managed_roots)
         ):
             copy.unlink()  # a processed copy, never an original
+        masters.trash_master(record, settings)  # and its WAV master
         put_original_back(session, record, tool="renamer-review", settings=settings)
     record.processed_path = None
     record.current_name = None

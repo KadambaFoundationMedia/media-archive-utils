@@ -23,6 +23,9 @@ from sqlalchemy.orm import Session
 
 from mam.config import Settings, get_settings
 from mam.errors import CorruptedMedia, MamError, VedabaseError
+from mam.helpers import master as masters
+from mam.helpers.audio_quality import COLUMN as QUALITY_COLUMN
+from mam.helpers.audio_quality import Quality, assess, row_values
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.hashing import sha256
 from mam.helpers.local_db.repo import set_status
@@ -34,6 +37,7 @@ from mam.helpers.transcriber import (
     transcript_quality,
     write_srt,
 )
+from mam.helpers.transcriber.unclear import marked_transcript
 from mam.helpers.vedabase import VedabaseClient, VerseRef
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.announce import (
@@ -92,6 +96,8 @@ def source_audio(record: m.MediaFile, *, dry_run: bool) -> Path:
 
 def not_a_class(record: m.MediaFile) -> str | None:
     """Kirtan-only outputs are Skipped for this step (CONTRACTS.md)."""
+    if masters.is_master_record(record):
+        return masters.MASTER_SKIP
     if record.derivation == "kirtan":
         return "A kirtan file: the class discoverer does not apply"
     splitter = ((record.meta or {}).get("splitter") or {}).get("proposal") or {}
@@ -183,6 +189,15 @@ def decide(data: dict[str, Any]) -> dict[str, Any]:
             )
             return {"action": "keep", "sure": True, "reasons": [note]}
         quality = data.get("quality") or {}
+        if quality.get("unreliable") and not quality.get("lines"):
+            return {
+                "action": "none",
+                "sure": False,
+                "reasons": [
+                    "Nothing was heard: the transcript is empty. The recording may be silent "
+                    "or unreadable. Listen to it."
+                ],
+            }
         if quality.get("unreliable"):
             return {
                 "action": "none",
@@ -331,6 +346,35 @@ def run_class_loudness(ctx: JobContext) -> ToolOutcome:
     return ToolOutcome("info", "Loudness done; transcription queued", {"gain": gain}, status=status)
 
 
+def write_quality(record: m.MediaFile, quality: Quality, settings: Settings) -> str:
+    """The score goes to the media row's `audio_quality` column (a number, 0 to 100). The portal
+    cannot add columns: without that column nothing is written. Follows the Baserow writes
+    switch; a re-run replaces the old score because it is a measurement, not a person's value."""
+    from mam.helpers.baserow import BaserowClient
+    from mam.helpers.local_db.app_settings import baserow_writes_enabled
+
+    if not record.baserow_row_id:
+        return "no Baserow row yet"
+    try:
+        with BaserowClient(settings) as client:
+            values = row_values(client, quality.score)
+            if not values:
+                return f"the media table has no {QUALITY_COLUMN} column"
+            client.update_row(
+                client.media_table,
+                record.baserow_row_id,
+                values,
+                tool=TOOL,
+                media_file_id=record.id,
+                dry_run=not baserow_writes_enabled(),
+                overwrite={QUALITY_COLUMN},
+            )
+    except Exception as exc:  # the score is a bonus: never fail the class discoverer for it
+        log.warning("Could not write the audio quality to Baserow: %s", exc)
+        return f"not written: {exc}"
+    return "written" if baserow_writes_enabled() else "logged only (Baserow writes are off)"
+
+
 def run_class_discoverer(ctx: JobContext) -> ToolOutcome:
     record, settings = ctx.media_file, ctx.settings
     if record is None:
@@ -407,15 +451,23 @@ def run_class_discoverer(ctx: JobContext) -> ToolOutcome:
         segments=len(transcript.segments),
         timings=timings,
     )
+    quality = assess(transcript, settings)
+    data["audio_quality"] = quality.to_dict() if quality else None
     summary = "; ".join(decision["reasons"]) + f" Took {took(timings)}."
+    if quality:
+        summary += f" Audio clarity {quality.label}" + (", poor audio." if quality.poor else ".")
     if ctx.dry_run:
         return ToolOutcome("info", f"Would: {summary}", data)
 
-    path = write_srt(transcript, transcript_path(settings, record, audio))
+    shown = marked_transcript(transcript, settings)
+    path = write_srt(shown, transcript_path(settings, record, audio))
     data["transcript_file"] = str(path)
     meta = dict(record.meta or {})
     meta["class_discoverer"] = {**data, "run_at": datetime.now(UTC).isoformat()}
+    meta["audio_quality"] = data["audio_quality"]
     record.meta = meta
+    if quality:
+        data["audio_quality_baserow"] = write_quality(record, quality, settings)
 
     unsure_none = decision["action"] == "none" and not decision["sure"]
     if decision["action"] == "review" or unsure_none:

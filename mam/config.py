@@ -24,6 +24,7 @@ FOLDER_FIELDS = (
     "transcriptions_path",
     "local_db_path",
     "work_dir",
+    "models_dir",
     "log_dir",
 )
 
@@ -77,6 +78,12 @@ class Settings(BaseSettings):
     transcribe_glossary_prompt: bool = False  # give Whisper the glossary terms as its prompt
     transcribe_speech_only: bool = False  # only speech goes to Whisper (Settings page option)
     transcribe_words: bool = False  # word timestamps cost speed; segment timestamps suffice
+    # words Whisper was less sure of than this show as [unclear]; 0 turns it off
+    transcribe_unclear_below: float = 0.4
+    # a recording is marked poor audio when this many 5-minute stretches (after the first 10
+    # minutes) have more than this percentage of unclear words
+    poor_audio_unclear_percent: float = 5.0
+    poor_audio_stretches: int = 2
 
     # Vedabase (robots.txt asks for a 10 s crawl delay; verse pages are cached for good)
     vedabase_url: str = "https://vedabase.io"
@@ -93,6 +100,18 @@ class Settings(BaseSettings):
     # the YouTube footer comes from this file ({year} is the current year).
     content_review_first: int = 0
     content_overwrite_baserow: bool = True  # write over themes/description already in Baserow
+    # Class trimmer: cut without a review when it is sure (off until it is tuned on real classes)
+    class_trim_without_review: bool = False
+    # Audience gain: passages in another voice than the speaker's are raised to the speaker's
+    # level. A window counts as the speaker from this similarity to the voice profile, as the
+    # audience up to the lower one, and as unsure in between.
+    class_audience_gain: bool = True
+    class_speaker_similarity: float = 0.42
+    class_audience_similarity: float = 0.30
+    # Vaisnava calendar export (festival and appearance days), used by the Renamer as evidence
+    vaisnava_calendar_path: Path = (
+        REPO_ROOT / "docs" / "references" / "vaisnava-calendar-amsterdam-export.ics"
+    )
     content_footer_path: Path = REPO_ROOT / "docs" / "references" / "youtube-footer.txt"
     # Settings page, block "Content discoverer": a footer typed there wins over the file; themes
     # that are too broad are never used; prices (USD per million tokens) only for the cost shown.
@@ -106,6 +125,7 @@ class Settings(BaseSettings):
     # Local state (never on the NAS share)
     local_db_path: Path = DEFAULT_HOME / "mam.sqlite"
     work_dir: Path = DEFAULT_HOME / "work"
+    models_dir: Path = DEFAULT_HOME / "models"  # downloaded models (the speaker model)
     log_dir: Path = DEFAULT_HOME / "logs"
 
     # Auto/review decisions (SPEC.md section 10)
@@ -132,6 +152,9 @@ class Settings(BaseSettings):
     analysis_in_processes: bool = True
     # stop analysing a recording once the class is found (the cut cannot change after that)
     analysis_early_stop: bool = True
+    # the usual length of a kirtan before a class, in minutes: another length is flagged
+    kirtan_min_minutes: int = 3
+    kirtan_max_minutes: int = 120
     workers_io: int = 4
     # CPU and copy workers scale between 1 and the numbers above with the machine's load
     autoscale_workers: bool = True

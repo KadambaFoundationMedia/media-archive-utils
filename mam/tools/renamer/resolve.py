@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections import Counter
 from dataclasses import asdict, dataclass, field
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from mam.config import get_settings
+from mam.helpers.audio_optimizer.formats import real_suffix
+from mam.helpers.vaisnava_calendar import VaisnavaCalendar, load_calendar
 from mam.tools.renamer.countries import cc_for_name, country_name, is_valid_cctld
 from mam.tools.renamer.dates import DateMatch, DateValue, find_dates
 from mam.tools.renamer.knowledge import MediaRow, Place, Reference, norm_key
@@ -25,6 +30,9 @@ log = logging.getLogger(__name__)
 
 DATE_MARGIN = 0.25  # a date reading must beat the next one by this much to be chosen
 # Matching an existing Baserow media row (date must match; these decide the rest).
+ROW_MATCH_NOTE = "Matches Baserow media row"
+NO_ROW_NOTE = "Baserow media row(s) on"
+SEVERAL_ROWS_FLAG = "Several Baserow rows may be this recording"
 MATCH_TAG = 0.6
 MATCH_TITLE = 0.5  # times the share of title words in common
 MATCH_PLACE = 0.2
@@ -56,13 +64,16 @@ TITLE_STOPWORDS = {
     "kanana",
     "swami",
     "maharaja",
+    "iskcon",
 }
+TITLE_FUZZY = 0.85  # two title words this alike (Janmastami / Janamastami) count as the same
 TAG_AGREES = 1.0  # a filename date reading that the ID3 tags confirm (taken as correct)
 FOLDER_LEVELS = 3
-
-
-# Start of the flag or note for a name without a WHAT
-NON_DESCRIPTIVE = "Non-descriptive filename"
+# a date reading on which the Vaisnava calendar has the festival the name says
+FESTIVAL_AGREES = 0.8
+# A category on more days a year than this (App-Disapp: every acarya's day) is no festival
+MAX_FESTIVAL_DAYS_PER_YEAR = 4
+NOT_FESTIVAL = {"Class", "Various", "Unknown"}  # general categories: no festival of their own
 
 
 @dataclass
@@ -96,6 +107,7 @@ class Proposal:
     baserow_row_id: int | None = None
     new_place: dict[str, str] | None = None
     speakers: list[str] = field(default_factory=list)
+    event: str | None = None  # the festival or event a parent folder names (for titles)
 
     def to_dict(self, **extra: Any) -> dict[str, Any]:
         data = asdict(self)
@@ -239,12 +251,19 @@ class Resolver:
         other_speakers: str | None = None,
         noise_words: str | None = None,
         flag_no_what: bool = True,
+        calendar: VaisnavaCalendar | None = None,
     ) -> None:
         self.flag_no_what = flag_no_what
+        self.calendar = (
+            calendar
+            if calendar is not None
+            else load_calendar(get_settings().vaisnava_calendar_path)
+        )
         self.ref = ref
         self.recorder_albums = recorder_albums
         self.parser = NameParser(ref, recorder_prefixes, other_speakers, noise_words)
         self.roots = [r.resolve() for r in roots]
+        self._festival_days: dict[str, float] | None = None
 
     def propose(self, path: Path, tags_from: Path | None = None) -> Proposal:
         """Propose a name from `path`; `tags_from` is where the file is now if it was moved."""
@@ -264,13 +283,15 @@ class Resolver:
         if what:
             ev.append(Evidence("what", what, "filename", 0.9, True, {"origin": f'"{path.stem}"'}))
         category = self._category(what, name, ctx, media_row, ev, path.stem, place)
+        if not what:
+            category, what = self._festival_what(when, category, ev, notes)
         if not what:  # the folder's category (Vyasa puja 2015) names a file the name does not
             folder_what = self._folder_what(category, ev)
             if folder_what:
                 what = folder_what
                 notes.append(f"WHAT '{what}' taken from the folder name.")
         if not what and not name.descriptive:
-            text = f"{NON_DESCRIPTIVE}: it gives no WHAT (scripture, verse or title)." + (
+            text = "Non-descriptive filename: it gives no WHAT (scripture, verse or title)." + (
                 " It looks like a recorder file name." if name.recorder else ""
             )
             if self.flag_no_what:
@@ -300,11 +321,14 @@ class Resolver:
         if cc and is_valid_cctld(cc) and cc not in self.ref.country_options:
             flags.append(f"New country '{country_name(cc)}' ({cc}) is not an option in Baserow.")
 
-        new_name = build_name(when, what, where, path.suffix)
+        new_name = build_name(when, what, where, real_suffix(path))
         title = self._title(name, ctx, path)
-        return Proposal(
+        verse_tag = name.verse.tag if name.verse and name.verse.numbers else None
+        if media_row:  # the row's own title and tag are what the portal shows and a Save writes
+            title, verse_tag = self._row_values(media_row, title, verse_tag, notes)
+        proposal = Proposal(
             original_path=str(path),
-            ext=path.suffix.lower().lstrip("."),
+            ext=real_suffix(path).lstrip("."),
             when=when.text(),
             what=what,
             place=place_text,
@@ -312,7 +336,7 @@ class Resolver:
             cc=cc,
             where=where,
             category=category,
-            verse_tag=name.verse.tag if name.verse and name.verse.numbers else None,
+            verse_tag=verse_tag,
             title=title,
             languages=languages,
             new_name=new_name,
@@ -322,7 +346,18 @@ class Resolver:
             baserow_row_id=media_row.id if media_row else None,
             new_place=new_place,
             speakers=speakers,
+            event=self._folder_event(ctx),
         )
+        self._kirtan_title(proposal)
+        return proposal
+
+    def _kirtan_title(self, proposal: Proposal) -> None:
+        """A kirtan recording without verse gets `Kirtan - Janmastami 2015, Ljubljana`."""
+        from mam.tools.renamer.titles import kirtan_recording_title
+
+        new = kirtan_recording_title(proposal, self.ref)
+        if new:
+            proposal.title = new
 
     # ------------------------------------------------------------- WHEN
     def _when(self, name, ctx, place, cc, ev, flags, notes) -> DateValue:
@@ -370,10 +405,11 @@ class Resolver:
             return DateValue()
 
         folder_values = [r.value for f in ctx.folders for d in f.dates for r in d.readings]
+        named = self._named_categories(name, ctx)
         scored = []
         for value, base, source, match, origin in cands:
             context = (
-                self._date_context(value, folder_values, ctx, place, cc)
+                self._date_context(value, folder_values, ctx, place, cc, named)
                 if source in ("filename", "tag")
                 else 0.0
             )
@@ -434,7 +470,72 @@ class Resolver:
         self._select(ev, "when", best.text())
         return best
 
-    def _date_context(self, value: DateValue, folder_values, ctx: Context, place, cc) -> float:
+    def _named_categories(self, name: ParsedName, ctx: Context) -> set[str]:
+        """Categories the filename or its folders name, to compare with the calendar."""
+        found = set()
+        for text in [name.text, *(f.text for f in ctx.folders)]:
+            match = self.ref.matcher.match(text)
+            if match:
+                found.add(match.category.name)
+        return found
+
+    def _is_festival(self, category: str) -> bool:
+        """True when the calendar has this category on only a few days a year (Janmastami, not
+        App-Disapp, which matches the appearance or disappearance of every acarya)."""
+        if self._festival_days is None:
+            days: dict[str, set[date]] = {}
+            matcher = self.ref.matcher
+            for day, event in self.calendar.all_events():
+                text = re.sub(r"[^\w\s-]", " ", event.name)
+                for c in matcher.categories:
+                    if matcher.finds(text, c.name):
+                        days.setdefault(c.name, set()).add(day)
+            first, last = self.calendar.first, self.calendar.last
+            years = max(1, last.year - first.year + 1) if first and last else 1
+            self._festival_days = {name: len(d) / years for name, d in days.items()}
+        return self._festival_days.get(category, 0) <= MAX_FESTIVAL_DAYS_PER_YEAR
+
+    def _festival_categories(self, d: date) -> list[tuple[str, str]]:
+        """(category, event name) for each Vaisnava calendar event on `d` that is a category."""
+        found = []
+        for event in self.calendar.events_on(d):
+            text = re.sub(r"[^\w\s-]", " ", event.name)  # 'Janmastami:' is the word Janmastami
+            matcher = self.ref.matcher
+            hits = [c for c in matcher.categories if matcher.finds(text, c.name)]
+            hits = [c for c in hits if c.name not in NOT_FESTIVAL and self._is_festival(c.name)]
+            if hits:  # the most specific one: "Janmastami: Appearance of ..." is not App-Disapp
+                best = min(hits, key=lambda c: len(c.terms))
+                found.append((best.name, event.name))
+        return found
+
+    def _festival_what(self, when: DateValue, category, ev, notes) -> tuple[str | None, str | None]:
+        """A WHAT (and a category, when there is none yet) from the festival on the date.
+
+        Only for a recording whose name gives no WHAT; it never overrides a specific category.
+        Decided 2026-12-03: the calendar is evidence that fills gaps."""
+        d = when.as_date()
+        if d is None or (category and category not in NOT_FESTIVAL):
+            return category, None
+        festivals = self._festival_categories(d)
+        names = dict.fromkeys(c for c, _ in festivals)
+        if len(names) != 1:
+            if len(names) > 1:
+                notes.append("Several festivals on this date (" + ", ".join(names) + "); not used.")
+            return category, None
+        found = next(iter(names))
+        cat = self.ref.matcher.by_name(found)
+        if not cat or any(t and t[0] in {"bg", "sb", "cc"} for t in cat.terms):
+            return category, None
+        event = festivals[0][1]
+        origin = f'Vaisnava calendar: "{event}" on {d:%Y-%m-%d}'
+        ev.append(Evidence("category", found, "calendar", 0.5, True, {"origin": origin}))
+        ev.append(Evidence("what", found, "calendar", 0.5, True, {"origin": origin}))
+        notes.append(f"WHAT '{found}' suggested by the Vaisnava calendar ({event}); not proof.")
+        return found, found
+
+    def _date_context(
+        self, value: DateValue, folder_values, ctx: Context, place, cc, named=frozenset()
+    ) -> float:
         score = 0.0
         if value.year:
             years = {v.year for v in folder_values if v.year}
@@ -451,6 +552,8 @@ class Resolver:
             elif any(y == value.year for y, _ in ctx.siblings):
                 score += 0.15
         d = value.as_date()
+        if d and named and any(c in named for c, _ in self._festival_categories(d)):
+            score += FESTIVAL_AGREES
         if d:
             stays = self.ref.stays_on(d)
             if place and any(s.place == place.name for s in stays):
@@ -645,6 +748,20 @@ class Resolver:
         ev.append(Evidence("what", category, "folder", 0.7, True, {"origin": origin}))
         return category
 
+    def _folder_event(self, ctx: Context) -> str | None:
+        """The category of the nearest parent folder that names a festival or event (`JANMASTAMI
+        LJUBLJANA 2015`): not a kirtan, a scripture or a general category."""
+        matcher = self.ref.matcher
+        for folder in ctx.folders:
+            match = matcher.match(folder.text)
+            if not match:
+                continue
+            cat = match.category
+            scripture = any(t and t[0] in {"bg", "sb", "cc"} for t in cat.terms)
+            if not (scripture or cat.name in NOT_FESTIVAL or matcher.is_kirtan(cat.name)):
+                return cat.name
+        return None
+
     def _summercamp(
         self, name, ctx, stem: str, place: Place | None = None
     ) -> tuple[str, str, str] | None:
@@ -727,7 +844,64 @@ class Resolver:
         found = difflib.get_close_matches(norm_key(text), list(self.ref.places), n=1, cutoff=0.75)
         return self.ref.places[found[0]].name if found else None
 
-    def _media_match(self, when: DateValue, name, place, cc, ev, notes, flags) -> MediaRow | None:
+    def match_row_again(
+        self, proposal: Proposal, taken: set[int], keep_title: bool = False
+    ) -> None:
+        """Look for the recording's Baserow row again with what is known now: the first search
+        only had the file's own name, and a later tool may have found the verse or the title
+        since. Rows in `taken` belong to other files."""
+        self._forget_row_search(proposal)
+        name = self.parser.parse(Path(proposal.new_name).stem)
+        parts = [int(p) if p.isdigit() else None for p in proposal.when.split("-")]
+        known = proposal.place_name or proposal.place
+        row = self._media_match(
+            DateValue(*parts),
+            name,
+            self.ref.find_place(known) if known else None,
+            proposal.cc,
+            proposal.evidence,
+            proposal.notes,
+            proposal.flags,
+            taken,
+        )
+        proposal.baserow_row_id = row.id if row else None
+        if row:
+            proposal.title, proposal.verse_tag = self._row_values(
+                row, proposal.title, proposal.verse_tag, proposal.notes, keep_title=keep_title
+            )
+
+    @staticmethod
+    def _row_values(
+        row: MediaRow, title: str, verse_tag: str | None, notes: list[str], keep_title=False
+    ) -> tuple[str, str | None]:
+        """A matched Baserow row has the say over its own title and tag (decided 2026-12-02):
+        the portal shows them and a person's Save would otherwise overwrite them with what the
+        Renamer guessed from the filename."""
+        old = title
+        if row.title and row.title.strip() and not keep_title:
+            title = row.title.strip()
+        if row.tag and row.tag.strip() and not verse_tag:
+            verse_tag = row.tag.strip()
+        if title != old:
+            notes.append(f"Title taken from the Baserow row ('{title}').")
+        return title, verse_tag
+
+    def keep_row(self, proposal: Proposal, row_id: int) -> None:
+        """The file already has its row: whatever the search by name said does not count."""
+        self._forget_row_search(proposal)
+        proposal.baserow_row_id = row_id
+
+    @staticmethod
+    def _forget_row_search(proposal: Proposal) -> None:
+        proposal.notes[:] = [
+            n for n in proposal.notes if not (ROW_MATCH_NOTE in n or NO_ROW_NOTE in n)
+        ]
+        proposal.flags[:] = [f for f in proposal.flags if not f.startswith(SEVERAL_ROWS_FLAG)]
+        proposal.evidence[:] = [e for e in proposal.evidence if e.field != "baserow"]
+
+    def _media_match(
+        self, when: DateValue, name, place, cc, ev, notes, flags, taken: set[int] = frozenset()
+    ) -> MediaRow | None:
         """An existing Baserow media row for this recording, or None (a new row is created).
 
         The date alone never decides: a row must also agree on the verse tag and/or the title,
@@ -735,7 +909,7 @@ class Resolver:
         """
         if not when.is_full:
             return None
-        rows = self.ref.media_by_date.get(when.text(), [])
+        rows = [r for r in self.ref.media_by_date.get(when.text(), []) if r.id not in taken]
         if not rows:
             return None
         what = self._what(name)
@@ -753,7 +927,7 @@ class Resolver:
                     s, why = s - MATCH_CONFLICT, [*why, f"different verse ({row.tag})"]
             theirs = self._title_tokens([row.title or ""])
             if ours and theirs:
-                overlap = len(ours & theirs) / len(ours | theirs)
+                overlap = self._title_overlap(ours, theirs)
                 if overlap:
                     s += MATCH_TITLE * overlap
                     why.append(f"title overlap {overlap:.0%}")
@@ -792,7 +966,7 @@ class Resolver:
                     {"origin": "same date, " + ", ".join(why)},
                 )
             )
-            notes.append(f"Matches Baserow media row {best.id} ('{best.title}').")
+            notes.append(f"{ROW_MATCH_NOTE} {best.id} ('{best.title}').")
             return best
         close = [
             r
@@ -800,23 +974,61 @@ class Resolver:
             if sc >= MATCH_THRESHOLD
             and any(x.startswith(("same verse", "title overlap")) for x in w)
         ]
-        if len(close) > 1:
+        # Plausible but not certain: a row of the same date that agrees on the title, the verse
+        # or the category, with nothing against it, is never silently duplicated. A person picks.
+        if len(close) <= 1:
+            close = [
+                r
+                for sc, w, r in ranked
+                if sc > 0
+                and not any(x.startswith("different") for x in w)
+                and any(x.startswith(("same verse", "title overlap", "same category")) for x in w)
+            ]
+        if close:
             flags.append(
-                "Several Baserow rows may be this recording ("
+                f"{SEVERAL_ROWS_FLAG} ("
                 + ", ".join(f"row {r.id} '{(r.title or '')[:40]}'" for r in close[:4])
                 + "). Choose the right row in the review, or create a new one."
             )
             return None
         notes.append(
-            f"{len(rows)} Baserow media row(s) on {when.text()}, none clearly the same "
+            f"{len(rows)} {NO_ROW_NOTE} {when.text()}, none clearly the same "
             "recording (title, tag and place compared); a new row will be created."
         )
         return None
+
+    @staticmethod
+    def _title_overlap(ours: set[str], theirs: set[str]) -> float:
+        """Share of title words in common; plurals and near spellings count as the same word."""
+        import difflib
+
+        def stem(w: str) -> str:
+            return w[:-1] if len(w) > 4 and w.endswith("s") else w
+
+        matched = set()
+        for w in ours:
+            for t in theirs:
+                sw, st = stem(w), stem(t)
+                if sw == st or difflib.SequenceMatcher(None, sw, st).ratio() >= TITLE_FUZZY:
+                    matched.add(t)
+                    break
+        hits = sum(
+            1
+            for w in ours
+            if any(
+                stem(w) == stem(t)
+                or difflib.SequenceMatcher(None, stem(w), stem(t)).ratio() >= TITLE_FUZZY
+                for t in theirs
+            )
+        )
+        union = len(ours) + len(theirs - matched)
+        return hits / union if union else 0.0
 
     def _title_tokens(self, texts: list[str]) -> set[str]:
         """Meaningful words of a title: no stop words, places or country names."""
         tokens = set()
         for text in texts:
+            text = re.sub(r"\b\d{1,2}[./-]\d{1,2}[./-]\d{4}\b", " ", text)  # a date in a title
             for token in norm_key(text).split():
                 if token in TITLE_STOPWORDS or token in self.ref.places:
                     continue

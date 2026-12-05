@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mam.errors import CorruptedMedia, MamError
+from mam.helpers.audio_optimizer.formats import sniff_format
 from mam.helpers.progress import killable
 
 
@@ -119,7 +120,7 @@ def probe(path: Path) -> AudioInfo:
     )
 
 
-def verify_decode(path: Path) -> list[str]:
+def verify_decode(path: Path, on_time: Callable[[float], None] | None = None) -> list[str]:
     """Strict full decode; returns the decoder errors (empty list means the file is clean)."""
     proc = run(
         [
@@ -137,6 +138,7 @@ def verify_decode(path: Path) -> list[str]:
             "-",
         ],
         check=False,
+        on_time=on_time,
     )
     errors = [line for line in proc.stderr.splitlines() if line.strip()]
     if proc.returncode != 0 and not errors:
@@ -152,6 +154,8 @@ def keep_id3_comment(src: Path, dst: Path) -> None:
     """
     if src.suffix.lower() != ".mp3" or dst.suffix.lower() != ".mp3":
         return
+    if sniff_format(src) != "mp3" or sniff_format(dst) != "mp3":
+        return  # WAV data in a file named .mp3 must not get an ID3 tag
     try:
         from mutagen.id3 import ID3, ID3NoHeaderError
 

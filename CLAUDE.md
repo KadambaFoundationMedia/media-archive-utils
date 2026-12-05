@@ -19,15 +19,20 @@ The goal is to build those tools and the media manager to discover and properly 
 - Editing standards: @docs/references/editing-standard.md
 - Common phrases: @docs/references/recording-common-phrases.md
 - ID3 tags: @docs/references/idv3-tags.md
+- Vaisnava calendar export for Amsterdam: @docs/references/vaisnava-calendar-amsterdam-export.ics
 
 ## Helpers
 - Baserow Helper (helpers/baserow/SPECS.md): This connects to Baserow and provides CRUD actions.
 - File organizer (helpers/file-organizer/SPECS.md): This moves media files to their final location
+- Speaker profile helper (helpers/speaker-profile/SPECS.md): tells the speaker's voice from the audience
 - Local DB helper (helpers/local-db/SPECS.md): This keeps track of the status of each file that is processed
+- Master helper (helpers/master/SPECS.md): WAV masters next to their MP3 (pairing, MP3 encoding, following renames and cuts)
+- Vaisnava Calender Helper (helpers/vaisnava-calendar/SPECS.md): Matching recording dates to vaisnava calendar dates for enriching the title and media catergory
 
 ## Tools
 - Media Manager (tools/media-manager/): Webbased media manager for processing and reviewing media files
 - Renamer (tools/renamer/): Find and rename files using our filename convention
+- MP3 maker (tools/mp3-maker/): Make the distributable MP3 of a recording that only exists as a WAV; the WAV stays as the master
 - Kirtan Splitter (tools/kirtan-splitter/): Review audio and split the file when a combination file is found.
 - Class discoverer (tools/class-discoverer/): Transcribe and analyse the type of class in the recording and compare it to the vedabase.io
 - Content discoverer (tools/content-discoverer/): Generate a summary and relevant themes from the recording for Youtube
@@ -37,7 +42,7 @@ The goal is to build those tools and the media manager to discover and properly 
 - mam/                  Python package with all code (`mam` CLI, config, logging)
 - mam/helpers/<name>/   helper code (underscored names, e.g. mam/helpers/local_db/)
 - mam/manager/          media manager: FastAPI app, job queue, templates
-- mam/tools/<name>/     tool code (e.g. mam/tools/renamer/)
+- mam/tools/<name>/     tool code (e.g. mam/tools/renamer/; the MP3 maker is mam/tools/mp3_maker/)
 - tests/                pytest suite; tests/fixtures/golden.yaml holds the spec examples
 - tools/media-manager/  webbased file reviewer (specs)
 - tools/<name>/         one folder per tool (SPECS.md, CLAUDE.md)
@@ -60,9 +65,11 @@ The goal is to build those tools and the media manager to discover and properly 
 ## Commands
 - Install: `uv sync`
 - Run media manager: `uv run mam serve` (http://127.0.0.1:8000)
+- Run the MP3 maker from the command line: `uv run mam mp3-make <file>` (dry run; add `--no-dry-run` on the renamed WAV copy)
 - Run the Kirtan Splitter from the command line: `uv run mam kirtan-split <file>` (dry run; add `--no-dry-run` after the Renamer has run)
 - Run the Class discoverer from the command line: `uv run mam class-discover <file>` (dry run; add `--no-dry-run` on the renamed copy)
 - Run the Content discoverer from the command line: `uv run mam content-discover <file>` (dry run; needs the class discoverer's transcript and `ANTHROPIC_API_KEY`; add `--no-dry-run` on the renamed copy)
+- Run the Class trimmer from the command line: `uv run mam class-trim <file>` (dry run; needs the class discoverer's transcript; add `--no-dry-run` on the renamed copy)
 - Run the Renamer from the command line: `uv run mam rename <file-or-folder>` (dry run; add `--no-dry-run` to copy)
 - Environment check: `mam doctor`
 - Show version: `uv run mam --version` (also in the portal footer)

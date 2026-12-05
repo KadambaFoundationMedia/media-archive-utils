@@ -17,6 +17,8 @@
 - helpers/baserow/
 - helpers/file-organizer/
 - helpers/local-db/
+- helpers/speaker-profile/
+- helpers/vaisnava-calendar/
 
 ## Media File Processing flow
 Each file should be processed in this order. Tools can depend on eachother and can call helpers. See dependencies for each tool below.
@@ -24,10 +26,11 @@ Each file should be processed in this order. Tools can depend on eachother and c
 The tools/media-manager/ coordinates and executes these tools:
 
 1. tools/renamer/
-2. tools/kirtan-splitter/
-3. tools/class-discoverer/
-4. tools/content-discoverer
-5. tools/class-trimmer/
+2. mp3-maker (mam/tools/mp3_maker/: makes the MP3 of a recording that only exists as a WAV; see SPEC.md section 2)
+3. tools/kirtan-splitter/
+4. tools/class-discoverer/
+5. tools/content-discoverer
+6. tools/class-trimmer/
 
 
 ## Pipeline behaviour
@@ -47,6 +50,7 @@ When a tool discovers new metadata (date, WHAT, place, ...), it does not rename 
 - tools/renamer/
     - Dependency: helpers/baserow/SPECS.md
     - Dependency: helpers/file-organizer/SPECS.md
+    - Dependency: helpers/vaisnava-calendar/SPECS.md
     - Dependency: docs/references/verse-structure.md
 
 - tools/kirtan-splitter/
@@ -74,6 +78,7 @@ When a tool discovers new metadata (date, WHAT, place, ...), it does not rename 
     - Dependency: docs/references/sanskrit-glossary.json
 
 - tools/class-trimmer/
+    - Dependency: helpers/speaker-profile/SPECS.md
     - Dependency: docs/references/editing-standard.md
     - Dependency: docs/references/verse-structure.md
     - Dependency: docs/references/recording-common-phrases.md

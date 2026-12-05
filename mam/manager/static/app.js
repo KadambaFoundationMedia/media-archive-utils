@@ -99,8 +99,38 @@ if (editForm) {
     editForm.querySelectorAll(".edit-save").forEach((b) => { b.disabled = out.problems.length > 0; });
   }
 
+  // Picking an existing Baserow row fills every field the row has; the filename follows.
+  function useRow(radio) {
+    let row;
+    try { row = JSON.parse(radio.dataset.row); } catch { return; }
+    const set = (name, value) => {
+      const el = editForm.elements.namedItem(name);
+      if (!el || !value) return;
+      if (el.tagName === "SELECT" && ![...el.options].some((o) => o.value === value)) {
+        el.add(new Option(`${value} (not in Baserow)`, value), 1);
+      }
+      el.value = value;
+    };
+    set("title", row.title);
+    set("tag", row.tag);
+    set("category", row.category);
+    set("when", row.date);
+    set("place", row.place);
+    set("cc", row.cc);
+    if (row.languages && row.languages.length) {
+      editForm.querySelectorAll('input[name="languages"]').forEach((box) => {
+        box.checked = row.languages.includes(box.value);
+      });
+    }
+    pending = sync("place").finally(() => { pending = null; });
+  }
+
   editForm.addEventListener("change", (event) => {
     const name = event.target.name;
+    if (name === "baserow_row_id" && event.target.dataset.row && event.target.checked) {
+      useRow(event.target);
+      return;
+    }
     if (!["filename", "when", "place", "cc", "title", "category", "tag"].includes(name)) return;
     pending = sync(name).finally(() => { pending = null; });
   });

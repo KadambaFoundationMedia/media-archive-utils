@@ -79,6 +79,7 @@ class MediaRow:
     country: str | None
     tag: str | None
     title: str | None
+    languages: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -161,6 +162,7 @@ def fetch_raw() -> dict[str, Any]:
                     "country": _value(r.get("country")),
                     "tag": r.get("tag"),
                     "title": r.get("title"),
+                    "languages": [x for x in (_value(r.get("language")) or []) if x],
                 }
                 for r in client.iter_rows(client.media_table)
             ],

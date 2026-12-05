@@ -7,10 +7,7 @@
 {% else %}
 {% set editor_cfg = {"fileId": f.id, "review": false, "cut": none, "kirtanStart": 0, "mantra": none, "colors": {}} %}
 {% endif %}
-<script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7.8.6/dist/wavesurfer.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7.8.6/dist/plugins/regions.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/wavesurfer.js@7.8.6/dist/plugins/hover.min.js"></script>
-<script src="/static/waveform.js?v={{ asset_version() }}"></script>
+{% include "_wave_scripts.html" %}
 <div class="mb-3" x-data='cutEditor({{ editor_cfg | tojson }})' @keydown.window="seekKey($event)">
   <div class="card mb-3">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -42,6 +39,13 @@
         <button type="button" class="btn btn-primary btn-sm" @click="toggle()" data-bs-toggle="tooltip" data-bs-title="Play or pause (space bar)">
           <i class="fa-solid" :class="playing ? 'fa-pause' : 'fa-play'"></i>
         </button>
+        <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" @click="copyTime()" aria-label="Copy time" data-bs-toggle="tooltip" data-bs-title="Copy time">
+            <i class="fa-solid" :class="copied ? 'fa-check text-success' : 'fa-copy'"></i>
+          </button>
+          <span class="font-monospace small" data-playhead x-text="formatTime(now)"></span>
+          <span class="visually-hidden" role="status" x-text="copied ? 'Time copied' : ''"></span>
+        </div>
         {% if cut_review %}
         <template x-if="cut !== null">
           <div class="btn-group btn-group-sm">

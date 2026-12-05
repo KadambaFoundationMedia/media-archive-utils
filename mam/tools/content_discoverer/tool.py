@@ -32,6 +32,7 @@ from mam.helpers.local_db.repo import set_status
 from mam.helpers.progress import report
 from mam.helpers.transcriber import glossary as G
 from mam.helpers.transcriber import load_transcript
+from mam.helpers.transcriber.unclear import marked_transcript
 from mam.helpers.vedabase import VedabaseClient, VerseRef
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
@@ -350,7 +351,7 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
     proposal = (record.meta or {}).get("proposal") or {}
     what = current_what(record)
     category = proposal.get("category")
-    text = P.plain_transcript(transcript, cd.get("class_start"))
+    text = P.plain_transcript(marked_transcript(transcript, settings), cd.get("class_start"))
     facts = recording_facts(record, ref)
     glossary = G.load(settings.sanskrit_glossary_path)
     broad_list = [w.strip() for w in settings.content_broad_themes.split(",") if w.strip()]
@@ -463,7 +464,7 @@ def update_kirtan_rows(
     Class on BG 2.51`). When the split ran the verse was often unknown, so the kirtan only has the
     mantra: once the verse is known its title (and Baserow row) is completed (decided 2026-11-30).
     A title a person changed (anything but the mantra alone) is left alone."""
-    from mam.tools.renamer.titles import SEPARATOR, kirtan_title
+    from mam.tools.renamer.titles import SEPARATOR, is_dated_title, kirtan_title
 
     if ref is None:
         return []
@@ -476,9 +477,18 @@ def update_kirtan_rows(
     done: list[int] = []
     for kirtan in kirtans:
         old = (kirtan.title or "").strip()
-        if not old or SEPARATOR in old:
+        if not old:
             continue
-        new = kirtan_title(old, ref.what)
+        mantra, separator, rest = old.partition(SEPARATOR)
+        if separator:
+            # `Mantra - Janmastami 2015, Ljubljana` or `Mantra - 2015-09-05 Ljubljana` (made
+            # before the verse was known) is completed; a title that says more is a person's
+            place, _, cc = (kirtan.location or "").rpartition("-")
+            if rest != (kirtan.meta or {}).get("title_tail") and not is_dated_title(
+                old, mantra, kirtan.rec_date, place or cc, cc if place else None
+            ):
+                continue
+        new = kirtan_title(mantra, ref.what, rest)
         if new == old:
             continue
         kirtan.title = new

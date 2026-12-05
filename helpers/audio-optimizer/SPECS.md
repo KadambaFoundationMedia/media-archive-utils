@@ -25,6 +25,8 @@ Approved method (see @SPEC.md section 4):
 - The kirtan-splitter runs first, so the whole-recording gain is measured on the class without the kirtan.
 
 ## Improve audibility of audience questions
+Built as described in SPEC.md section 4, Class-trimmer, step two: the speaker change is judged by the voice (helpers/speaker-profile/SPECS.md).
+
 Review the complete retained class for questions, answers and other audience speech. Audience questions are often recorded farther away from the microphone and can be substantially quieter than the main speaker. Determine the complete audience-question sections and apply section-specific gain when needed so the questions are clearly intelligible and reasonably match the normal speech level of the class.
 
 Detection must be recording-specific and must combine multiple forms of evidence:
@@ -81,3 +83,8 @@ Timestamps:
 
 while the surrounding main-speaker passages measure approximately `-22.0` to `-21.3 LUFS`. This example demonstrates the requirement but its timestamps or gain must not be reused for another recording.
 
+## Audio quality Scores
+- file: 2008-01-04-2.mp3 - 60% (after applied 6% gain)
+- File: 2012-01-02_KKS_CC-Talk_Simhachalam_de.mp3 - 100%
+- file: HH Kadamba Kanana Swami - SB 3.6.6 - Sweden - 27_8_15.mp3 - 100%
+- file: KKS_S.B. 1.19.31(with Radha Madhava)_Oslo_29.8.11.WMA - 70%

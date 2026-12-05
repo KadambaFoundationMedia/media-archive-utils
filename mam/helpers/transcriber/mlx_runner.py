@@ -89,11 +89,63 @@ class ChunkStalled(MamError):
 
 
 def _slim(result: dict[str, Any]) -> dict[str, Any]:
-    keep = ("start", "end", "text", "avg_logprob", "words", "no_speech_prob")
+    keep = ("start", "end", "text", "avg_logprob", "words", "no_speech_prob", "certainty")
     return {
         "language": result.get("language"),
         "segments": [{k: s.get(k) for k in keep} for s in result.get("segments", [])],
     }
+
+
+def add_certainty(result: dict[str, Any], part, repo: str) -> None:
+    """Give each segment its words with the probability Whisper gave them (`certainty`).
+
+    The decoder only reports one score per 30 s window, so each window's own tokens are run
+    through the model once more and read word by word. The text and the times stay as they are.
+    """
+    import importlib
+
+    import mlx.core as mx
+    import numpy as np
+    from mlx_whisper.audio import N_FRAMES, N_SAMPLES, log_mel_spectrogram, pad_or_trim
+    from mlx_whisper.tokenizer import get_tokenizer
+
+    from mam.helpers.transcriber.unclear import words_from_tokens
+
+    # `mlx_whisper.transcribe` is also the name of the function: import the module by name
+    holder = importlib.import_module("mlx_whisper.transcribe").ModelHolder
+    model = holder.get_model(repo, mx.float16)  # the one transcribe() just loaded
+    tokenizer = get_tokenizer(
+        model.is_multilingual,
+        num_languages=model.num_languages,
+        language=result.get("language"),
+        task="transcribe",
+    )
+    mel = log_mel_spectrogram(part, n_mels=model.dims.n_mels, padding=N_SAMPLES)
+    content = mel.shape[-2] - N_FRAMES
+    windows: dict[int, list[dict]] = {}
+    for seg in result.get("segments", []):
+        if seg.get("tokens"):
+            windows.setdefault(seg["seek"], []).append(seg)
+    start = list(tokenizer.sot_sequence)
+    for seek, segments in windows.items():
+        window = mel[seek : seek + min(N_FRAMES, content - seek)]
+        window = pad_or_trim(window, N_FRAMES, axis=-2).astype(mx.float16)
+        tokens = [t for seg in segments for t in seg["tokens"]]
+        tokens = tokens[: model.dims.n_text_ctx - len(start)]
+        logits = model(window[None], mx.array([start + tokens]))[0]
+        # row i predicts token i + 1; timestamp tokens are left out of the choice
+        rows = logits[len(start) - 1 : len(start) - 1 + len(tokens), : tokenizer.eot]
+        chosen = mx.array([t if t < tokenizer.eot else 0 for t in tokens])
+        probs = mx.take_along_axis(
+            mx.softmax(rows, axis=-1, precise=True), chosen[:, None], axis=1
+        ).squeeze(1)
+        probs = np.array(probs).tolist()
+        at = 0
+        for seg in segments:
+            mine = seg["tokens"][: len(probs) - at]
+            seg["certainty"] = words_from_tokens(tokenizer, mine, probs[at : at + len(mine)])
+            at += len(mine)
+    mx.clear_cache()  # these graphs have their own sizes; kept, they add gigabytes per file
 
 
 def _worker(
@@ -105,6 +157,7 @@ def _worker(
     chunk_s: float,
     prompt: str | None = None,
     speech_only: bool = False,
+    certainty: bool = False,
 ):
     """Child process: load the audio and the model once, then answer chunk requests."""
     try:
@@ -138,7 +191,15 @@ def _worker(
                 verbose=None,
                 **options,
             )
+            problem = None
+            if certainty and not words:  # word timestamps already carry a probability
+                try:
+                    add_certainty(result, part, repo)
+                except Exception as exc:  # the text is fine without it: say so and go on
+                    problem = repr(exc)
             slim = _slim(result)
+            if problem:
+                slim["certainty_failed"] = problem
             if profile is not None:
                 slim["segments"], dropped = drop_non_speech(slim["segments"], profile)
                 slim["vad"] = {"skipped": False, "dropped": dropped}
@@ -160,8 +221,9 @@ class MlxRunner:
         chunk_s: float,
         prompt: str | None = None,
         speech_only: bool = False,
+        certainty: bool = False,
     ):
-        self.args = (str(audio), repo, language, words, chunk_s, prompt, speech_only)
+        self.args = (str(audio), repo, language, words, chunk_s, prompt, speech_only, certainty)
         self.proc: mp.Process | None = None
         self.conn = None
         self.boundaries: list[float] = []
@@ -312,6 +374,11 @@ def run_chunks(
                     f"Transcription failed at {start:.0f}-{end:.0f} s: mlx-whisper stalled or "
                     "failed twice and no whisper.cpp fallback is configured "
                     "(WHISPER_CLI and WHISPER_CPP_MODEL)."
+                )
+            if result.get("certainty_failed"):
+                log.warning("No word certainty for chunk %d: %s", idx, result["certainty_failed"])
+                events.append(
+                    {"chunk": idx, "start": start, "no_certainty": result["certainty_failed"]}
                 )
             results.append({"offset": start, **result})
             log.info(

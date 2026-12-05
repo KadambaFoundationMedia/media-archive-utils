@@ -1,0 +1,8 @@
+{# Shown on the file page after the class trimmer trimmed the copy. #}
+{% set t = f.meta.get('class_trimmer') %}
+<div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2 small py-2 mb-3">
+  <span><i class="fa-solid fa-scissors me-1"></i>Trimmed from {{ t.duration_before | hms }} to {{ t.duration_after | hms }}.</span>
+  <form method="post" action="/files/{{ f.id }}/undo-trim" class="ms-auto">
+    <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="tooltip" data-bs-title="Put the untrimmed copy back." onclick="return confirm('Put the untrimmed copy back?')"><i class="fa-solid fa-rotate-left"></i> Undo trim</button>
+  </form>
+</div>

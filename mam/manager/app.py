@@ -38,8 +38,9 @@ from mam.helpers.local_db.app_settings import (
     transcribe_speech_only,
 )
 from mam.helpers.local_db.repo import media_kind
-from mam.manager import queries, stale
-from mam.manager.queue import JobQueue, enqueue
+from mam.manager import queries, related, stale
+from mam.manager.forms import Posted, one_at_a_time
+from mam.manager.queue import JobQueue, applying, changing, enqueue
 from mam.manager.tools import TOOLS, menu_tools, pipeline_start
 from mam.statuses import (
     SPLITTER_CLASS,
@@ -143,6 +144,12 @@ templates.env.globals.update(
 )
 
 
+def _trimmer_labels() -> dict[str, str]:
+    from mam.tools.class_trimmer.sections import LABELS
+
+    return LABELS
+
+
 def _hms(seconds):
     from mam.tools.kirtan_splitter.detect import format_time
 
@@ -150,6 +157,7 @@ def _hms(seconds):
 
 
 templates.env.filters["hms"] = _hms
+templates.env.filters["files_summary"] = related.summary
 templates.env.filters["basename"] = lambda p: Path(p).name if p else ""
 templates.env.filters["dirname"] = lambda p: str(Path(p).parent) if p else ""
 
@@ -297,10 +305,12 @@ def create_app(start_queue: bool = True) -> FastAPI:
         with session_scope() as session:
             rows, total = queries.list_files(session, flt)
             facets = queries.facet_values(session)
+            multi = related.entry_files(session, rows)
         return render(
             request,
             "files.html",
             rows=rows,
+            multi=multi,
             total=total,
             flt=flt,
             facets=facets,
@@ -315,10 +325,12 @@ def create_app(start_queue: bool = True) -> FastAPI:
         )
         with session_scope() as session:
             rows, total = queries.list_files(session, flt)
+            multi = related.entry_files(session, rows)
         return render(
             request,
             "_file_rows.html",
             rows=rows,
+            multi=multi,
             total=total,
             flt=flt,
         )
@@ -331,10 +343,12 @@ def create_app(start_queue: bool = True) -> FastAPI:
         )
         with session_scope() as session:
             rows, total = queries.list_files(session, flt)
+            multi = related.entry_files(session, rows)
         return render(
             request,
             "_file_more.html",
             rows=rows,
+            multi=multi,
             total=total,
             flt=flt,
             last_folder=last_folder,
@@ -342,8 +356,11 @@ def create_app(start_queue: bool = True) -> FastAPI:
         )
 
     @app.post("/actions")
-    async def run_action(request: Request):
-        form = await request.form()
+    def run_action(request: Request, form: Posted):
+        with one_at_a_time():
+            return _run_action(request, form)
+
+    def _run_action(request: Request, form: Posted):
         tool = form.get("tool", "")
         # Two buttons: "Preview (dry run)" sends mode=preview, "Run" sends mode=run.
         dry_run = form.get("dry_run") == "on" or form.get("mode") == "preview"
@@ -362,6 +379,16 @@ def create_app(start_queue: bool = True) -> FastAPI:
             else:
                 ids = [int(i) for i in form.getlist("ids")]
             waiting: list[str] = []
+            locked: list[str] = []
+            if not dry_run:  # a file whose approved change is being applied takes no other run
+                free = []
+                for i in ids:
+                    busy = applying(session, i)
+                    if busy:
+                        locked.append(busy)
+                    else:
+                        free.append(i)
+                ids = free
             queued = enqueue(
                 session, tool, ids, dry_run=dry_run, pipeline=pipeline, waiting=waiting
             )
@@ -370,6 +397,8 @@ def create_app(start_queue: bool = True) -> FastAPI:
         msg = f"{label}: {queued} file(s) queued" + (" as a dry run" if dry_run else "")
         if waiting:
             msg += f"; {len(waiting)} not queued: the {waiting[0]} review is still open"
+        if locked:
+            msg += f"; {len(locked)} not queued: the {locked[0]} is still changing the file"
         back = re.sub(r"[?&](msg|live)=[^&]*", "", form.get("back") or "/")
         sep = "&" if "?" in back else "?"
         return RedirectResponse(f"{back}{sep}msg={msg}&live=1", status_code=303)
@@ -464,9 +493,8 @@ def create_app(start_queue: bool = True) -> FastAPI:
             context = {
                 "f": record,
                 "aliases": list(record.aliases),
-                "children": session.scalars(
-                    select(m.MediaFile).where(m.MediaFile.parent_id == file_id)
-                ).all(),
+                "entry_files": related.entry_files(session, [record]).get(file_id, []),
+                "parent": session.get(m.MediaFile, record.parent_id) if record.parent_id else None,
                 "history": session.scalars(
                     select(m.StatusHistory)
                     .where(m.StatusHistory.media_file_id == file_id)
@@ -502,7 +530,11 @@ def create_app(start_queue: bool = True) -> FastAPI:
 
         with session_scope() as session:
             record = session.get(m.MediaFile, file_id)
-            edit_context = form_context(record, initial_values(record))
+            # A derived file (a split-off kirtan, the class audio of a video) has no import path
+            # and no name form: it is named by the tool that made it.
+            edit_context = (
+                form_context(record, initial_values(record)) if record.original_path else {}
+            )
             # A pending Renamer review turns the page into the review page: the same form with
             # Approve / Reject / Exclude, plus the reasons. Other tools' reviews keep their page.
             pending = session.scalars(
@@ -514,6 +546,11 @@ def create_app(start_queue: bool = True) -> FastAPI:
             review_id = review.id if review else None
             review_tool = review.tool if review else None
             proposal = dict(review.proposal) if review else None
+            locked_by = applying(session, file_id)
+            if locked_by:  # the approved change is being applied: nothing to decide meanwhile
+                review = review_id = review_tool = proposal = None
+            elif review and review.final:  # an approval that failed or was stopped: kept
+                proposal.update(review.final)
             splitter = {}
             if review and review.tool == "kirtan-splitter":
                 from mam.tools.kirtan_splitter.phrases import mantra_choices
@@ -532,6 +569,8 @@ def create_app(start_queue: bool = True) -> FastAPI:
                     if proposal.get("class_start") is not None
                     else "",
                 }
+            if review and review.tool == "class-trimmer":
+                splitter = {"keep_color": _region_colors(record, proposal)["class"]}
             verse_links = _verse_links(record)
             from mam.tools.content_discoverer.tool import stored_results
 
@@ -551,7 +590,8 @@ def create_app(start_queue: bool = True) -> FastAPI:
             menu=menu_tools(),
             mode="review"
             if review_tool
-            and review_tool not in ("kirtan-splitter", "class-discoverer", "content-discoverer")
+            and review_tool
+            not in ("kirtan-splitter", "class-discoverer", "content-discoverer", "class-trimmer")
             else "file",
             review=review,
             review_id=review_id,
@@ -559,6 +599,8 @@ def create_app(start_queue: bool = True) -> FastAPI:
             verse_links=verse_links,
             content_results=content_results,
             p=proposal,
+            locked_by=locked_by,
+            trimmer_labels=_trimmer_labels(),
             next_id=next_id,
             **splitter,
             **context,
@@ -747,6 +789,10 @@ def create_app(start_queue: bool = True) -> FastAPI:
             job = session.get(m.Job, job_id)
             if job is None:
                 raise HTTPException(404)
+            if job.media_file_id and not job.dry_run and applying(session, job.media_file_id):
+                return RedirectResponse(
+                    "/jobs?msg=Not queued: the file is still being changed", status_code=303
+                )
             if job.tool == "scan":
                 enqueue(session, "scan", dry_run=job.dry_run, params=job.params)
             else:
@@ -782,6 +828,31 @@ def create_app(start_queue: bool = True) -> FastAPI:
         if request.headers.get("HX-Request"):
             return Response(status_code=204)
         return RedirectResponse(f"/details/{file_id}", status_code=303)
+
+    @app.post("/files/{file_id}/undo-trim")
+    def undo_trim_file(request: Request, file_id: int):
+        """Put the untrimmed copy back (the class trimmer keeps it in the work folder). The
+        copying is a background job."""
+        with one_at_a_time(), session_scope() as session:
+            record = session.get(m.MediaFile, file_id)
+            if record is None:
+                raise HTTPException(404)
+            info = (record.meta or {}).get("class_trimmer") or {}
+            busy = changing(session, file_id)
+            if busy:
+                problem = f"Nothing was put back: a {busy} job of this file is still running"
+            elif not info.get("backup") or not Path(info["backup"]).is_file():
+                problem = "There is no untrimmed copy to put back"
+            elif enqueue(session, "class-trim-undo", [file_id], dry_run=False,
+                         params={"keep_status": True}):  # fmt: skip
+                problem = None
+            else:
+                problem = "Nothing was queued: this file takes no more jobs"
+        if problem:
+            return RedirectResponse(f"/details/{file_id}?error={problem}", status_code=303)
+        notify(request)
+        msg = "Undo trim: the untrimmed copy is being put back in the background"
+        return RedirectResponse(f"/details/{file_id}?msg={msg}&live=1", status_code=303)
 
     # ---------------------------------------------------------------- import
     @app.get("/import", response_class=HTMLResponse)
@@ -846,7 +917,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
         return RedirectResponse(f"/jobs?msg=Scanning {label}&live=1", status_code=303)
 
     @app.post("/upload")
-    async def upload(request: Request, files: list[UploadFile]):
+    def upload(request: Request, files: list[UploadFile]):
         inbox = settings.inbox_path
         inbox.mkdir(parents=True, exist_ok=True)
         saved = 0
@@ -926,17 +997,15 @@ def create_app(start_queue: bool = True) -> FastAPI:
         )
 
     @app.post("/settings/renamer/move")
-    async def settings_renamer_move(request: Request):
-        form = await request.form()
+    def settings_renamer_move(request: Request, form: Posted):
         set_renamer_options(form.get("move_files") == "on", renamer_postfix())
         return saved(request, "Move files instead of copying")
 
     @app.post("/settings/option/{key}")
-    async def settings_option(request: Request, key: str):
+    def settings_option(request: Request, key: str, form: Posted):
         option = OPTION_BY_KEY.get(key)
         if option is None:
             raise HTTPException(404)
-        form = await request.form()
         try:
             set_option(key, form.get("value"))
         except ValueError as error:
@@ -944,14 +1013,12 @@ def create_app(start_queue: bool = True) -> FastAPI:
         return saved(request, option.label)
 
     @app.post("/settings/class-discoverer/speech-only")
-    async def settings_speech_only(request: Request):
-        form = await request.form()
+    def settings_speech_only(request: Request, form: Posted):
         set_transcribe_speech_only(form.get("speech_only") == "on")
         return saved(request, "Only transcribe speech")
 
     @app.post("/settings/renamer/postfix")
-    async def settings_renamer_postfix(request: Request):
-        form = await request.form()
+    def settings_renamer_postfix(request: Request, form: Posted):
         try:
             set_renamer_options(renamer_move_files(), str(form.get("postfix") or ""))
         except ValueError as error:
@@ -959,8 +1026,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
         return saved(request, "Postfix")
 
     @app.post("/settings/default-status")
-    async def settings_default_status(request: Request):
-        form = await request.form()
+    def settings_default_status(request: Request, form: Posted):
         value = str(form.get("default_status") or "")
         if value not in {v for v, _, _ in queries.status_choices()}:
             return saved(request, "Default Status filter", "Unknown status")
@@ -968,8 +1034,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
         return saved(request, "Default Status filter")
 
     @app.post("/settings/default-size")
-    async def settings_default_size(request: Request):
-        form = await request.form()
+    def settings_default_size(request: Request, form: Posted):
         try:
             value = int(str(form.get("default_size") or ""))
         except ValueError:
@@ -980,10 +1045,9 @@ def create_app(start_queue: bool = True) -> FastAPI:
         return saved(request, "Default Show")
 
     @app.post("/settings/baserow-writes")
-    async def toggle_baserow_writes(request: Request):
+    def toggle_baserow_writes(request: Request, form: Posted):
         from mam.helpers.local_db.app_settings import set_baserow_writes
 
-        form = await request.form()
         enabled = form.get("enabled") == "on"
         set_baserow_writes(enabled)
         back = re.sub(r"[?&](msg|live)=[^&]*", "", form.get("back") or "/")
@@ -1013,11 +1077,10 @@ def create_app(start_queue: bool = True) -> FastAPI:
         return RedirectResponse(f"/settings?msg={msg}", status_code=303)
 
     @app.post("/settings/reset")
-    async def settings_reset(request: Request):
+    def settings_reset(request: Request, form: Posted):
         from mam.errors import MamError
         from mam.manager.maintenance import ResetOptions, reset
 
-        form = await request.form()
         if (form.get("confirm") or "").strip() != "RESET":
             return RedirectResponse("/settings?error=Type RESET to confirm", status_code=303)
         options = ResetOptions(
@@ -1044,6 +1107,35 @@ def create_app(start_queue: bool = True) -> FastAPI:
                 f" ({result.baserow_gone} were already gone)."
             )
         return RedirectResponse(f"/settings?msg={msg}", status_code=303)
+
+    @app.get("/duplicates", response_class=HTMLResponse)
+    def duplicates_page(request: Request):
+        """Rows of the Baserow media table that may be one recording (see helpers/baserow)."""
+        from mam.helpers.baserow.duplicates import find_groups
+        from mam.tools.renamer.knowledge import get_reference
+
+        try:
+            groups = find_groups(get_reference())
+        except Exception as exc:
+            return render(request, "duplicates.html", groups=[], error=f"Baserow: {exc}")
+        return render(request, "duplicates.html", groups=groups, error=None)
+
+    @app.post("/duplicates/merge")
+    def duplicates_merge(request: Request, form: Posted):
+        from mam.helpers.baserow.duplicates import merge
+        from mam.tools.renamer.knowledge import get_reference
+
+        try:
+            keep = int(form.get("keep") or 0)
+            others = [int(v) for v in form.getlist("row") if v.isdigit()]
+            if not keep:
+                raise MamError("Choose the row to keep")
+            done = merge(settings, keep, others)
+            get_reference(refresh=True)
+        except (MamError, ValueError) as exc:
+            return RedirectResponse(f"/duplicates?error={exc}", status_code=303)
+        msg = f"Row {keep} kept: {done['deleted']} duplicate row(s) merged into it and deleted"
+        return RedirectResponse(f"/duplicates?msg={msg}", status_code=303)
 
     @app.get("/health")
     def health() -> Response:

@@ -2,10 +2,11 @@
 {% set proposal = (f.meta or {}).get('proposal') %}
 {% block title %}{{ f.current_name or (f.original_path | basename) }} · Media Archive{% endblock %}
 {% block content %}
+{% from "_tips.html" import tip %}
 <div class="d-flex flex-wrap align-items-start gap-2 mb-3">
   <div class="me-auto">
     <h1 class="h5 mb-1 text-break">{{ f.current_name or (f.original_path | basename) }}</h1>
-    <div class="small text-body-secondary text-break">{{ f.original_path }}</div>
+    <div class="small text-body-secondary text-break">{{ f.original_path or f.processed_path or '' }}</div>
   </div>
   {% with s=f.status %}{% include "_status.html" %}{% endwith %}
   {% if next_id %}<a class="btn btn-sm btn-outline-secondary" href="/details/{{ next_id }}" aria-label="Next review" data-bs-toggle="tooltip" data-bs-title="Next review"><i class="fa-solid fa-forward-step"></i></a>{% endif %}
@@ -16,7 +17,7 @@
   <div class="card-header"><i class="fa-solid fa-flag me-1 text-warning"></i>Needs review: {{ tools[review_tool].label if review_tool in tools else review_tool }}
     {% if review_tool == 'kirtan-splitter' %}<span class="float-end small">score {{ '%.2f' % review.score if review.score is not none else '–' }}</span>{% endif %}</div>
   <ul class="list-group list-group-flush small">
-    {% if review_tool in ('kirtan-splitter', 'class-discoverer', 'content-discoverer') %}
+    {% if review_tool in ('kirtan-splitter', 'class-discoverer', 'content-discoverer', 'class-trimmer') %}
     {% for line in review.reason.split('\n') %}<li class="list-group-item">{{ line }}</li>{% endfor %}
     {% if review_tool == 'kirtan-splitter' and p.mode != 'split' %}<li class="list-group-item">Proposed: <strong>{{ p.mode | replace('_', ' ') }}</strong> (not split).</li>{% endif %}
     {% else %}
@@ -27,11 +28,16 @@
 </div>
 {% endif %}
 
+{% if locked_by %}<div class="alert alert-info py-2" role="status"><i class="fa-solid fa-lock me-1"></i>The {{ locked_by }} is changing this file in the background. It can be run, saved or reviewed again when that is finished.</div>{% endif %}
+
 {% if review_tool == 'class-discoverer' %}{% include "_discoverer_form.html" %}{% endif %}
 {% if review_tool == 'content-discoverer' %}{% include "_content_form.html" %}{% endif %}
+{% if review_tool == 'class-trimmer' %}{% include "_trim_editor.html" %}{% endif %}
+{% if f.meta and f.meta.get('class_trimmer') and not review_tool and not locked_by %}{% include "_trimmed_note.html" %}{% endif %}
 
-{# The waveform is always above the form; with a Kirtan splitter review it also holds the cut. #}
-{% include "_player.html" %}
+{# The waveform is always above the form; with a Kirtan splitter review it also holds the cut,
+   and a Class trimmer review brings its own editor. #}
+{% if review_tool != 'class-trimmer' %}{% include "_player.html" %}{% endif %}
 
 {% set running = jobs | selectattr('state', 'in', ['queued', 'running']) | list %}
 {% if running %}{% with f_id=f.id %}{% include "_file_activity.html" %}{% endwith %}
@@ -45,7 +51,7 @@
 </div>
 {% endif %}
 
-{% if not review_tool %}
+{% if not review_tool and not locked_by %}
 <form method="post" action="/actions" class="card mb-3 run-card">
       <div class="card-header">Run a tool on this file</div>
       <div class="card-body d-flex flex-wrap gap-2 align-items-center">
@@ -59,9 +65,10 @@
       </div>
 </form>
 {% endif %}
-{% if request.query_params.get('error') %}<div class="alert alert-danger">{{ request.query_params.get('error') }}</div>{% endif %}
+{% if request.query_params.get('error') and review_tool != 'class-trimmer' %}<div class="alert alert-danger">{{ request.query_params.get('error') }}</div>{% endif %}
 
 {# The form: set apart from everything else on the page #}
+{% if f.original_path %}
 <section class="form-section my-4">
   {% include "_edit_form.html" %}
   {% if mode == 'review' and p.new_place %}
@@ -75,6 +82,7 @@
   </div>
   {% endif %}
 </section>
+{% endif %}
 
 {# While its review is open, the review form above shows these. #}
 
@@ -89,6 +97,15 @@
           <dt class="col-4">WHAT / title</dt><dd class="col-8">{{ f.title or '–' }}</dd>
           <dt class="col-4">Location</dt><dd class="col-8">{{ f.location or '–' }}</dd>
           <dt class="col-4">Category</dt><dd class="col-8">{% if f.category %}<span class="badge cat-pill" style="{{ category_style(f.category) }}">{{ f.category }}</span>{% else %}–{% endif %}</dd>
+          {% if entry_files %}
+          <dt class="col-4"><i class="fa-solid fa-layer-group text-primary me-1"></i>Files ({{ entry_files | length }})</dt>
+          <dd class="col-8 text-break">{% for e in entry_files %}
+            <div><span class="badge text-bg-light border me-1">{{ e.label }}</span>{% if e.file_id %}<a href="/details/{{ e.file_id }}">{{ e.name }}</a>{% else %}{{ e.name }}{% endif %}{% if 'WAV master' in e.label %} {{ tip('Kept as the master: cut, renamed and removed together with its MP3. No tool runs on it.') }}{% endif %}</div>{% endfor %}
+          </dd>
+          {% endif %}
+          {% if parent %}
+          <dt class="col-4">Part of</dt><dd class="col-8 text-break"><a href="/details/{{ parent.id }}">{{ parent.current_name or (parent.original_path or '') | basename }}</a></dd>
+          {% endif %}
           <dt class="col-4">Processed copy</dt><dd class="col-8 text-break">{{ f.processed_path or '–' }}</dd>
           <dt class="col-4">Type / size</dt><dd class="col-8">{{ f.kind }}, {{ (f.size / 1048576) | round(1) }} MB</dd>
           {% set confirmed = (f.meta or {}).get('confirmed') %}
@@ -100,6 +117,11 @@
           {% endif %}
           <dt class="col-4">Baserow row</dt><dd class="col-8">{{ f.baserow_row_id or '–' }}</dd>
           <dt class="col-4">Fingerprint</dt><dd class="col-8 font-monospace text-break">{{ f.fingerprint }}</dd>
+          {% set quality = (f.meta or {}).get('audio_quality') %}
+          {% if quality %}
+          <dt class="col-4">Audio clarity</dt>
+          <dd class="col-8">{{ quality.score }}/100, {{ (quality.unclear_share * 100) | round(1) }}% unclear{% if quality.poor %} <span class="badge text-bg-warning">Poor audio</span>{% endif %}</dd>
+          {% endif %}
           {% if f.meta and f.meta.loudness %}
           <dt class="col-4">Loudness</dt>
           <dd class="col-8">{{ f.meta.loudness.integrated }} LUFS, peak {{ f.meta.loudness.true_peak }} dBTP</dd>
@@ -120,7 +142,7 @@
 
 {# Everything that is only looked at now and then #}
 <details class="card mb-3 more-details" id="more-details">
-  <summary class="card-header">More: Renamer proposal, derived files, jobs and history</summary>
+  <summary class="card-header">More: Renamer proposal, jobs and history</summary>
   <div class="card-body">
     {% if proposal %}
     <h3 class="h6">Last Renamer proposal {% if proposal.dry_run %}<span class="badge text-bg-light border">dry run</span>{% endif %}</h3>
@@ -145,12 +167,6 @@
       <ul class="mb-0 text-body-secondary">{% for n in proposal.notes %}<li>{{ n }}</li>{% endfor %}</ul>
       {% endif %}
     </div>
-    {% endif %}
-
-    {% if children %}
-    <h3 class="h6">Derived files</h3>
-    <ul class="list-group list-group-flush small mb-4">{% for c in children %}
-      <li class="list-group-item text-break px-0">{{ c.derivation }}: {{ c.current_name }}</li>{% endfor %}</ul>
     {% endif %}
 
     <h3 class="h6">Jobs</h3>

@@ -94,12 +94,14 @@ def _gain_filter(gain_db: float, ceiling_db: float, sample_rate: int, linear: bo
 STEP = "Measuring and adjusting the loudness"
 
 
-def progress_stage(duration: float, low: float, high: float) -> Callable[[float], None]:
+def progress_stage(
+    duration: float, low: float, high: float, step: str = STEP
+) -> Callable[[float], None]:
     """A progress callback that maps the seconds ffmpeg has done onto `low`..`high` of the job."""
 
     def on_time(done: float) -> None:
         share = min(1.0, done / duration) if duration > 0 else 0.0
-        report(STEP, low + (high - low) * share)
+        report(step, low + (high - low) * share)
 
     return on_time
 
@@ -193,21 +195,29 @@ def normalize_whole(
     target_tp: float = TARGET_TP,
     dry_run: bool = True,
     before: Loudness | None = None,
+    step: str = STEP,
+    span: tuple[float, float] = (0.0, 1.0),
 ) -> NormalizeResult:
     """Normalize to the speech target, re-encoded once at the source format.
 
     Uses a pure linear gain when the true peak allows it. Otherwise (`mode="dynamic"`) the gain
     is followed by an oversampled peak limiter, with one corrective pass if limiting cost
     loudness. Callers should surface dynamic results for review. `before` is the measurement of
-    `src` when the caller has it already (it is not measured twice). While it runs the job
+    `src` when the caller has it already (it is not measured twice). A job for which this is only
+    one part names its own `step` and the `span` of the job it takes. While it runs the job
     reports real progress: measure 2-15%, encode 15-60%, check 60-75%, and a corrective pass
     75-90% with its check to 98%.
     """
     info = probe(src)
     encoder, enc_args = encoder_args(info)
+
+    def stage(low: float, high: float) -> Callable[[float], None]:
+        width = span[1] - span[0]
+        return progress_stage(info.duration, span[0] + width * low, span[0] + width * high, step)
+
     aim_tp = target_tp - (0 if info.codec in LOSSLESS else ENCODER_HEADROOM_DB)
     if before is None:
-        before = measure(src, progress_stage(info.duration, 0.02, 0.15))
+        before = measure(src, stage(0.02, 0.15))
     gain = round(target_i - before.integrated, 2)
     linear = before.true_peak + gain <= aim_tp
     mode = "linear" if linear else "dynamic"
@@ -225,9 +235,9 @@ def normalize_whole(
             dst,
             _gain_filter(gain, aim_tp, info.sample_rate, linear),
             enc_args,
-            progress_stage(info.duration, start, mid),
+            stage(start, mid),
         )
-        result.after = measure(dst, progress_stage(info.duration, mid, end))
+        result.after = measure(dst, stage(mid, end))
         deficit = target_i - result.after.integrated
         if linear or abs(deficit) <= CORRECTION_LU:
             break

@@ -1,0 +1,149 @@
+{# The class trimmer's review: the sections it found, on the waveform and in a table. Both edit
+   the same values (static/trimmer.js); the table is what Approve and trim submits. #}
+{% from "_tips.html" import tip %}
+{% set editor_cfg = {"fileId": f.id, "reviewId": review.id, "duration": p.duration, "sections": p.sections, "labels": trimmer_labels, "colors": {"keep": keep_color}, "restore": request.query_params.get('error') is not none, "passages": (p.audience.turns if p.audience else []), "gains": p.gains or {}} %}
+{% include "_wave_scripts.html" %}
+<script src="/static/trimmer.js?v={{ asset_version() }}"></script>
+<div class="mb-3" x-data='trimEditor({{ editor_cfg | tojson }})' @keydown.window="seekKey($event)">
+  <div class="card mb-3">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span><i class="fa-solid fa-wave-square me-2"></i>Waveform{{ tip("Drag an edge to move a boundary. Click KEEP or TRIM on a section to change it. Hatched sections are cut away.") }}</span>
+      <span class="small text-body-secondary font-monospace" x-show="status === 'ready'">
+        <span x-text="formatTime(now)"></span> / <span x-text="formatTime(duration)"></span>
+      </span>
+    </div>
+    <div class="card-body">
+      <div x-show="status === 'loading'" class="text-body-secondary py-5 text-center" role="status"
+           data-bs-toggle="tooltip" data-bs-title="Preparing the waveform. This happens once per file and is kept for next time.">
+        <span class="spinner-border text-primary" aria-label="Preparing the waveform"></span>
+      </div>
+      <div x-show="status === 'error'" x-cloak>
+        <div class="alert alert-warning small py-2">The waveform could not be loaded (<span x-text="error"></span>). You can still edit the times below.</div>
+        <audio controls preload="none" class="w-100" src="/files/{{ f.id }}/audio"></audio>
+      </div>
+      {# never hidden while it loads: regions added to a hidden waveform are not shown #}
+      <div x-ref="wave" x-show="status !== 'error'" class="cut-wave"></div>
+      <div x-show="status === 'ready'" x-cloak>
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+          <button type="button" class="btn btn-primary btn-sm" @click="toggle()" aria-label="Play or pause" data-bs-toggle="tooltip" data-bs-title="Play or pause (space bar)">
+            <i class="fa-solid" :class="playing ? 'fa-pause' : 'fa-play'"></i>
+          </button>
+          <button type="button" class="btn btn-sm" :class="skipping && playing ? 'btn-primary' : 'btn-outline-secondary'" @click="previewKept()" aria-label="Preview without the trimmed parts" data-bs-toggle="tooltip" data-bs-title="Play from the playhead, skipping the trimmed parts">
+            <i class="fa-solid fa-forward-fast"></i> Preview
+          </button>
+          <div class="d-flex align-items-center gap-2">
+            <button type="button" class="btn btn-outline-secondary btn-sm" @click="copyTime()" aria-label="Copy time" data-bs-toggle="tooltip" data-bs-title="Copy time">
+              <i class="fa-solid" :class="copied ? 'fa-check text-success' : 'fa-copy'"></i>
+            </button>
+            <span class="font-monospace small" data-playhead x-text="formatTime(now)"></span>
+            <span class="visually-hidden" role="status" x-text="copied ? 'Time copied' : ''"></span>
+          </div>
+          <button type="button" class="btn btn-outline-secondary btn-sm" @click="split()" aria-label="Split at the playhead" data-bs-toggle="tooltip" data-bs-title="Split the section under the playhead in two, for example to trim something in the middle">
+            <i class="fa-solid fa-scissors"></i> Split
+          </button>
+          <div class="d-flex align-items-center gap-2 ms-auto">
+            <label class="text-body-secondary mb-0" for="zoom" data-bs-toggle="tooltip" data-bs-title="Zoom"><i class="fa-solid fa-magnifying-glass-plus"></i></label>
+            <input id="zoom" type="range" class="form-range" style="width: 9rem" min="1" max="300" step="1" x-model="zoomLevel" @input="zoom()">
+          </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-2" x-show="sel !== null">
+          <div class="btn-group btn-group-sm" role="group" aria-label="Choose a boundary">
+            <button type="button" class="btn btn-outline-secondary" @click="step(-1)" aria-label="Previous boundary" data-bs-toggle="tooltip" data-bs-title="Previous boundary"><i class="fa-solid fa-chevron-left"></i></button>
+            <button type="button" class="btn btn-outline-secondary" @click="step(1)" aria-label="Next boundary" data-bs-toggle="tooltip" data-bs-title="Next boundary"><i class="fa-solid fa-chevron-right"></i></button>
+          </div>
+          <span class="small">Boundary <span x-text="sel"></span> of <span x-text="rows.length - 1"></span>
+            <span class="font-monospace" data-boundary x-text="boundary(sel) === null ? '' : formatTime(boundary(sel))"></span></span>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Listen at the boundary">
+            <button type="button" class="btn btn-outline-secondary" @click="before()" aria-label="3 s before the boundary" data-bs-toggle="tooltip" data-bs-title="Play 3 s before the boundary"><i class="fa-solid fa-backward-step"></i></button>
+            <button type="button" class="btn btn-outline-secondary" @click="around()" aria-label="Around the boundary" data-bs-toggle="tooltip" data-bs-title="Play around the boundary (3 s on each side)"><i class="fa-solid fa-arrows-left-right-to-line"></i></button>
+            <button type="button" class="btn btn-outline-secondary" @click="after()" aria-label="3 s after the boundary" data-bs-toggle="tooltip" data-bs-title="Play 3 s after the boundary"><i class="fa-solid fa-forward-step"></i></button>
+          </div>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Move the boundary">
+            <button type="button" class="btn btn-outline-secondary" @click="nudge(-1)" aria-label="1 s earlier" data-bs-toggle="tooltip" data-bs-title="Move the boundary 1 s earlier"><i class="fa-solid fa-angles-left"></i></button>
+            <button type="button" class="btn btn-outline-secondary" @click="nudge(-0.1)" aria-label="0.1 s earlier" data-bs-toggle="tooltip" data-bs-title="Move the boundary 0.1 s earlier"><i class="fa-solid fa-angle-left"></i></button>
+            <button type="button" class="btn btn-outline-secondary" @click="nudge(0.1)" aria-label="0.1 s later" data-bs-toggle="tooltip" data-bs-title="Move the boundary 0.1 s later"><i class="fa-solid fa-angle-right"></i></button>
+            <button type="button" class="btn btn-outline-secondary" @click="nudge(1)" aria-label="1 s later" data-bs-toggle="tooltip" data-bs-title="Move the boundary 1 s later"><i class="fa-solid fa-angles-right"></i></button>
+          </div>
+          <button type="button" class="btn btn-outline-secondary btn-sm" @click="atPlayhead()" aria-label="Set boundary at the playhead" data-bs-toggle="tooltip" data-bs-title="Set the boundary at the playhead"><i class="fa-solid fa-location-crosshairs"></i></button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" @click="zoomToBoundary()" aria-label="Zoom to the boundary" data-bs-toggle="tooltip" data-bs-title="Zoom to the boundary"><i class="fa-solid fa-magnifying-glass-location"></i></button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" @click="merge(sel)" aria-label="Remove the boundary" data-bs-toggle="tooltip" data-bs-title="Remove the boundary: the two sections become one, kept or trimmed like the first"><i class="fa-solid fa-link"></i></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {# a refused approval is said here, next to the times it is about #}
+  {% if request.query_params.get('error') %}<div class="alert alert-danger" role="alert">{{ request.query_params.get('error') }}</div>{% endif %}
+  <form method="post" action="/review/{{ review.id }}/decide" class="card mb-3" @submit="submit($event)">
+    <div class="card-header">Sections of the class</div>
+    <div class="card-body small">
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-2">
+          <thead><tr><th>Section</th><th>From</th><th>To</th><th class="text-center">Keep</th><th></th></tr></thead>
+          <tbody>
+            <template x-for="(r, i) in rows" :key="r.key">
+              <tr data-section>
+                <td><span x-text="labels(r.label)" :class="r.keep ? '' : 'text-decoration-line-through text-body-secondary'"></span><input type="hidden" name="label" :value="r.label"></td>
+                <td><input class="form-control form-control-sm font-monospace" name="start" style="min-width:8.5em" aria-label="From"
+                           x-model="r.startText" :readonly="i === 0" @focus="select(i)" @change="typed(i, 'start')" @keydown.enter.prevent="typed(i, 'start')"
+                           :class="{'is-invalid': r.startProblem, 'border-primary border-2': sel === i}"></td>
+                <td><input class="form-control form-control-sm font-monospace" name="end" style="min-width:8.5em" aria-label="To"
+                           x-model="r.endText" :readonly="i === rows.length - 1" @focus="select(i + 1)" @change="typed(i, 'end')" @keydown.enter.prevent="typed(i, 'end')"
+                           :class="{'is-invalid': r.endProblem, 'border-primary border-2': sel === i + 1}"></td>
+                <td class="text-center"><input class="form-check-input" type="checkbox" name="keep" aria-label="Keep" :value="i" :checked="r.keep" @change="setKeep(i, $event.target.checked)"></td>
+                <td class="text-end"><button type="button" class="btn btn-outline-secondary btn-sm" x-show="i > 0" @click="merge(i)" aria-label="Merge with the section above" data-bs-toggle="tooltip" data-bs-title="Merge with the section above"><i class="fa-solid fa-link"></i></button></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+      <div x-ref="problem" class="text-danger mb-2" role="alert" x-show="problem" x-text="problem" x-cloak></div>
+      <div class="mb-2">Cuts <span class="font-monospace" data-cut x-text="formatTime(cutSeconds)"></span> of <span class="font-monospace" x-text="formatTime(duration)"></span>.</div>
+      {% if p.audience and p.audience.turns %}
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+        <span class="fw-semibold">Audience speech{{ tip("Told apart by the voice. Switched on passages are raised with Approve and trim; the speaker is never raised on its own. Levels are in LUFS; 'after' is an estimate until the file is made.") }}
+          <span class="fw-normal text-body-secondary">(speaker {{ p.audience.reference }} LUFS, <span data-raised x-text="raisedCount"></span> to be raised)</span></span>
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" id="show_all" x-model="showAll">
+          <label class="form-check-label" for="show_all">Show all passages</label>
+        </div>
+      </div>
+      <div class="table-responsive mb-2" style="max-height: 28rem; overflow-y: auto">
+        <table class="table table-sm align-middle mb-0">
+          <thead class="sticky-top bg-body"><tr><th></th><th>Passage</th><th>Voice</th><th>Before</th><th>After</th><th>Gain (dB)</th><th class="text-center">Raise</th></tr></thead>
+          <tbody>
+            <template x-for="g in shownPassages" :key="g.index">
+              <tr data-passage>
+                <td><button type="button" class="btn btn-sm" :class="listening === g.index && playing ? 'btn-primary' : 'btn-outline-secondary'" @click="listen(g)" :disabled="status !== 'ready'" aria-label="Play this passage" title="Play this passage"><i class="fa-solid" :class="listening === g.index && playing ? 'fa-pause' : 'fa-play'"></i></button></td>
+                <td><span class="font-monospace text-nowrap" x-text="formatTime(g.start) + ' - ' + formatTime(g.end)"></span>
+                  <div class="text-body-secondary" x-text="g.text"></div>
+                  <div class="text-warning-emphasis" x-show="g.note" x-text="g.note"></div></td>
+                <td><span class="badge" :class="voiceClass(g.label)" x-text="voiceName(g.label)"></span></td>
+                <td class="text-nowrap"><span x-text="lufs(g.level)"></span><div class="text-body-secondary" x-text="against(g.below)"></div></td>
+                <td class="text-nowrap" data-after><template x-if="g.on && g.gain > 0"><span><span x-text="lufs(g.level + g.gain)"></span><span class="d-block text-body-secondary" x-text="against(g.below - g.gain)"></span></span></template><template x-if="!(g.on && g.gain > 0)"><span class="text-body-secondary">unchanged</span></template></td>
+                <td><input class="form-control form-control-sm font-monospace" style="width: 5.5em" inputmode="decimal" aria-label="Gain in dB"
+                           x-model="g.gainText" @change="typedGain(g)" @keydown.enter.prevent="typedGain(g)" :class="g.problem ? 'is-invalid' : ''"></td>
+                <td class="text-center"><input class="form-check-input" type="checkbox" aria-label="Raise" :checked="g.on" @change="setRaise(g, $event.target.checked)"></td>
+              </tr>
+            </template>
+            <tr x-show="shownPassages.length === 0"><td colspan="7" class="text-body-secondary">No quieter voice than the speaker was heard.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <input type="hidden" name="gains" :value="changedGains">
+      {% endif %}
+      <div class="form-check mb-2" data-bs-toggle="tooltip" data-bs-title="Only needed when your own times cut more than half of the recording.">
+        <input class="form-check-input" type="checkbox" id="cut_much" name="cut_much" value="1" x-model="cutMuch">
+        <label class="form-check-label" for="cut_much">Cut more than half</label>
+      </div>
+      <label class="form-label" for="note">Note (optional)</label>
+      <input class="form-control" id="note" name="note" x-model="note" @keydown.enter.prevent>
+    </div>
+    <div class="card-footer d-flex flex-wrap gap-2">
+      <button class="btn btn-success btn-sm" name="action" value="trim" data-bs-toggle="tooltip" data-bs-title="Trim the class to the kept sections. The untrimmed copy is kept.">Approve and trim</button>
+      <button class="btn btn-outline-secondary btn-sm" name="action" value="no_trim" data-bs-toggle="tooltip" data-bs-title="Leave the class as it is.">Do not trim</button>
+      <button class="btn btn-outline-danger btn-sm" name="action" value="reject" data-bs-toggle="tooltip" data-bs-title="Discard this result. The file can be run again." onclick="return confirm('Discard this result?')">Reject result</button>
+      <button class="btn btn-outline-danger btn-sm" name="action" value="exclude" data-bs-toggle="tooltip" data-bs-title="Stop all processing of this file." onclick="return confirm('Stop all processing of this file?')">Exclude file</button>
+    </div>
+  </form>
+</div>

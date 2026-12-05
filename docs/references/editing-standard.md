@@ -49,6 +49,15 @@ After editing these sections should remain in the recording:
 ## Kirtan before the class
 Temple recordings often start with 5-15 minutes of kirtan (e.g. Jaya Radha-Madhava before an SB or BG class, Jaya Jaya Sri Caitanya before a CC class). The kirtan-splitter separates it into its own file before any editing, so the editing standard and the audio standard are applied to the class alone. A recording that is singing throughout is a kirtan recording and is not split.
 
+## Where the cuts go (decided 2026-11-30)
+- The opening mantra, and any talk between it and the announcement, is trimmed. The class starts at the book and verse introduction.
+- Talk while people find the page (before the chanting) is trimmed. Earlier verses the speaker reads with their translations before the class verse are kept.
+- The speaker's chanting is kept up to the moment its first line is chanted again; from there to the synonyms is repetition and is trimmed.
+- Live recordings are unique, but between the important parts there can be sound that is not relevant (instruments put away, the speaker looking for the book, a noisy audience). This applies to every transition; only listening decides it for certain, so every trim is approved by a person.
+- As a guide, not a hard rule: a wait of 1 to 2 seconds does not bother a listener and stays; longer waits between the main sections are trimmed, keeping about 1 second.
+- The oblations, including any "ki jaya" calls during them, are trimmed up to about 1 second before the class is spoken again.
+- The recording ends one second after the closing words ("ki jaya", or a final "thank you very much"). "Ki jaya" is a declaration of joy that can come at any moment: it marks a cut only at the end of a recording, never at the beginning or in the middle.
+
 ## Recordings without a verse structure
 Festival addresses, seminars, workshops and holiday talks (Gaura Purnima, Nrsimha Caturdasi, Janmastami, Radhastami, Govardhana) often do not follow the sections above. For these recordings:
 - trim only the leading and trailing ambience and the introduction mantra, if present;
@@ -60,6 +69,6 @@ After trimming, every class is brought to the same audio standard:
 - **Loudness:** `-18 LUFS +/-1 LU` integrated, with a `-1 dBTP` true-peak ceiling.
 - **Audience questions:** quiet audience questions are raised to roughly the level of the main speaker (normally within 2 LU). A boost above 12 dB, or any uncertainty about who is speaking, is sent for review.
 - **Format:** the source codec, bitrate, sample rate and channel count are kept. Cuts do not re-encode the audio; only the gain changes do.
-- **Not allowed:** no silence or room sound is removed and no fades are added.
+- **Pauses:** pauses inside a section are left as they are. Non-relevant stretches between the important parts are trimmed (see "Where the cuts go"). No fades are added.
 
 Details are in helpers/audio-optimizer/SPECS.md.

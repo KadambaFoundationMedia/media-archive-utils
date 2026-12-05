@@ -14,6 +14,7 @@ from mam.config import Settings, get_settings
 from mam.helpers.local_db import models as m
 from mam.helpers.transcriber.backends import run_backend
 from mam.helpers.transcriber.models import Segment, Transcript, format_timestamp
+from mam.helpers.transcriber.unclear import has_certainty
 
 log = logging.getLogger(__name__)
 
@@ -108,13 +109,17 @@ def transcribe(
 ) -> tuple[Transcript, bool]:
     """Transcribe `audio` (or reuse the cached transcript of the same content).
 
+    A cached transcript without word certainty (made before [unclear] marking, or with it off)
+    is made again while marking is on.
+
     Returns (transcript, cached). The session is committed before the long run, so the
     database is not held while the model works.
     """
     settings = settings or get_settings()
     if not force:
         cached = load_transcript(session, content_sha256)
-        if cached is not None:
+        wanted = settings.transcribe_unclear_below > 0
+        if cached is not None and (not wanted or not cached.segments or has_certainty(cached)):
             return cached, True
     session.commit()
     transcript = run_backend(audio, settings, language)

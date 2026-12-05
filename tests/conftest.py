@@ -52,6 +52,16 @@ def settings(tmp_path, monkeypatch):
     from mam.tools.renamer import knowledge
 
     monkeypatch.setattr(knowledge, "fetch_raw", no_network)
+
+    from mam.errors import MamError
+    from mam.helpers.speaker_profile import model as speaker_model
+    from mam.tools.class_trimmer import speakers
+
+    def no_model(*args, **kwargs):  # tests never download; tests that need voices fake them
+        raise MamError("no speaker model in tests")
+
+    monkeypatch.setattr(speaker_model, "download", no_model)
+    monkeypatch.setattr(speakers, "load_embedder", no_model)
     s = get_settings()
     local_db.migrate()
     yield s
@@ -64,6 +74,18 @@ def settings(tmp_path, monkeypatch):
 @pytest.fixture
 def category_rows():
     return json.loads((FIXTURES / "category_terms.json").read_text(encoding="utf-8"))
+
+
+def run_approvals() -> list[int]:
+    """Run the queued approval jobs (the "edit" pool), as the portal's worker would."""
+    from mam.manager.queue import JobQueue
+
+    queue = JobQueue()
+    done = []
+    while (job_id := queue.claim("edit")) is not None:
+        queue.execute(job_id)
+        done.append(job_id)
+    return done
 
 
 def make_tone(path: Path, *, seconds: float = 10, volume_db: float = -30, codec_args=None) -> Path:
@@ -125,8 +147,16 @@ def no_baserow(monkeypatch):
     calls = Calls()
     calls.place_country = []
 
-    def fake(record, proposal, final_path, settings, dry_run, live=False):
-        calls.append({"file": record.id, "values": proposal, "path": str(final_path), "live": live})
+    def fake(record, proposal, final_path, settings, dry_run, live=False, **extra):
+        calls.append(
+            {
+                "file": record.id,
+                "values": proposal,
+                "path": str(final_path),
+                "live": live,
+                "master": extra.get("master"),
+            }
+        )
         return {"action": "create", "row_id": None, "dry_run": True, "conflicts": {}}
 
     class FakeClient:

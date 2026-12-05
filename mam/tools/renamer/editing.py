@@ -22,6 +22,8 @@ from sqlalchemy.orm import Session
 
 from mam.config import get_settings
 from mam.errors import MamError
+from mam.helpers import master as masters
+from mam.helpers.audio_optimizer.formats import real_suffix
 from mam.helpers.file_organizer import FileOrganizer
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.repo import set_status
@@ -108,6 +110,14 @@ def parse_filename(name: str, ref: Reference) -> dict[str, Any]:
         "category": match.category.name if match else "",
         "title": title,
     }
+
+
+def record_ext(record: m.MediaFile) -> str:
+    """The extension the recording's filename must keep: that of the file it is now. A WAV with
+    an MP3 made from it (Convert to MP3) is the MP3, so the form must accept `.mp3`."""
+    if (masters.master_info(record) or {}).get("generated"):
+        return "mp3"
+    return real_suffix(Path(record.original_path)).lstrip(".")
 
 
 def compose_filename(values: dict[str, Any], ext: str, ref: Reference) -> str:
@@ -292,6 +302,17 @@ def initial_values(record: m.MediaFile) -> dict[str, Any]:
     }
 
 
+def _media_row(ref: Reference, row_id: str):
+    """The media row with this id from the reference data, or None."""
+    if not row_id.isdigit():
+        return None
+    for rows in ref.media_by_date.values():
+        for row in rows:
+            if row.id == int(row_id):
+                return row
+    return None
+
+
 SKIP_ROW = "skip"  # value of the "Do not create row" choice on the edit form
 
 
@@ -311,11 +332,16 @@ def save(
         write_baserow,
     )
 
+    twin = (record.meta or {}).get("master_of")
+    if twin:
+        raise MamError(
+            f"This WAV is the master of file {twin} and follows its name: change the MP3 instead"
+        )
     ref = get_reference(max_age=PLACEMENT_MAX_AGE_S)
     if _clean(values.get("place")) and not exact_place(_clean(values.get("place")), ref):
         with contextlib.suppress(Exception):  # an option just added in Baserow counts at once
             ref = get_reference(refresh=True)
-    ext = Path(record.original_path).suffix.lower().lstrip(".")
+    ext = record_ext(record)
     result = check(values, ext, ref)
     if result["problems"]:
         raise MamError("; ".join(result["problems"]))
@@ -342,7 +368,18 @@ def save(
         category=category,
         origin=origin,
     )
+    masters.follow_rename(session, record, placed.dst, tool="manual-edit", settings=settings)
     row_id = _clean(values.get("baserow_row_id"))
+    title, tag = _clean(values.get("title")), _clean(values.get("tag"))
+    row = _media_row(ref, row_id)
+    if row:
+        # A row the person picked keeps its own title and tag unless they typed another title:
+        # the suggestion in the form is only the Renamer's guess from the filename.
+        guesses = {_clean(values.get("auto_title")), _clean(old.get("title"))} - {""}
+        if row.title and row.title.strip() and (not title or title in guesses):
+            title = row.title.strip()
+        if row.tag and row.tag.strip() and not tag:
+            tag = row.tag.strip()
     skip_row = row_id == SKIP_ROW  # "Do not create row": the file is renamed, Baserow untouched
     data = {
         **old,
@@ -355,8 +392,8 @@ def save(
         "cc": cc,
         "where": format_where(place.display if place else place_text, cc),
         "category": category,
-        "verse_tag": _clean(values.get("tag")) or None,
-        "title": _clean(values.get("title")) or parsed["title"] or Path(name).stem,
+        "verse_tag": tag or None,
+        "title": title or parsed["title"] or Path(name).stem,
         "languages": list(values.get("languages") or ["English"]),
         "notes_text": _clean(values.get("notes")) or None,
         "notes_by": operator,
@@ -374,6 +411,9 @@ def save(
     writes = baserow_writes_enabled()
     if skip_row:
         data["baserow"] = {"action": "skip", "row_id": None, "dry_run": True, "skipped": True}
+    elif not data["what"] and not data["baserow_row_id"] and not record.baserow_row_id:
+        # No row without a WHAT (decided 2026-11-30); a row the person links is still updated.
+        data["baserow"] = {"action": "none", "dry_run": True, "held": True}
     else:
         data["baserow"] = write_baserow(
             record, data, placed.dst, settings, dry_run=False, live=writes

@@ -262,9 +262,9 @@ def test_approving_a_review_in_the_pipeline_says_that_the_next_tool_runs(
 
     location = unquote(response.headers["location"])
     assert "Approved" in location and "pipeline continues by itself" in location
-    assert "Kirtan splitter" in location and "live=1" in location
+    assert "Convert to MP3" in location and "live=1" in location
     with session_scope() as s:
-        job = s.scalars(select(m.Job).where(m.Job.tool == "kirtan-splitter")).one()
+        job = s.scalars(select(m.Job).where(m.Job.tool == "mp3-maker")).one()
         assert job.state == "queued" and job.pipeline
 
 
@@ -689,6 +689,34 @@ def test_run_writes_baserow_live_when_the_switch_is_on(
         assert s.get(m.MediaFile, file_id).baserow_row_id == 77
 
 
+def test_run_holds_the_baserow_row_while_there_is_no_what(
+    client, archive, reference, settings, monkeypatch
+):
+    import shutil
+
+    from mam.helpers.local_db.app_settings import set_baserow_writes
+
+    monkeypatch.setattr(settings, "renamer_flag_no_what", False)
+    src = next(archive.rglob("KKS_S.B. 1.19.30_28.8.11_Oslo_ .mp3"))
+    bare = archive / "2008-01-04.mp3"
+    shutil.copy2(src, bare)
+    with bare.open("ab") as fh:
+        fh.write(b"no what")
+    client.post("/import", data={"root": 0, "path": ""})
+    run_queue()
+    with session_scope() as s:
+        file_id = ids(s)["2008-01-04.mp3"]
+    set_baserow_writes(True)  # an unmocked Baserow call would fail the run
+    client.post("/actions", data={"tool": "renamer", "ids": [file_id], "mode": "run"})
+    run_queue()
+    with session_scope() as s:
+        job = s.scalars(
+            select(m.Job).where(m.Job.media_file_id == file_id, m.Job.tool == "renamer")
+        ).one()
+        assert "no row yet" in job.result["summary"]
+        assert s.get(m.MediaFile, file_id).baserow_row_id is None
+
+
 def test_filters_have_clear_buttons(client):
     page = client.get("/").text
     for target in ("q", "status", "category", "kind", "sort"):
@@ -847,6 +875,31 @@ def test_details_page_is_the_review_page_when_a_review_is_pending(
 def ids_other(file_id):
     with session_scope() as s:
         return s.scalars(select(m.MediaFile.id).where(m.MediaFile.id != file_id)).first()
+
+
+def test_approving_a_name_with_no_what_writes_no_baserow_row(
+    client, archive, reference, no_baserow
+):
+    from mam.helpers.local_db.app_settings import set_baserow_writes
+
+    client.post("/import", data={"root": 0, "path": ""})
+    run_queue()
+    with session_scope() as s:
+        file_id = ids(s)["R09_0004.MP3"]
+    client.post("/actions", data={"tool": "renamer", "ids": [file_id], "mode": "run"})
+    run_queue()
+    set_baserow_writes(True)
+    with session_scope() as s:
+        review_id = s.scalars(select(m.Review.id)).one()
+    # no Baserow call is made (respx would fail on an unmocked request)
+    client.post(
+        f"/review/{review_id}/decide",
+        data=approve_form("2012-07-11_KKS.mp3", baserow_row_id="new"),
+        follow_redirects=False,
+    )
+    with session_scope() as s:
+        assert not s.scalars(select(m.BaserowWriteLog)).all()
+        assert s.get(m.MediaFile, file_id).baserow_row_id is None
 
 
 def test_do_not_create_row_follows_the_baserow_switch_and_skips_the_write(

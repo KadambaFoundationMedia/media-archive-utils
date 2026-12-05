@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from mam.config import get_settings
 from mam.helpers.audio_optimizer import probe
+from mam.helpers.audio_optimizer.formats import sniff_format
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db import session_scope
 from mam.helpers.local_db.repo import register_original
@@ -28,7 +29,7 @@ from mam.tools.kirtan_splitter.features import (
     sound_profile,
     speech_profile,
 )
-from tests.conftest import make_tone
+from tests.conftest import make_tone, run_approvals
 
 CLASS_S = 200  # a class has at least 3 minutes of speech (detect.MIN_CLASS_S)
 
@@ -87,9 +88,16 @@ def test_a_short_kirtan_is_sure_but_a_very_long_one_is_not():
     short = detect(
         profile(150, CLASS_S), 250, [], None, sound(146, 104)
     )  # the SB 3.6.6 sample: 2.5 min
-    long = detect(profile(3000, CLASS_S), 3150, [], None, sound(2996, 154))
+    long = detect(profile(8000, CLASS_S), 8150, [], None, sound(7996, 154))
     assert short.mode == "split" and short.sure
     assert long.mode == "split" and not long.sure
+
+
+def test_a_kirtan_of_an_hour_is_normal_and_the_limit_is_a_setting():
+    hour = detect(profile(3600, CLASS_S), 3750, [], None, sound(3596, 154))
+    assert hour.mode == "split" and hour.sure
+    limited = detect(profile(3600, CLASS_S), 3750, [], None, sound(3596, 154), (180.0, 2100.0))
+    assert limited.mode == "split" and not limited.sure
 
 
 def test_a_small_contrast_is_not_sure():
@@ -251,6 +259,21 @@ def test_an_announcement_before_the_kirtan_does_not_hide_it():
     assert d.mode == "split" and d.split_at == pytest.approx(430, abs=1.5)
 
 
+def test_a_long_introduction_before_the_kirtan_does_not_count_against_it():
+    # Janmastami Ljubljana 2015: five minutes of talk, then the kirtan, then the speech
+    p = profile(0, 300) + profile(800, 400)
+    d = detect(p, 1500, [(0.0, 0.0)])
+    assert d.mode == "split" and d.split_at == pytest.approx(1100, abs=1.5)
+
+
+def test_a_talk_between_kirtans_is_not_the_class():
+    # app-day 2015: short talks between kirtans, the class only after the last one
+    p = profile(600, 35) + profile(800, 35) + profile(600, 400)
+    d = detect(p, 2470, [(0.0, 0.0)])
+    assert d.mode == "split" and d.split_at == pytest.approx(2070, abs=1.5)
+    assert d.class_start == pytest.approx(2070, abs=1.5)
+
+
 def test_speech_blips_inside_the_kirtan_are_ignored():
     p = [0.01] * 200 + [0.6] * 8 + [0.01] * 200 + [0.6] * CLASS_S
     d = detect(p, 558)
@@ -269,7 +292,7 @@ def test_almost_no_sound_is_unclear():
 
 def test_unusually_long_kirtan_lowers_the_score():
     normal = detect(profile(450, CLASS_S), 600, [(448, 452)], phrases.RADHA_MADHAVA)
-    long = detect(profile(3000, CLASS_S), 3150, [(2998, 3002)], phrases.RADHA_MADHAVA)
+    long = detect(profile(8000, CLASS_S), 8150, [(7998, 8002)], phrases.RADHA_MADHAVA)
     assert long.score < normal.score
 
 
@@ -426,7 +449,8 @@ def test_the_class_is_confirmed_only_when_it_has_lasted():
     # so far adds up to the 3 minutes of a class
     broken = profile(450, 36) + [0.0] * 25 + [0.6] * 400
     assert not class_confirmed(broken[: 450 + 36 + 25 + 60])
-    assert class_confirmed(broken[: 450 + 36 + 25 + 160])
+    assert not class_confirmed(broken[: 450 + 36 + 25 + 160])  # what follows is not seen yet
+    assert class_confirmed(broken[: 450 + 36 + 25 + 260])
     # a short announcement and then music again is a spoken ending, not a class
     assert not class_confirmed(profile(450, 36) + [0.01] * 300)
     assert not class_confirmed(profile(450, 0))  # music only
@@ -724,7 +748,8 @@ def test_baserow_write_does_not_hold_the_database(prepared, sure_silence, monkey
 def test_the_splitter_follows_the_renamer_in_the_pipeline():
     from mam.manager.tools import menu_tools, next_in_pipeline
 
-    assert next_in_pipeline("renamer") == "kirtan-splitter"
+    assert next_in_pipeline("renamer") == "mp3-maker"  # a pass-through unless the file is a WAV
+    assert next_in_pipeline("mp3-maker") == "kirtan-splitter"
     assert "kirtan-splitter" in [t.name for t in menu_tools()]
 
 
@@ -757,10 +782,50 @@ def test_review_page_and_approval_through_the_portal(prepared):
             follow_redirects=False,
         )
         assert done.status_code == 303
+        assert probe(copy).duration > 299, "nothing is cut inside the request"
+        assert "changing this file in the background" in client.get(f"/details/{rid}").text
+        assert run_approvals()
     with session_scope() as s:
         review = s.get(m.Review, review_id)
         assert review.outcome == "approved" and review.final["split_at"] == 190
     assert probe(copy).duration == pytest.approx(300 - 190, abs=0.5)
+    with session_scope() as s:
+        assert s.get(m.MediaFile, rid).status == "Splitter: Done"
+
+
+def test_an_approved_split_continues_the_pipeline_and_a_failed_one_waits(prepared, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from mam.manager.app import create_app
+
+    rid, copy = prepared(SURE, steady=True)
+    run(rid)
+    with session_scope() as s:
+        review_id = s.scalars(select(m.Review)).one().id
+        s.add(m.Job(media_file_id=rid, tool="kirtan-splitter", pool="cpu", pipeline=True,
+                    dry_run=False, state="done"))  # fmt: skip
+    data = {"action": "approve", "split_at": "3:10", "mantra": "Jaya-radha-madhava"}
+    before = copy.stat().st_size
+
+    def broken(*args, **kwargs):
+        raise OSError("disk full")
+
+    with TestClient(create_app(start_queue=False)) as client:
+        client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
+        with monkeypatch.context() as patch:
+            patch.setattr(splitter, "stream_cut", broken)
+            run_approvals()
+        with session_scope() as s:
+            assert s.get(m.Review, review_id).outcome == "pending"
+            assert s.get(m.MediaFile, rid).status != "Queued"
+        assert copy.stat().st_size == before
+        assert "00:03:10.000" in client.get(f"/details/{rid}").text
+        client.post(f"/review/{review_id}/decide", data=data, follow_redirects=False)
+        run_approvals()
+    with session_scope() as s:
+        assert s.get(m.Review, review_id).outcome == "approved"
+        queued = s.scalars(select(m.Job.tool).where(m.Job.state == "queued")).all()
+    assert "class-loudness" in queued
 
 
 def test_the_waveform_endpoints_and_page(prepared):
@@ -1005,3 +1070,38 @@ def test_bhajans_are_always_kirtan_unless_a_class_is_part_of_it():
     assert name("Radhastami-lecture-and-Bhajans") == "Radhastami"  # a combination
     assert name("SB-1-19-31-Bhajans") == "Srimad-bhagavatam"  # a scripture comes first
     assert name("Bhajans-Radhastami") == "Kirtan"
+
+
+def test_the_wav_master_is_cut_with_the_mp3_times(prepared, sure_silence):
+    """The MP3 decides; its WAV master is cut with the same times and ends up as the class
+    master plus a kirtan master (decided 2026-12-02)."""
+    rid, copy = prepared(SURE)
+    wav = copy.with_suffix(".wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(copy), str(wav)], check=True)
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        record.meta = {**(record.meta or {}), "master": {"path": str(wav), "generated": False}}
+    assert run(rid).state == "done"
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        kirtan = s.get(m.MediaFile, record.meta["split"]["kirtan_id"])
+        class_wav = Path(record.meta["master"]["path"])
+        kirtan_wav = Path(kirtan.meta["master"]["path"])
+        assert abs(probe(class_wav).duration - probe(Path(record.processed_path)).duration) < 0.5
+        assert abs(probe(kirtan_wav).duration - probe(Path(kirtan.processed_path)).duration) < 0.5
+
+
+def test_a_wav_recording_without_an_mp3_is_split_as_wav(prepared, sure_silence):
+    rid, copy = prepared(SURE)
+    wav = copy.with_suffix(".wav")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(copy), str(wav)], check=True)
+    copy.unlink()
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        record.processed_path, record.current_name = str(wav), wav.name
+    assert run(rid).state == "done"
+    with session_scope() as s:
+        record = s.get(m.MediaFile, rid)
+        kirtan = s.get(m.MediaFile, record.meta["split"]["kirtan_id"])
+        for part in (Path(record.processed_path), Path(kirtan.processed_path)):
+            assert part.suffix == ".wav" and sniff_format(part) == "wav"

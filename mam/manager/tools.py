@@ -16,6 +16,7 @@ from mam.helpers.progress import report
 # Full processing order (CONTRACTS.md). Tools not built yet are skipped by the pipeline.
 PIPELINE_ORDER = [
     "renamer",
+    "mp3-maker",
     "kirtan-splitter",
     "class-discoverer",
     "content-discoverer",
@@ -55,6 +56,34 @@ class ToolSpec:
     sets_status: bool = True  # read-only checks leave the processing status alone
     first_step: str | None = None  # a hidden tool that runs first, on its own pool
     hidden: bool = False  # a step of another tool: not in the action menu
+    # An approved review (or Undo trim) applied in the background: the tool it belongs to. While
+    # such a job is queued or running the file is locked, and a failed or stopped one gives the
+    # file back the status it had (queue.py).
+    applies: str | None = None
+
+
+def _split_approval(ctx: JobContext) -> ToolOutcome:
+    from mam.tools.kirtan_splitter.tool import run_split_approval
+
+    return run_split_approval(ctx)
+
+
+def _trim_approval(ctx: JobContext) -> ToolOutcome:
+    from mam.tools.class_trimmer.tool import run_trim_approval
+
+    return run_trim_approval(ctx)
+
+
+def _trim_undo(ctx: JobContext) -> ToolOutcome:
+    from mam.tools.class_trimmer.tool import run_trim_undo
+
+    return run_trim_undo(ctx)
+
+
+def _apply_step(name: str, label: str, run, tool: str, description: str) -> ToolSpec:
+    """A hidden job on the "edit" pool: a person waits for it, so it never queues behind
+    transcriptions or a batch."""
+    return ToolSpec(name, label, "edit", run, description, hidden=True, applies=tool)
 
 
 def _scan(ctx: JobContext) -> ToolOutcome:
@@ -74,6 +103,12 @@ def _renamer(ctx: JobContext) -> ToolOutcome:
     from mam.tools.renamer.tool import run_renamer
 
     return run_renamer(ctx)
+
+
+def _mp3_maker(ctx: JobContext) -> ToolOutcome:
+    from mam.tools.mp3_maker.tool import run_mp3_maker
+
+    return run_mp3_maker(ctx)
 
 
 def _kirtan_splitter(ctx: JobContext) -> ToolOutcome:
@@ -100,6 +135,12 @@ def _content_discoverer(ctx: JobContext) -> ToolOutcome:
     return run_content_discoverer(ctx)
 
 
+def _class_trimmer(ctx: JobContext) -> ToolOutcome:
+    from mam.tools.class_trimmer.tool import run_class_trimmer
+
+    return run_class_trimmer(ctx)
+
+
 TOOLS: dict[str, ToolSpec] = {
     "renamer": ToolSpec(
         "renamer",
@@ -107,6 +148,16 @@ TOOLS: dict[str, ToolSpec] = {
         "io",
         _renamer,
         "Find the date, WHAT and WHERE, rename and copy to processed-files",
+    ),
+    # Makes the MP3 of a recording that only exists as a WAV; any other file passes straight
+    # through, so it does not change a file's status.
+    "mp3-maker": ToolSpec(
+        "mp3-maker",
+        "Convert to MP3",
+        "cpu",
+        _mp3_maker,
+        "Make the distributable MP3 (320 kbps) of a recording that only exists as a WAV",
+        sets_status=False,
     ),
     "kirtan-splitter": ToolSpec(
         "kirtan-splitter",
@@ -139,6 +190,34 @@ TOOLS: dict[str, ToolSpec] = {
         "io",
         _content_discoverer,
         "Write the themes, a title and the YouTube description from the transcript",
+    ),
+    "class-trimmer": ToolSpec(
+        "class-trimmer",
+        "Class trimmer",
+        "ml",  # it listens to the opening again with the transcription model
+        _class_trimmer,
+        "Trim the class to the editing standard (ambience, mantra, repeats)",
+    ),
+    "kirtan-split-approval": _apply_step(
+        "kirtan-split-approval",
+        "Kirtan splitter",
+        _split_approval,
+        "kirtan-splitter",
+        "Cut an approved split",
+    ),
+    "class-trim-approval": _apply_step(
+        "class-trim-approval",
+        "Class trimmer",
+        _trim_approval,
+        "class-trimmer",
+        "Trim a class as approved and raise the audience",
+    ),
+    "class-trim-undo": _apply_step(
+        "class-trim-undo",
+        "Class trimmer",
+        _trim_undo,
+        "class-trimmer",
+        "Put the untrimmed copy back",
     ),
     "scan": ToolSpec(
         "scan",

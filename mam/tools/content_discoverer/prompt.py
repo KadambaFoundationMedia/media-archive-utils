@@ -9,7 +9,7 @@ from typing import Any
 
 from mam.helpers.transcriber import Transcript
 
-PROMPT_VERSION = "content-7"
+PROMPT_VERSION = "content-9"
 SHORTEN_VERSION = "shorten-3"
 
 SYSTEM = """\
@@ -17,8 +17,9 @@ You describe recordings of Kadamba Kanana Swami, an ISKCON guru, for the Kadamba
 archive and YouTube channel. You get the transcript of one recording (a class, lecture, seminar \
 or festival address), usually with the verse of scripture it discusses. The transcript was made \
 by speech recognition: Sanskrit names may be misspelled, and some lines may be repeated or \
-invented. Rely on what is said repeatedly and clearly, and never invent teachings, stories, \
-quotes or names that are not in the transcript.
+invented. [unclear] marks words that could not be made out: never guess what was said there, \
+and never write [unclear] in your answer. Rely on what is said repeatedly and clearly, and \
+never invent teachings, stories, quotes or names that are not in the transcript.
 
 First work out what the recording is really about: where most of its time goes. A class often \
 spends little time on the verse and most of it on a discussion, questions or a debate with the \
@@ -45,9 +46,11 @@ generic, and built around one of the topics where possible. In Title Case: capit
 on the first and last word and on every noun, verb, adjective and adverb, but not on articles, \
 conjunctions or prepositions ("Humility and the Art of Listening"). \
 It must be correct, natural English that says something true: use idiomatic word pairings \
-that a native speaker would use ("inflated ego", "puffed up with pride"; never "swollen ego", \
-because an ego is not swollen), and check that each verb can really take its subject. No \
-verse numbers, no place, no date, no quotation marks, no colon.
+that a native speaker would use ("puffed up with pride"), and check that each verb can really \
+take its subject. Words the speaker actually used are kept as spoken: a phrase of theirs such \
+as "swollen ego" stays "swollen ego" in the title, the topics and the description, never \
+swapped for a more usual one. No verse numbers, no place, no date, no quotation marks, no \
+colon.
 
 "description": a YouTube description in 2 to 3 paragraphs separated by a blank line, \
 interesting and captivating, that follows the topics. Somewhere in the description, in \

@@ -121,6 +121,10 @@
       </div>
     </div>
     <div class="card mb-3">
+      <div class="card-header">Class trimmer</div>
+      <div class="card-body pt-0">{{ option_rows(option_groups['Class trimmer']) }}</div>
+    </div>
+    <div class="card mb-3">
       <div class="card-header">Content discoverer</div>
       <div class="card-body pt-0">{{ option_rows(option_groups['Content discoverer']) }}</div>
     </div>
@@ -147,6 +151,8 @@
             </form>
             <div class="text-body-secondary">Places, categories, travel schedule and media rows are cached and refreshed every 10 minutes. Refresh now after adding a place or category in Baserow.</div>
           </dd>
+          <dt class="col-5">Duplicate rows</dt>
+          <dd class="col-7"><a class="btn btn-sm btn-outline-secondary" href="/duplicates"><i class="fa-solid fa-clone me-1"></i>Find duplicates</a></dd>
           <dt class="col-5">Place → country</dt>
           <dd class="col-7">
             {% if not places.ready %}<span class="text-body-secondary">Loading the Baserow data…</span>

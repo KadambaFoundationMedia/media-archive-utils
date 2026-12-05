@@ -10,6 +10,7 @@
           <div class="col-sm-6">
             <label class="form-label" for="split_at">Kirtan ends (hh:mm:ss.mmm){{ tip("Everything before this is the kirtan; this moment and after is the class. Drag the edge in the waveform, use the nudge buttons, or type the time.") }}</label>
             <input class="form-control font-monospace" id="split_at" name="split_at" value="{{ split_text }}" placeholder="00:28:13.048" x-model="cutText" @change="typed()">
+            <div class="text-danger small" x-show="cutProblem" x-text="cutProblem" x-cloak></div>
             {% if class_text %}<div class="form-text">The speech starts at {{ class_text }}.</div>{% endif %}
           </div>
           <div class="col-sm-6">

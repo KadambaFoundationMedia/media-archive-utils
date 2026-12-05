@@ -213,3 +213,19 @@ def test_reset_deletes_only_the_media_rows_the_portal_created(worked, settings, 
     assert [row for _, row in maintenance.created_rows(settings)] == [11, 12]
     result = reset(ResetOptions(baserow_rows=True), settings)
     assert undone == [live] and result.baserow_deleted == 1 and result.baserow_gone == 1
+
+
+@pytest.mark.parametrize(
+    "processed, caches",
+    [(False, False), (True, False), (False, True)],
+    ids=["records-only", "with-copies", "with-caches"],
+)
+def test_reset_clears_the_trimmer_work_with_what_it_belongs_to(worked, settings, processed, caches):
+    kept = settings.work_dir / "class-trimmer"
+    (kept / "heard").mkdir(parents=True)
+    (kept / "2-abc-untrimmed.mp3").write_bytes(b"x")
+    (kept / "heard" / "abc.json").write_text("{}")
+    reset(ResetOptions(processed_files=processed, caches=caches), settings)
+    # an untrimmed copy goes with the trimmed copies; what was heard is a cache
+    assert (kept / "2-abc-untrimmed.mp3").exists() is not processed
+    assert (kept / "heard" / "abc.json").exists() is not caches

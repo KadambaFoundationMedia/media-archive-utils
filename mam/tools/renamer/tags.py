@@ -115,11 +115,32 @@ def country_for(data: dict[str, Any], country_options: dict[str, str]) -> str | 
     return country_options.get(cc) or country_name(cc)
 
 
+def _content_matches_extension(path: Path, ext: str) -> bool:
+    """False when the file's first bytes show another format than its extension says.
+
+    A WAV recording named `.mp3` must not get an ID3 tag: mutagen would put the tag in front of
+    the RIFF data and the file could no longer be decoded (seen on a 1 GB recorder file).
+    """
+    with path.open("rb") as handle:
+        head = handle.read(12)
+    if ext == "mp3":
+        return head[:3] == b"ID3" or (len(head) > 1 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0)
+    if ext == "m4a":
+        return head[4:8] == b"ftyp"
+    if ext == "wma":
+        return head[:4] == bytes.fromhex("3026b275")
+    return True
+
+
 def write_tags(path: Path, tags: dict[str, str]) -> None:
     """Write `tags` to the file; fields missing from `tags` are removed."""
     ext = path.suffix.lower().lstrip(".")
     if ext not in FORMATS:
         raise MamError(f"Tags are not written to .{ext} files")
+    if not _content_matches_extension(path, ext):
+        raise MamError(
+            f"the content is not a real .{ext} file (wrong extension), so it is not tagged"
+        )
     assert_writable(path)
     if ext == "mp3":
         _write_mp3(path, tags)
