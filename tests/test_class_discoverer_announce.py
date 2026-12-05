@@ -1,13 +1,13 @@
 import pytest
 
 from mam.helpers.transcriber import Segment, Transcript
+from mam.helpers.vedabase import VerseRef
 from mam.tools.class_discoverer.announce import (
     bare_numbers,
     best_announcement,
     find_announcements,
     read_window,
 )
-from mam.helpers.vedabase import VerseRef
 from mam.tools.class_discoverer.numbers import parse_number, tokenize
 
 

@@ -6,9 +6,8 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
-
+- Class discoverer, Sanskrit speech helper (new): chanted verses and prayers are heard with a model made for Sanskrit (Su-śrotā) instead of a second Whisper hearing as Hindi. Many more verses are recognised, the opening prayers and mantras that Whisper garbled or dropped are written in proper spelling, and Sanskrit only confirms a verse near its announcement. Needs the model of about 138 MB, downloaded once (`uv run mam sanskrit-model`, or on first use).
 - Class discoverer: a verse the speaker only gives as numbers ("Ok, six five") is found and checked on vedabase.io, and a filename verse that is neither announced nor heard in the recording now goes to review instead of being kept.
-
 - Media manager: Reset on the Settings page runs in the background (deleting many Baserow rows took minutes with the page loading). The Reset block shows the step and a progress bar, and every page shows "Reset: <step> (n%)" in the status banner; the outcome is shown in the block when it ends. Refusals (jobs running, writes switch off) still show at once, and no job can be queued during a reset.
 - Class discoverer: chanted Sanskrit only confirms a verse when heard near the announcement, so a chance resemblance later in the class cannot rename a file.
 - Class discoverer: the chanted verse is listened to a second time as Hindi, which hears Sanskrit far better; it confirms more verses, and the lines of a confirmed verse are written in the transcript with vedabase.io's spelling instead of the garbled text (adds about 1 to 2 minutes per class). A re-run that needs no review closes the older review.
