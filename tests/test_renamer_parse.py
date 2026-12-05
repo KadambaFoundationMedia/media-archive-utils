@@ -140,3 +140,18 @@ def test_speakers_and_noise_come_from_the_options(reference):
     custom = NameParser(reference, other_speakers="ABC", noise_words="foo")
     assert custom.other_speakers == {"ABC"}
     assert custom.noise == {"foo"}
+
+
+@pytest.mark.parametrize("ending", ["_edited", "_Edited", "_edited-2", "_unedited"])
+def test_an_edit_marker_after_the_place_is_not_the_place(parser, ending):
+    parsed = parser.parse(f"2011-08-20_KKS_BG-8-19-Sundayfeast_Oslo{ending}")
+    assert [p.display for p in parsed.places] == ["Oslo"]
+    assert parsed.unknown_place is None
+    assert parsed.where_raw == "Oslo"
+    assert parsed.what_words == ["Sundayfeast"]
+
+
+def test_an_edit_marker_without_a_place_is_dropped(parser):
+    parsed = parser.parse("2011-08-20_KKS_BG-8-19_edited")
+    assert parsed.verse.code == "BG-8-19"
+    assert parsed.what_words == [] and parsed.where_raw is None and parsed.unknown_place is None

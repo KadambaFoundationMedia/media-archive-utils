@@ -142,7 +142,7 @@ class Settings(BaseSettings):
     # Class discoverer, Advanced: words that count like chapter / text in other languages
     words_chapter: str = ""
     words_verse: str = ""
-    noise_words: str = "hh,his,holiness,mp3,wav,stereo,jet,clean,copy,unedited"
+    noise_words: str = "hh,his,holiness,mp3,wav,stereo,jet,clean,copy,edited,unedited"
 
     operator_name: str = Field(default_factory=getpass.getuser)
 
