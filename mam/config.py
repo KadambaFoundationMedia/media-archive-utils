@@ -87,7 +87,7 @@ class Settings(BaseSettings):
     poor_audio_unclear_percent: float = 5.0
     poor_audio_stretches: int = 2
 
-    # Vedabase (robots.txt asks for a 10 s crawl delay, Edwin chose 3 s on 2026-12-05; verse pages are cached for good)
+    # Vedabase (robots.txt asks 10 s; Edwin chose 3 s on 2026-12-05; pages are cached)
     vedabase_url: str = "https://vedabase.io"
     vedabase_delay_s: float = 3.0
 
