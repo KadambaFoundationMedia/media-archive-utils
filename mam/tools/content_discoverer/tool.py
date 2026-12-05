@@ -162,7 +162,12 @@ def shorten_title(session: Session, provider: Any, title: str, usage: dict[str, 
     """Ask the model for a shorter version of a title that does not fit a filename (cached). The
     original is kept when the answer is no better: it then goes to review as before."""
     cached = cached_reply(session, provider, P.SHORTEN_VERSION, P.SHORTEN_SYSTEM, title)
-    reply = cached or provider.complete(P.SHORTEN_SYSTEM, title, max_tokens=100)
+    try:
+        # The limit counts the model's thinking too: 100 tokens cut the answer off (2026-12-05)
+        reply = cached or provider.complete(P.SHORTEN_SYSTEM, title, max_tokens=2000)
+    except LLMError as exc:
+        log.warning("Shortening the title failed (%s); the title goes to review as it is", exc)
+        return title
     short = reply.text.strip().splitlines()[0].strip().strip("\"'“”") if reply.text.strip() else ""
     if not short or not title_fits(short):
         return title
@@ -171,6 +176,34 @@ def shorten_title(session: Session, provider: Any, title: str, usage: dict[str, 
         session.commit()
     usage["shortened_from"] = title
     return short
+
+
+def chunk_notes(session: Session, settings: Settings, text: str) -> tuple[str | None, int, int]:
+    """Notes on each part of a long transcript (decided 2026-12-05: a model never gets a whole
+    long recording in one go). A transcript that fits in one part is sent as it is: (None, 0, 0).
+    Returns the notes, and the tokens in and out of the parts that were not cached."""
+    chunks = P.split_chunks(text)
+    if len(chunks) < 2:
+        return None, 0, 0
+    provider = get_provider(settings)
+    start_counting(session)
+    tokens_in = tokens_out = 0
+    notes: list[str] = []
+    try:
+        for i, chunk in enumerate(chunks, 1):
+            report(f"Reading part {i} of {len(chunks)}", 0.1 + 0.2 * i / len(chunks))
+            user = P.notes_prompt(chunk, i, len(chunks))
+            reply = cached_reply(session, provider, P.NOTES_VERSION, P.NOTES_SYSTEM, user)
+            if reply is None:
+                reply = provider.complete(P.NOTES_SYSTEM, user, max_tokens=MAX_ANSWER_TOKENS)
+                store_reply(session, P.NOTES_VERSION, P.NOTES_SYSTEM, user, reply)
+                session.commit()
+                tokens_in += reply.input_tokens or 0
+                tokens_out += reply.output_tokens or 0
+            notes.append(f"Part {i} of {len(chunks)}:\n{reply.text.strip()}")
+    finally:
+        count_billed(session, provider)
+    return "\n\n".join(notes), tokens_in, tokens_out
 
 
 def ask(
@@ -359,8 +392,11 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
     facts = recording_facts(record, ref)
     glossary = G.load(settings.sanskrit_glossary_path)
     broad_list = [w.strip() for w in settings.content_broad_themes.split(",") if w.strip()]
+    ctx.session.commit()
+    notes, notes_in, notes_out = chunk_notes(session, settings, text)
     user = P.build_user_prompt(
         transcript_text=text,
+        notes=notes,
         verse=verse,
         category=category,
         what=what,
@@ -372,6 +408,15 @@ def run_content_discoverer(ctx: JobContext) -> ToolOutcome:
     ctx.session.commit()  # the model takes a while; do not hold the database
     report("Asking the model", 0.3)
     content, usage = ask(session, settings, P.SYSTEM, user, facts=facts)
+    if notes_in or notes_out:  # the parts read first were billed too
+        usage["input_tokens"] = (usage.get("input_tokens") or 0) + notes_in
+        usage["output_tokens"] = (usage.get("output_tokens") or 0) + notes_out
+        usage["parts"] = len(P.split_chunks(text))
+        usage["cost_usd"] = round(
+            (usage.get("cost_usd") or 0)
+            + (cost_usd(settings, {"input_tokens": notes_in, "output_tokens": notes_out}) or 0),
+            4,
+        )
     report("Checking the answer", 0.9)
 
     new_what, name_note = plan_name(what, category, content.title_words, ref)

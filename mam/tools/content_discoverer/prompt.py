@@ -11,6 +11,8 @@ from mam.helpers.transcriber import Transcript
 
 PROMPT_VERSION = "content-9"
 SHORTEN_VERSION = "shorten-3"
+NOTES_VERSION = "notes-1"
+CHUNK_WORDS = 5000  # about 25 minutes of speech; a longer transcript is read part by part
 
 SYSTEM = """\
 You describe recordings of Kadamba Kanana Swami, an ISKCON guru, for the Kadamba Foundation's \
@@ -67,6 +69,16 @@ mention that it was machine transcribed. Refer to the speaker as Kadamba Kanana 
 Spell Sanskrit and Bengali names and terms exactly as in the list of glossary spellings you \
 are given, and in the same way as the transcript spells them; never add or drop letters such as \
 "h" ("Caitanya", not "Chaitanya").\
+"""
+
+NOTES_SYSTEM = """\
+You read one part of the transcript of a recording of Kadamba Kanana Swami, an ISKCON guru. The \
+transcript was made by speech recognition: Sanskrit names may be misspelled and some lines may be \
+repeated or invented; [unclear] marks words that could not be made out, never guess what was \
+said there. Write notes on this part for someone who has not read it: what is discussed, in \
+order, with the main points, stories, examples and quotations, and how much of the time goes to \
+each (a discussion with the listeners counts). Plain text, about 200 to 400 words, no headings, \
+spell names as in the transcript.\
 """
 
 SHORTEN_SYSTEM = """\
@@ -144,6 +156,7 @@ def build_user_prompt(
     facts: dict[str, str] | None = None,
     broad: list[str] | None = None,
     terms: list[str] | None = None,
+    notes: str | None = None,
 ) -> str:
     parts: list[str] = []
     meta = []
@@ -177,8 +190,36 @@ def build_user_prompt(
         parts.append("\n".join(text))
     else:
         parts.append("No verse was identified for this recording.")
-    parts.append("Transcript:\n" + transcript_text)
+    if notes:
+        parts.append(
+            "The recording is long, so you get notes on each part, in order, instead of the "
+            "transcript:\n\n" + notes
+        )
+    else:
+        parts.append("Transcript:\n" + transcript_text)
     return "\n\n".join(parts)
+
+
+def split_chunks(text: str, max_words: int = CHUNK_WORDS) -> list[str]:
+    """The transcript in parts of at most `max_words` words, cut between paragraphs (one
+    paragraph is one minute of speech). A text that fits is one part."""
+    chunks: list[str] = []
+    current: list[str] = []
+    count = 0
+    for para in text.split("\n\n"):
+        words = len(para.split())
+        if current and count + words > max_words:
+            chunks.append("\n\n".join(current))
+            current, count = [], 0
+        current.append(para)
+        count += words
+    if current:
+        chunks.append("\n\n".join(current))
+    return chunks
+
+
+def notes_prompt(chunk: str, index: int, total: int) -> str:
+    return f"This is part {index} of {total} of the transcript.\n\nTranscript:\n{chunk}"
 
 
 def excerpt(text: str, words: int) -> str:
