@@ -17,6 +17,7 @@ from mam.helpers.transcriber.backends import cpp_segments
 from mam.helpers.vedabase import VedabaseClient, VerseRef, parse_verse_page
 from mam.manager.tools import JobContext
 from mam.tools.class_discoverer import tool as discoverer
+from mam.tools.class_discoverer.announce import find_announcements
 from mam.tools.class_discoverer.match import match_translation
 from tests.conftest import FIXTURES, make_tone
 
@@ -616,3 +617,37 @@ def test_decide_sends_a_verse_found_only_by_its_chanting_to_review():
     # the same verse as the filename needs no review
     same = discoverer.decide({"found": FOUND | {"by_chant": True}, "file": "BG-2-51"})
     assert same["action"] == "keep"
+
+
+# ------------------------------------------------------- an announced verse range
+def test_decide_keeps_a_filename_with_the_first_verse_of_an_announced_range():
+    """The range is not added to the filename (decided 2026-12-05)."""
+    found = {**FOUND, "what": "BG-14-22-25", "tag": "14.22-25"}
+    assert discoverer.decide({"found": found, "file": "BG-14-22"})["action"] == "keep"
+
+
+@pytest.mark.parametrize(
+    ("said", "what"),
+    [
+        # the BG 14.22-25 class (2013-07-02) as Whisper wrote it
+        ("So, we are reading from the Bhagavad Gita as it is from the 14th chapter, entitled "
+         "The Three Modes of Material Nature, text 22 to 25.", "BG-14-22-25"),
+        ("Srimad Bhagavatam, 3rd canto, 1st chapter, text 21", "SB-3-1-21"),
+        ("Bhagavad-gita, 2nd chapter, verse 51", "BG-2-51"),
+    ],
+)  # fmt: skip
+def test_a_chapter_said_as_a_digit_ordinal_is_read(said, what):
+    transcript = Transcript([Segment(7.0, 20.0, said, "en")], "en", "t", "1", "tiny", None, "cpu")
+    assert find_announcements(transcript)[0].ref.what == what
+
+
+def test_a_combined_verse_is_checked_on_its_first_verse(monkeypatch):
+    """vedabase.io has one page for texts explained together (BG 14.22-25): the last verse of
+    the range has no page of its own."""
+    client = mock_client(monkeypatch, [])
+    text = page("bg-2-51").translation
+    transcript = Transcript([Segment(30.0, 60.0, text, "en")], "en", "t", "1", "tiny", None, "cpu")
+    exists, match, note = discoverer._confirm(client, VerseRef.from_what("BG-2-51-99"), transcript)
+    assert exists and match.confirmed and note == ""
+    exists, _, note = discoverer._confirm(client, VerseRef.from_what("BG-2-99-100"), transcript)
+    assert not exists and "BG 2.99" in note

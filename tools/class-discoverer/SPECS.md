@@ -27,6 +27,7 @@ All recordings are from ISKCON temples, (the International Society for Krishna c
   - On Windows use whisper.cpp `whisper-cli` with the GGML large-v3-turbo model (see @ARCHITECTURE.md)
   - Reuse the shared transcript when the kirtan-splitter already transcribed this content (cached by content hash)
 - The audio-optimizer is only used here for the whole-recording gain. Audience-question gain is done by the class-trimmer.
+- The announcement is also read when the chapter or canto is a digit ordinal ("the 14th chapter, ... text 22 to 25"). The first verse of an announced range must exist on vedabase.io; the last may have no page of its own, because texts explained together share one (BG 14.22-25). A filename with the first verse of an announced range is the same verse and stays as it is (decided 2026-12-05)
 - When the transcript shows a different verse than the filename: a confirmed announced verse corrects a filename verse that is not heard; otherwise keep the filename and flag the file for review (see @SPEC.md)
 - Use common phrases to determine timestamps @docs/references/recording-common-phrases.md
 - See @docs/references/verse-structure.md for the default verse structure

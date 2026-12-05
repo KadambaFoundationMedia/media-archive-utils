@@ -8,6 +8,9 @@ breaks stored data or commands raises the major number. Each entry names the com
 ## [Unreleased]
 
 - Audio optimizer: when the encoded result peaks above -1 dBTP (the MP3 encoder can push a pure gain over it), the recording is encoded again from the source with the peak limiter, instead of keeping a result that fails its own check.
+- Class discoverer: a range of verses explained together (BG 14.22-25) was rejected as "BG 14.25 is not on vedabase.io"; the first verse of a range must exist, the last may share its page.
+- Class discoverer: a chapter said as "the 14th chapter" is read, so "reading from the Bhagavad-gita ... the 14th chapter ..., text 22 to 25" is found as BG 14.22-25 (it was not seen as an announcement at all).
+- Command line (`mam <tool> <file>`): only the jobs of the given files are run. A run beside a working media manager took over its queue and ran its jobs a second time, so they failed. A file the media manager still has a job for is refused.
 - Class discoverer: the loudness step writes its temporary file under a name of its own, so two jobs on one recording no longer delete each other's file ("No such file or directory ... .gain.mp3").
 - Media manager: the CPU, GPU, memory and temperature bars in the top bar are off by default. The Settings option *Show CPU, GPU and memory in the top bar* (General) turns them on; while off they are hidden, the page does not ask for them and nothing is measured for them.
 - Renamer: `_edited` (the mark of an audio-edited recording) is dropped from names instead of being read as a new place, so `..._BG-8-19-Sundayfeast_Sydney_edited` gives the place Sydney. A dropped word at the end of a name (`_unedited`, `_clean`) is never taken as the place.
