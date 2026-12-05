@@ -129,6 +129,22 @@ def verse_context(client: VedabaseClient, ref: VerseRef | None) -> dict[str, Any
     }
 
 
+def place_aliases(place: str | None) -> list[str]:
+    """Other spellings of the place from the Baserow place_country Aliases (best effort)."""
+    if not place:
+        return []
+    try:
+        from mam.tools.renamer.knowledge import get_reference
+
+        ref = get_reference()
+        target = ref.find_place(place)
+        if target is None:
+            return []
+        return [k for k, v in ref.places.items() if v.name == target.name]
+    except Exception:  # noqa: BLE001 - aliases only make the check more lenient
+        return []
+
+
 def recording_facts(record: m.MediaFile, ref: VerseRef | None) -> dict[str, str]:
     """Date, place and scripture of the recording, for the description's first sentence."""
     proposal = (record.meta or {}).get("proposal") or {}
@@ -140,6 +156,9 @@ def recording_facts(record: m.MediaFile, ref: VerseRef | None) -> dict[str, str]
     place = P.place_text(proposal.get("place_name") or proposal.get("place"), proposal.get("cc"))
     if place:
         facts["place"] = place
+        aliases = place_aliases(proposal.get("place_name") or proposal.get("place"))
+        if aliases:
+            facts["place_aliases"] = "|".join(aliases)
     if ref is not None:
         facts["scripture"] = f"{P.SCRIPTURES.get(ref.book, ref.book)} {ref.tag}"
     return facts
@@ -218,7 +237,9 @@ def ask(
     provider = get_provider(settings)
     glossary = G.load(settings.sanskrit_glossary_path)
     broad = broad_set(settings.content_broad_themes)
-    check_facts = {k: v for k, v in (facts or {}).items() if k in ("place", "year")}
+    check_facts = {
+        k: v for k, v in (facts or {}).items() if k in ("place", "year", "place_aliases")
+    }
     if check_facts.get("place"):
         check_facts["place"] = check_facts["place"].split(",")[0].strip()
     usage: dict[str, Any] = {"model": provider.model, "cached": False}

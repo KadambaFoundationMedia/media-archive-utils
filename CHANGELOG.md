@@ -7,6 +7,9 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+### Content discoverer
+- The place check accepts spelling variants and diacritics (`Vṛndāvana` for `Vrindavan`) and the place's Baserow aliases, so such descriptions no longer go to review.
+
 - Audio optimizer: when the encoded result peaks above -1 dBTP (the MP3 encoder can push a pure gain over it), the recording is encoded again from the source with the peak limiter, instead of keeping a result that fails its own check.
 - Class discoverer: a range of verses explained together (BG 14.22-25) was rejected as "BG 14.25 is not on vedabase.io"; the first verse of a range must exist, the last may share its page.
 - Class discoverer: a chapter said as "the 14th chapter" is read, so "reading from the Bhagavad-gita ... the 14th chapter ..., text 22 to 25" is found as BG 14.22-25 (it was not seen as an announcement at all).
