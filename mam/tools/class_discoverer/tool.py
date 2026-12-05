@@ -59,7 +59,7 @@ from mam.tools.class_discoverer.match import (
     VerseMatch,
     match_translation,
 )
-from mam.tools.class_discoverer.search import find_verse
+from mam.tools.class_discoverer.search import find_verse, find_verse_by_chant
 
 log = logging.getLogger(__name__)
 TOOL = "class-discoverer"
@@ -228,6 +228,25 @@ def discover(
             log.warning("The Sanskrit could not be heard: %s", exc)
             data["chant_problem"] = str(exc)
     data["sanskrit_heard"] = heard
+    if best is None and heard is not None:
+        # nothing said or numbered: the verse chanted tells which verse it is
+        chanted = find_verse_by_chant(
+            heard,
+            cached_verses(file_ref.book if file_ref is not None else prefix[0]),
+            file_ref.book if file_ref is not None else prefix[0],
+            prefix[1] if file_ref is None else (),
+        )
+        if chanted is not None:
+            best = Announcement(
+                chanted.ref.book,
+                chanted.ref,
+                {"by_chant": True, "share": round(chanted.share, 3)},
+                chanted.start,
+                "The Sanskrit of this verse is chanted in the recording",
+            )
+            votes = Counter({chanted.ref.what: 1})
+            bare_tried = True  # only counts when vedabase.io confirms it below
+            data["announcements"] = [best.to_dict()] + data["announcements"]
     if best is not None and best.ref is not None:
         heard_times = votes[best.ref.what]
         exists, match, note = _confirm(client, best.ref, transcript, best.start, heard)

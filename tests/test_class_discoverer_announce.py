@@ -225,3 +225,29 @@ def test_search_ignores_the_maha_mantra_and_narrows_by_prefix():
     assert find_verse(t, verses).ref.what == "SB-3-1-21"
     assert find_verse(t, verses, "SB", (3,)).ref.what == "SB-3-1-21"
     assert find_verse(t, verses, "SB", (4,)) is None
+
+
+def test_find_verse_by_chant():
+    from mam.helpers.vedabase import Verse
+    from mam.tools.class_discoverer.chant import Heard, Stream
+    from mam.tools.class_discoverer.match import skeleton
+    from mam.tools.class_discoverer.search import find_verse_by_chant
+
+    one = (
+        "uddhared ātmanātmānaṁ\nnātmānam avasādayet\n"
+        "ātmaiva hy ātmano bandhur\nātmaiva ripur ātmanaḥ"
+    )
+    two = (
+        "tatrātha śuśrāva suhṛd-vinaṣṭiṁ\nvanaṁ yathā veṇuja-vahni-saṁśrayam\n"
+        "snātvā prabhāse tam avāpya sāgaram"
+    )
+    verses = [
+        (VerseRef("BG", (6, 5)), Verse(transliteration=one)),
+        (VerseRef("SB", (3, 1, 21)), Verse(transliteration=two)),
+    ]
+    sounds = skeleton(two)
+    heard = Heard([Stream(sounds, [100.0 + i for i in range(len(sounds))])], [], 0.0)
+    got = find_verse_by_chant(heard, verses)
+    assert got is not None and got.ref.what == "SB-3-1-21" and got.start >= 99
+    assert find_verse_by_chant(heard, verses, "BG") is None
+    assert find_verse_by_chant(Heard([], [], 0.0), verses) is None

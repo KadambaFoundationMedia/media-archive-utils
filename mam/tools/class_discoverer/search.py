@@ -83,3 +83,71 @@ def find_verse(
         return None
     start = next((t for t, grams in per_segment if grams & hit), 0.0)
     return Found(ref, share, start, runner)
+
+
+# ------------------------------------------------------------------ by the chanting
+GRAM = 5  # consonants per sequence in the first pass
+CANDIDATES = 12  # verses the first pass hands to the careful comparison
+FIRST_PASS_SHARE = 0.12
+CHANT_MARGIN = 0.10
+
+
+@dataclass
+class Chanted:
+    ref: VerseRef
+    share: float
+    start: float
+    runner_up: float
+
+
+def _grams(sounds: str) -> set[str]:
+    return {sounds[i : i + GRAM] for i in range(len(sounds) - GRAM + 1)}
+
+
+def find_verse_by_chant(
+    heard,
+    verses: list[tuple[VerseRef, Verse]],
+    book: str | None = None,
+    prefix: tuple[int, ...] = (),
+) -> Chanted | None:
+    """The verse whose Sanskrit is chanted in the first quarter of an hour (decided 2026-12-05,
+    Edwin: find the verse in the Sanskrit as well as the translation). A first pass counts the
+    consonant sequences every verse shares with what the Sanskrit model heard; the best few are
+    then compared line by line (`chant.chant_score`). The best verse must be confirmed by its
+    chanting and clearly beat the next one."""
+    from mam.tools.class_discoverer import chant
+    from mam.tools.class_discoverer.match import skeleton
+
+    streams = [s for s in heard.whole if s.times and s.times[0] <= SEARCH_SECONDS]
+    heard_grams: set[str] = set()
+    for stream in streams:
+        heard_grams |= _grams(stream.sounds)
+    if not heard_grams:
+        return None
+    first: list[tuple[float, VerseRef, Verse]] = []
+    for ref, verse in verses:
+        if book and ref.book != book:
+            continue
+        if prefix and tuple(ref.numbers[: len(prefix)]) != prefix:
+            continue
+        sounds = skeleton(" ".join(chant.verse_lines(verse)))
+        if len(sounds) < chant.MIN_VERSE_SOUNDS:
+            continue
+        grams = _grams(sounds)
+        if grams:
+            first.append((len(grams & heard_grams) / len(grams), ref, verse))
+    first.sort(key=lambda f: f[0], reverse=True)
+    scored = []
+    for share, ref, verse in first[:CANDIDATES]:
+        if share < FIRST_PASS_SHARE:
+            break
+        likeness, at = chant.chant_score(verse, streams)
+        scored.append((likeness, ref, at))
+    scored.sort(key=lambda s: s[0], reverse=True)
+    if not scored or scored[0][0] < chant.CHANT_CONFIRM or scored[0][2] is None:
+        return None
+    likeness, ref, at = scored[0]
+    runner = scored[1][0] if len(scored) > 1 else 0.0
+    if likeness - runner < CHANT_MARGIN:
+        return None
+    return Chanted(ref, likeness, at, runner)
