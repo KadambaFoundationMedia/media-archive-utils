@@ -165,11 +165,33 @@ def check_description(raw: object, problems: list[str]) -> str:
     return "\n\n".join(paragraphs)
 
 
+def _place_key(text: str) -> str:
+    """A place spelling reduced for comparing: no diacritics, no case, `ri` as `r` (Vṛndāvana
+    and Vrindavan both give `vrndavan`), hyphens as spaces."""
+    plain = "".join(
+        c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c)
+    )
+    plain = re.sub(r"[\s\-_.,]+", " ", plain).strip()
+    plain = re.sub(r"ri(?=[^aeiou ]|\b)", "r", plain)
+    return plain.rstrip("aeiou") if len(plain) > 4 else plain
+
+
+def place_mentioned(description: str, place: str, aliases: list[str] | None = None) -> bool:
+    """The description names the place, its aliases or a spelling variant of them, ignoring
+    diacritics (vedabase writes `Vṛndāvana` for `Vrindavan`)."""
+    text = _place_key(description)
+    for name in [place, *(aliases or [])]:
+        key = _place_key(name)
+        if key and key in text:
+            return True
+    return False
+
+
 def check_facts(description: str, facts: dict[str, str], problems: list[str]) -> None:
     """The description names the recording's place and year when they are known."""
-    low = description.lower()
     place = facts.get("place")
-    if place and place.lower() not in low:
+    aliases = [a for a in (facts.get("place_aliases") or "").split("|") if a]
+    if place and not place_mentioned(description, place, aliases):
         problems.append(f"The description does not mention the place ({place})")
     year = facts.get("year")
     if year and year not in description:

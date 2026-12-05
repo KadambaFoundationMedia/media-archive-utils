@@ -824,3 +824,16 @@ def test_a_failed_shortening_does_not_fail_the_job(prepared):
     out_provider.complete = second_fails
     out = run(rid)
     assert out.state != "failed" and 2000 in calls
+
+
+def test_place_check_ignores_diacritics_and_variants():
+    from mam.tools.content_discoverer.validate import check_facts, place_mentioned
+
+    assert place_mentioned("given in Vṛndāvana on 2 July 2013", "Vrindavan")
+    assert place_mentioned("given in Vrndavana", "Vrindavan")
+    assert place_mentioned("a class in Śrī Māyāpura", "Mayapur")
+    assert place_mentioned("a class in Dham", "Vrindavan", ["dham"])
+    assert not place_mentioned("a class in Oslo", "Vrindavan")
+    problems: list[str] = []
+    check_facts("in Vṛndāvana, 2013", {"place": "Vrindavan", "year": "2013"}, problems)
+    assert problems == []
