@@ -607,3 +607,12 @@ def test_a_rerun_that_needs_no_review_closes_the_old_one(prepared):
     with session_scope() as s:
         review = s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer"))
         assert review.outcome == "superseded"
+
+
+def test_decide_sends_a_verse_found_only_by_its_chanting_to_review():
+    got = discoverer.decide({"found": FOUND | {"by_chant": True}, "file": None})
+    assert got["action"] == "review" and not got["sure"]
+    assert "chanted" in got["reasons"][0]
+    # the same verse as the filename needs no review
+    same = discoverer.decide({"found": FOUND | {"by_chant": True}, "file": "BG-2-51"})
+    assert same["action"] == "keep"
