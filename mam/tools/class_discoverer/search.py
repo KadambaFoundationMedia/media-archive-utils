@@ -13,6 +13,7 @@ from mam.tools.class_discoverer.match import CONFIRM_SHARE, N, ngrams, normalize
 
 SEARCH_SECONDS = 900.0  # the translation is read in the first quarter of an hour
 MARGIN = 0.10  # the best verse must beat the next one by this much
+MIN_HITS = 8  # and this many of them must be heard (CC Adi 2.113 passed at 4 of 13 everyday phrases)
 MIN_GRAMS = 6  # a translation with fewer distinctive three-word sequences is too short to tell
 # The maha-mantra is chanted in every class, so a translation that quotes it (CC Antya 9.56)
 # matched ordinary chanting at 56%; these words are left out of the comparison (2026-12-05).
@@ -74,7 +75,7 @@ def find_verse(
         hit = wanted & heard
         scored.append((len(hit) / len(wanted), ref, hit))
     scored.sort(key=lambda s: s[0], reverse=True)
-    if not scored or scored[0][0] < CONFIRM_SHARE:
+    if not scored or scored[0][0] < CONFIRM_SHARE or len(scored[0][2]) < MIN_HITS:
         return None
     share, ref, hit = scored[0]
     runner = scored[1][0] if len(scored) > 1 else 0.0
