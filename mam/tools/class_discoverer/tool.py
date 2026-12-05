@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -42,6 +43,7 @@ from mam.helpers.transcriber import (
 )
 from mam.helpers.transcriber.unclear import marked_transcript
 from mam.helpers.vedabase import VedabaseClient, VerseRef
+from mam.helpers.vedabase.corpus import cached_verses
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer import chant
 from mam.tools.class_discoverer.announce import (
@@ -56,6 +58,7 @@ from mam.tools.class_discoverer.match import (
     VerseMatch,
     match_translation,
 )
+from mam.tools.class_discoverer.search import find_verse
 
 log = logging.getLogger(__name__)
 TOOL = "class-discoverer"
@@ -178,6 +181,22 @@ def discover(
                 data["announcements"] = [a.to_dict() for a in candidates[:10]] + data[
                     "announcements"
                 ]
+    if best is None:
+        # no verse named at all: the translation the speaker reads tells which verse it is
+        # (every verse of the books in the vedabase.io cache is compared; decided 2026-12-05)
+        book = file_ref.book if file_ref is not None else None
+        got = find_verse(transcript, cached_verses(book), book)
+        if got is not None:
+            best = Announcement(
+                got.ref.book,
+                got.ref,
+                {"by_content": True, "share": round(got.share, 3)},
+                got.start,
+                "The translation of this verse is heard in the recording",
+            )
+            votes = Counter({got.ref.what: 1})
+            bare_tried = True  # only counts when vedabase.io confirms it below
+            data["announcements"] = [best.to_dict()] + data["announcements"]
     heard: chant.Heard | None = None
     if listen_sanskrit is not None:
         try:

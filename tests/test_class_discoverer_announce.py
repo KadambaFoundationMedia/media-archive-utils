@@ -172,3 +172,28 @@ def test_bare_numbers_are_read_in_the_filenames_book():
         tr("third canto, first chapter, twenty one"), VerseRef.from_what("SB-3-1-20")
     )
     assert [a.ref.what for a in got] == []
+
+
+def test_find_verse_by_what_is_read():
+    from mam.helpers.vedabase import Verse
+    from mam.tools.class_discoverer.search import find_verse
+
+    verses = [
+        (
+            VerseRef("BG", (6, 5)),
+            Verse(translation="A man must elevate himself by his own mind, not degrade himself."),
+        ),
+        (
+            VerseRef("BG", (14, 6)),
+            Verse(translation="O sinless one, the mode of goodness, being purer than the others."),
+        ),
+    ]
+    t = tr(
+        "Hare Krishna",
+        "Ok, we read: a man must elevate himself by his own mind, not degrade himself.",
+        "Purport",
+        "o sinless one, the mode of goodness, being purer than the others",
+    )
+    got = find_verse(t, verses, "BG")
+    assert got and got.ref.what == "BG-6-5"  # the quotation after 'Purport' does not count
+    assert find_verse(tr("Nothing about a verse here"), verses) is None

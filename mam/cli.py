@@ -102,6 +102,23 @@ def sanskrit_model() -> None:
     console.print(f"Sanskrit speech model ready: {path}")
 
 
+@app.command("vedabase-corpus")
+def vedabase_corpus(book: Annotated[str, typer.Argument()] = "bg") -> None:
+    """Fetch every verse of a book from vedabase.io into the cache (BG: 700 pages, about two
+    hours at one page per 10 seconds; run it again to continue), so a class can be matched to
+    its verse by what is said."""
+    from mam.helpers.vedabase import VedabaseClient
+    from mam.helpers.vedabase.corpus import fetch_book
+
+    _ready_db()
+    found = fetch_book(
+        VedabaseClient(),
+        book,
+        lambda i, n: console.print(f"{i}/{n}", end="\r") if i % 10 == 0 else None,
+    )
+    console.print(f"{found} verse pages of {book.upper()} are in the cache")
+
+
 @app.command()
 def doctor() -> None:
     """Check the environment: binaries, models, .env, local DB and Baserow (read-only)."""
