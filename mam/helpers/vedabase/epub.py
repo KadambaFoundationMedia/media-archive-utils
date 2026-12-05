@@ -34,6 +34,7 @@ HEADING_RE = re.compile(
     r"^\s*(?:(?P<lila>adi|madhya|antya)[.\s-]+)?(?P<nums>\d+(?:\.\d+)+)(?:\s*[-–]\s*(?P<end>\d+))?\s*$",
     re.I,
 )
+LABEL_RE = re.compile(r"^\s*translation\s*[:.\-—]*\s*", re.I)  # the section label
 VOID = {"br", "hr", "img", "meta", "link", "input"}
 
 
@@ -153,7 +154,7 @@ def read_verses(epub: Path, book: str) -> Iterator[tuple[VerseRef, Verse]]:
                 groups = [g for g in "".join(raw["verse"]).split("\n\n") if g.strip()]
                 deva = [g for g in groups if re.search(r"[ऀ-ॿ]", g)]
                 roman = [g for g in groups if g not in deva]
-                translation = _clean(" ".join(raw["translation"]))
+                translation = LABEL_RE.sub("", _clean(" ".join(raw["translation"]))).strip()
                 if not translation:
                     continue
                 yield (
@@ -187,8 +188,12 @@ def import_books(
         with session_scope() as session:
             for ref, verse in read_verses(epub, book):
                 url = base_url.rstrip("/") + ref.path
-                if session.get(m.VedabaseCache, url) is None:
+                row = session.get(m.VedabaseCache, url)
+                if row is None:
                     session.add(m.VedabaseCache(url=url, status=200, data=verse.to_dict()))
+                    stored += 1
+                elif row.status != 200:  # a range has no page of its own: vedabase.io said 404
+                    row.status, row.data = 200, verse.to_dict()
                     stored += 1
         counts[book] += stored
         log.info("%s: %d verses stored", epub.name, stored)

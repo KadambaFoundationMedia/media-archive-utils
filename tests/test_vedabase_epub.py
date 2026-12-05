@@ -10,7 +10,8 @@ PAGE = """<html><body>
 <blockquote class="verse">uddhared ātmanātmānaṁ\\<br/>nātmānam avasādayet</blockquote></div>
 <div class="synonyms-section"><p><em>uddharet</em>-one must deliver;
 <em>ātmanā</em>-by the mind;</p></div>
-<div class="translation-section"><p class="translation-body">A man must elevate himself.</p></div>
+<div class="translation-section">
+<p class="translation-body">TRANSLATION A man must elevate himself.</p></div>
 <div class="purport-section"><p>The word self.</p></div></section></body></html>"""
 
 
@@ -37,3 +38,16 @@ def test_import_books(tmp_path, monkeypatch):
     assert "nātmānam avasādayet" in verse.transliteration
     assert verse.synonyms[0] == ["uddharet", "one must deliver"]
     assert import_books(tmp_path)["BG"] == 0  # already cached
+
+
+def test_not_found_entry_is_replaced(tmp_path):
+    from mam.helpers.local_db import models as m
+    from mam.helpers.local_db.db import session_scope
+
+    with zipfile.ZipFile(tmp_path / "bg.epub", "w") as zf:
+        zf.writestr("EPUB/c.xhtml", PAGE.format(h="6.5"))
+    url = "https://vedabase.io/en/library/bg/6/5/"
+    with session_scope() as s:
+        s.add(m.VedabaseCache(url=url, status=404, data=None))
+    assert import_books(tmp_path)["BG"] == 1
+    assert len(cached_verses("BG")) == 1

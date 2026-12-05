@@ -6,7 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
-- Vedabase helper: new command `uv run mam vedabase-epubs <folder>` reads the verses (Sanskrit, synonyms, translation) of Prabhupada's `bg.epub`, `sb-canto-*.epub` and `cc-*.epub` into the verse cache, so SB and CC verses can be found by what is said without crawling vedabase.io. Verses already cached are kept. The search can be narrowed to a canto or chapter.
+- Vedabase helper: new command `uv run mam vedabase-epubs <folder>` reads the verses (Sanskrit, synonyms, translation) of Prabhupada's `bg.epub`, `sb-canto-*.epub` and `cc-*.epub` into the verse cache, so SB and CC verses can be found by what is said without crawling vedabase.io. Verses already cached are kept; a cached "not found" (a verse range has no page on vedabase.io) is replaced. The search can be narrowed to a canto or chapter.
 - Vedabase helper, Settings: the delay between vedabase.io requests is 3 seconds by default (was 10, the crawl delay vedabase.io's robots.txt asks for) and can be set from 1 second; the Bhagavad-gita download takes about 35 minutes.
 - Class trimmer: a class whose speaker names no book before the verse starts at the numbers said before the chanting (else the chanting); without a heard translation only repetitions within 5 minutes of the chanting are trimmed.
 - Class trimmer: without a heard translation (a Czech translator speaks instead) the repetitions of the verse last at most three times the first chanting, so the purport is no longer cut as "repeated verse" (BG 6.5).
