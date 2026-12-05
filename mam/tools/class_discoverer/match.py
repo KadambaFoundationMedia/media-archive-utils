@@ -81,9 +81,16 @@ def match_sanskrit(verse: Verse, segments: list[tuple[float, str]]) -> tuple[flo
     return best, at
 
 
-def match_translation(verse: Verse, segments: list[tuple[float, str]]) -> VerseMatch:
-    """`segments` is [(start seconds, text)] of the transcript."""
-    sanskrit, sanskrit_at = match_sanskrit(verse, segments)
+def match_translation(
+    verse: Verse,
+    segments: list[tuple[float, str]],
+    near: tuple[float, float] | None = None,
+) -> VerseMatch:
+    """`segments` is [(start seconds, text)] of the transcript. The Sanskrit only counts
+    within `near` (seconds), where the verse is chanted: searched through a whole class,
+    unrelated verses reach the threshold by chance."""
+    chanting = [s for s in segments if near is None or near[0] <= s[0] <= near[1]]
+    sanskrit, sanskrit_at = match_sanskrit(verse, chanting)
     wanted = ngrams(normalize_words(verse.translation))
     if not wanted:
         return VerseMatch(0.0, None, False, sanskrit, sanskrit_at)
