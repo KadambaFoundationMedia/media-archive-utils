@@ -13,8 +13,10 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from mam.config import Settings, get_settings
-from mam.errors import CorruptedMedia, MamError, VedabaseError
+from mam.errors import CorruptedMedia, JobCancelled, MamError, VedabaseError
 from mam.helpers import master as masters
 from mam.helpers.audio_quality import COLUMN as QUALITY_COLUMN
 from mam.helpers.audio_quality import Quality, assess, row_values
@@ -32,6 +34,7 @@ from mam.helpers.local_db.repo import set_status
 from mam.helpers.progress import report
 from mam.helpers.transcriber import (
     Transcript,
+    save_transcript,
     transcribe,
     transcript_file,
     transcript_quality,
@@ -40,6 +43,7 @@ from mam.helpers.transcriber import (
 from mam.helpers.transcriber.unclear import marked_transcript
 from mam.helpers.vedabase import VedabaseClient, VerseRef
 from mam.manager.tools import JobContext, ToolOutcome
+from mam.tools.class_discoverer import chant
 from mam.tools.class_discoverer.announce import (
     Announcement,
     best_announcement,
@@ -47,7 +51,12 @@ from mam.tools.class_discoverer.announce import (
     set_extra_words,
 )
 from mam.tools.class_discoverer.gain import apply_gain
-from mam.tools.class_discoverer.match import VerseMatch, match_translation
+from mam.tools.class_discoverer.match import (
+    SANSKRIT_CONFIRM_SHARE,
+    VerseMatch,
+    match_sanskrit,
+    match_translation,
+)
 
 log = logging.getLogger(__name__)
 TOOL = "class-discoverer"
@@ -108,7 +117,10 @@ def not_a_class(record: m.MediaFile) -> str | None:
 
 # ------------------------------------------------------------------ discovery
 def _confirm(
-    client: VedabaseClient, ref: VerseRef, transcript: Transcript
+    client: VedabaseClient,
+    ref: VerseRef,
+    transcript: Transcript,
+    chanted: list[tuple[float, str]] | None = None,
 ) -> tuple[bool, VerseMatch | None, str]:
     """(page exists, how well the verse's translation was heard, note) for the first and last
     verse of `ref`. A verse that is not on vedabase.io is a mishearing."""
@@ -120,14 +132,29 @@ def _confirm(
         if verse is None:
             return False, None, f"{single.readable} is not on vedabase.io"
         got = match_translation(verse, segments)
+        if chanted:  # the chanting heard again: the better of the two hearings counts
+            share, at = match_sanskrit(verse, chanted)
+            if share > got.sanskrit:
+                got = replace(
+                    got,
+                    sanskrit=share,
+                    sanskrit_at=at,
+                    confirmed=got.confirmed or share >= SANSKRIT_CONFIRM_SHARE,
+                )
         if best is None or got.share > best.share:
             best = got
     assert best is not None
     return True, best, ""
 
 
+Chant = Callable[[float], list[tuple[float, float, str]]]
+
+
 def discover(
-    transcript: Transcript, file_ref: VerseRef | None, client: VedabaseClient
+    transcript: Transcript,
+    file_ref: VerseRef | None,
+    client: VedabaseClient,
+    listen_chant: Chant | None = None,
 ) -> dict[str, Any]:
     """The verse evidence, without side effects on files or the database (but fetching and
     caching the verse pages)."""
@@ -139,9 +166,20 @@ def discover(
         "file": file_ref.what if file_ref else None,
         "quality": transcript_quality(transcript.segments, transcript.fallback),
     }
+    pieces: list[tuple[float, float, str]] = []
+    if listen_chant is not None and (best is not None or file_ref is not None):
+        try:
+            pieces = listen_chant(best.start if best else 0.0)
+        except JobCancelled:
+            raise
+        except MamError as exc:  # the transcript alone still tells most verses
+            log.warning("The chanting could not be heard again: %s", exc)
+            data["chant_problem"] = str(exc)
+    chanted = chant.as_segments(pieces)
+    data["chant_pieces"] = pieces
     if best is not None and best.ref is not None:
         heard_times = votes[best.ref.what]
-        exists, match, note = _confirm(client, best.ref, transcript)
+        exists, match, note = _confirm(client, best.ref, transcript, chanted)
         if not (exists and match and match.confirmed):
             # the speaker may have corrected himself ('chapter 9 ... no, chapter 19'): the last
             # reading is tried first, the first reading is the alternative
@@ -149,7 +187,7 @@ def discover(
                 alt_ref = VerseRef.from_what(alt)
                 if alt_ref is None:
                     continue
-                a_exists, a_match, a_note = _confirm(client, alt_ref, transcript)
+                a_exists, a_match, a_note = _confirm(client, alt_ref, transcript, chanted)
                 if a_exists and a_match and a_match.confirmed:
                     best = replace(best, ref=alt_ref)
                     exists, match, note = a_exists, a_match, a_note
@@ -166,7 +204,7 @@ def discover(
             "confirmed": exists and bool(match and match.confirmed),
         }
     if file_ref is not None:
-        exists, match, note = _confirm(client, file_ref, transcript)
+        exists, match, note = _confirm(client, file_ref, transcript, chanted)
         data["file_match"] = {
             "on_vedabase": exists,
             "match": match.to_dict() if match else None,
@@ -300,6 +338,27 @@ def class_start(announcements: list[dict[str, Any]], found: dict[str, Any] | Non
     return found["time"] if found else None
 
 
+def write_chant(
+    transcript: Transcript,
+    data: dict[str, Any],
+    pieces: list[tuple[float, float, str]],
+    client: VedabaseClient,
+) -> int:
+    """Write the confirmed verse's own lines where its chanting was heard. Only a verse that is
+    confirmed is written: never a guess. Returns the number of pieces written."""
+    found = data.get("found") or {}
+    named = (data.get("file_match") or {}).get("match") or {}
+    if found.get("confirmed"):
+        what = found["what"]
+    elif named.get("confirmed"):
+        what = data["file"]
+    else:
+        return 0
+    verses = VerseRef.from_what(what).verses()  # type: ignore[union-attr]
+    pages = [client.fetch(v) for v in {verses[0], verses[-1]}]
+    return chant.restore(transcript, [p for p in pages if p], pieces)[1]
+
+
 # --------------------------------------------------------------------- the job
 def _prefetch(client: VedabaseClient, ref: VerseRef | None) -> threading.Thread | None:
     """Fetch the filename's verse pages while the transcription runs: the 10 s crawl delay
@@ -426,11 +485,20 @@ def run_class_discoverer(ctx: JobContext) -> ToolOutcome:
     transcribed = time.monotonic()
     if prefetch is not None:
         prefetch.join()
+    listen_chant = None
+    if run_settings.class_chant_listen:
+        listen_chant = partial(chant.hear, audio, sha, settings=run_settings)
     try:
-        data = discover(transcript, file_ref, client)
+        data = discover(transcript, file_ref, client, listen_chant)
+        pieces = data.pop("chant_pieces")
+        written = write_chant(transcript, data, pieces, client)
     except VedabaseError as exc:
         # vedabase.io unreachable: keep the transcript, the job can be retried
         raise MamError(f"The transcript is saved, but {exc}") from exc
+    data["chant_lines"] = written
+    if written:
+        save_transcript(ctx.session, transcript)
+        ctx.session.commit()
     finished = time.monotonic()
     timings = {
         "gain_s": ctx.params.get("gain_s", round(gained - started, 1)),
@@ -493,6 +561,7 @@ def run_class_discoverer(ctx: JobContext) -> ToolOutcome:
         )
         _open_review(ctx.session, record, data, reason, False)
         return ToolOutcome("review", reason, data)
+    _supersede_reviews(ctx.session, record)  # this run needs none: an older one is answered
     if decision["action"] == "name":
         queued = queue_evidence(ctx.session, record, data["found"], languages)
         data["renamer_queued"] = queued
@@ -519,9 +588,7 @@ def _has_what(record: m.MediaFile) -> bool:
     )
 
 
-def _open_review(
-    session: Session, record: m.MediaFile, data: dict[str, Any], reason: str, spot_check: bool
-) -> None:
+def _supersede_reviews(session: Session, record: m.MediaFile) -> None:
     for old in session.scalars(
         select(m.Review).where(
             m.Review.media_file_id == record.id,
@@ -531,6 +598,12 @@ def _open_review(
     ):
         old.outcome = "superseded"
         old.decided_at = datetime.now(UTC)
+
+
+def _open_review(
+    session: Session, record: m.MediaFile, data: dict[str, Any], reason: str, spot_check: bool
+) -> None:
+    _supersede_reviews(session, record)
     found = data.get("found") or {}
     session.add(
         m.Review(

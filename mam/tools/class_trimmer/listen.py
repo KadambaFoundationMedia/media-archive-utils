@@ -328,9 +328,10 @@ def listen(
     wanted: list[tuple[float, float]] | None = None,
     known: dict[tuple[float, float], Piece] | None = None,
     progress: tuple[float, float] | None = None,
+    decode_options: dict[str, Any] | None = None,
 ) -> list[Heard]:
     """Transcribe pieces within `spans` (all, or those touching `wanted`), with mlx-whisper or
-    whisper.cpp."""
+    whisper.cpp. `decode_options` are further options for mlx-whisper."""
     from mam.helpers.transcriber.backends import _cpp_fallback_for, pick_backend
     from mam.helpers.transcriber.mlx_runner import REPAIR_OPTIONS, MlxRunner
 
@@ -345,7 +346,7 @@ def listen(
         runner.start(timeout=max(120.0, timeout))
 
         def hear(index: int, start: float, end: float) -> dict[str, Any]:
-            options = {**REPAIR_OPTIONS, "language": language}
+            options = {**REPAIR_OPTIONS, **(decode_options or {}), "language": language}
             for attempt in (1, 2):
                 try:
                     if runner.proc is None:

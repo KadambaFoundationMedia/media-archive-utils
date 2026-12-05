@@ -80,6 +80,8 @@ class Settings(BaseSettings):
     transcribe_words: bool = False  # word timestamps cost speed; segment timestamps suffice
     # words Whisper was less sure of than this show as [unclear]; 0 turns it off
     transcribe_unclear_below: float = 0.4
+    # listen to the chanted verse again as Hindi (class discoverer)
+    class_chant_listen: bool = True
     # a recording is marked poor audio when this many 5-minute stretches (after the first 10
     # minutes) have more than this percentage of unclear words
     poor_audio_unclear_percent: float = 5.0
