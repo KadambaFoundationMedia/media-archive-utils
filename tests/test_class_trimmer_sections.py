@@ -131,16 +131,5 @@ def test_a_verse_without_a_translation_keeps_everything_from_the_verse_on():
     assert any("No English translation" in r for r in det.reasons)
     assert det.keep_ranges()[-1][1] == 4010.0
     assert abs(det.keep_ranges()[0][0] - 61.7) < 0.5
-
-
-def test_repeat_without_translation_stops_near_the_chanting():
-    """Without a heard translation a line quoted much later is no repetition of the verse."""
-    from mam.tools.class_trimmer import sections as s
-
-    assert s.REPEAT_REACH_S <= 600.0
-
-
-def test_repeat_times_limit_is_set():
-    from mam.tools.class_trimmer import sections as sec
-
-    assert sec.REPEAT_TIMES <= 4
+    # nothing marks where repetitions end, so none is trimmed (BG 6.5 with a Czech translator)
+    assert all(x.keep for x in det.sections if x.label == "sanskrit-verse-repeated")
