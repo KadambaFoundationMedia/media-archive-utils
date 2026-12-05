@@ -138,3 +138,9 @@ def test_repeat_without_translation_stops_near_the_chanting():
     from mam.tools.class_trimmer import sections as s
 
     assert s.REPEAT_REACH_S <= 600.0
+
+
+def test_repeat_times_limit_is_set():
+    from mam.tools.class_trimmer import sections as sec
+
+    assert sec.REPEAT_TIMES <= 4
