@@ -64,3 +64,15 @@ def test_the_chanting_alone_confirms_the_verse():
     got = match_translation(SB_1_19_31, TALK + CHANTED)
     assert got.share < 0.30 and got.sanskrit >= SANSKRIT_CONFIRM_SHARE and got.confirmed
     assert not match_translation(SB_1_9_31, TALK + CHANTED).confirmed
+
+
+def test_sanskrit_far_from_the_announcement_does_not_count():
+    """Chanting 40 minutes after the announcement is another verse that sounds alike."""
+    late = [(t + 2400.0, text) for t, text in CHANTED]
+    anywhere = match_translation(SB_1_19_31, TALK + late)
+    assert anywhere.sanskrit >= SANSKRIT_CONFIRM_SHARE
+    near = match_translation(SB_1_19_31, TALK + late, sanskrit_span=(9.0, 339.0))
+    assert near.sanskrit < SANSKRIT_CONFIRM_SHARE
+    assert not near.confirmed
+    close = match_translation(SB_1_19_31, TALK + CHANTED, sanskrit_span=(9.0, 339.0))
+    assert close.sanskrit >= SANSKRIT_CONFIRM_SHARE

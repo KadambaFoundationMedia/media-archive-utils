@@ -6,6 +6,8 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+
+- Class discoverer: chanted Sanskrit only confirms a verse when heard near the announcement, so a chance resemblance later in the class cannot rename a file.
 - Class discoverer: the chanted verse is listened to a second time as Hindi, which hears Sanskrit far better; it confirms more verses, and the lines of a confirmed verse are written in the transcript with vedabase.io's spelling instead of the garbled text (adds about 1 to 2 minutes per class). A re-run that needs no review closes the older review.
 - Content discoverer: a long class (over about 25 minutes of speech) is read part by part: the model writes notes per part, then the title, themes and description from the notes. A failed title shortening no longer fails the job.
 - Class discoverer: "the third canto, first chapter, text 21" was read as canto 1 (the `first` after `canto` was taken as the canto), so `SB-3-1-21` was flagged against a made-up `SB-1-1-21`; an ordinal before the word is now its number. A verse the speaker announces and vedabase.io confirms (translation or chanted Sanskrit) now corrects a filename whose verse is not heard in the recording, without a review; both heard, or neither, still goes to review.

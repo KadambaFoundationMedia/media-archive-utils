@@ -121,17 +121,20 @@ def _confirm(
     ref: VerseRef,
     transcript: Transcript,
     chanted: list[tuple[float, str]] | None = None,
+    announced_at: float | None = None,
 ) -> tuple[bool, VerseMatch | None, str]:
     """(page exists, how well the verse's translation was heard, note) for the first and last
     verse of `ref`. A verse that is not on vedabase.io is a mishearing."""
     segments = [(s.start, s.text) for s in transcript.segments]
+    # the chanting is near the announcement (or in the opening when none was heard)
+    span = (announced_at - 30.0, announced_at + 300.0) if announced_at is not None else (0.0, 600.0)
     best: VerseMatch | None = None
     verses = ref.verses()
     for single in {verses[0], verses[-1]}:
         verse = client.fetch(single)
         if verse is None:
             return False, None, f"{single.readable} is not on vedabase.io"
-        got = match_translation(verse, segments)
+        got = match_translation(verse, segments, span)
         if chanted:  # the chanting heard again: the better of the two hearings counts
             share, at = match_sanskrit(verse, chanted)
             if share > got.sanskrit:
@@ -179,7 +182,7 @@ def discover(
     data["chant_pieces"] = pieces
     if best is not None and best.ref is not None:
         heard_times = votes[best.ref.what]
-        exists, match, note = _confirm(client, best.ref, transcript, chanted)
+        exists, match, note = _confirm(client, best.ref, transcript, chanted, best.start)
         if not (exists and match and match.confirmed):
             # the speaker may have corrected himself ('chapter 9 ... no, chapter 19'): the last
             # reading is tried first, the first reading is the alternative
@@ -187,7 +190,9 @@ def discover(
                 alt_ref = VerseRef.from_what(alt)
                 if alt_ref is None:
                     continue
-                a_exists, a_match, a_note = _confirm(client, alt_ref, transcript, chanted)
+                a_exists, a_match, a_note = _confirm(
+                    client, alt_ref, transcript, chanted, best.start
+                )
                 if a_exists and a_match and a_match.confirmed:
                     best = replace(best, ref=alt_ref)
                     exists, match, note = a_exists, a_match, a_note
@@ -204,7 +209,8 @@ def discover(
             "confirmed": exists and bool(match and match.confirmed),
         }
     if file_ref is not None:
-        exists, match, note = _confirm(client, file_ref, transcript, chanted)
+        at = best.start if best else None
+        exists, match, note = _confirm(client, file_ref, transcript, chanted, at)
         data["file_match"] = {
             "on_vedabase": exists,
             "match": match.to_dict() if match else None,
