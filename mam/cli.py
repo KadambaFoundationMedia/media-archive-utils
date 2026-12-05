@@ -119,6 +119,17 @@ def vedabase_corpus(book: Annotated[str, typer.Argument()] = "bg") -> None:
     console.print(f"{found} verse pages of {book.upper()} are in the cache")
 
 
+@app.command("vedabase-epubs")
+def vedabase_epubs(folder: Annotated[Path, typer.Argument()]) -> None:
+    """Read the verses of bg.epub, sb-canto-*.epub and cc-*.epub of a folder into the verse
+    cache (no crawling), so a class can be matched to its verse by what is said."""
+    from mam.helpers.vedabase.epub import import_books
+
+    _ready_db()
+    counts = import_books(folder, progress=lambda name, n: console.print(f"{name}: {n}"))
+    console.print(", ".join(f"{book} {n}" for book, n in counts.items()) + " verses stored")
+
+
 @app.command()
 def doctor() -> None:
     """Check the environment: binaries, models, .env, local DB and Baserow (read-only)."""
