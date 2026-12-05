@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from mam.helpers.transcriber import Transcript
@@ -40,6 +40,8 @@ def set_extra_words(chapter: str = "", verse: str = "") -> None:
 
 
 LILA_RE = re.compile(r"\b(adi|madhya|antya)\b")
+# 'the 14th chapter, ... text 22' is read as 'chapter 14, ... text 22'
+ORDINAL_PART_RE = re.compile(r"\b(\d{1,3})(?:st|nd|rd|th)[\s\-]+(chapter|canto|kanto)\b", re.I)
 NOISE = {"number", "no", "the", "is", "it", "its", "of", "in"}
 
 
@@ -118,7 +120,7 @@ def _range_end(tokens: list[str], keyword_pos: int, first: int) -> int | None:
 
 def read_window(book: str, text: str) -> tuple[VerseRef | None, dict[str, Any], str | None]:
     """The verse numbers spoken around a book name: (complete ref, what was heard, issue)."""
-    tokens = tokenize(text)
+    tokens = tokenize(ORDINAL_PART_RE.sub(r"\2 \1", text))
     lower = text.lower()
     heard: dict[str, Any] = {}
     # 'Bhagavad-gita 2.51' / 'SB 3.6.6' written as digits
@@ -257,6 +259,12 @@ def best_announcement(found: list[Announcement]) -> tuple[Announcement | None, C
     if not complete:
         return None, Counter()
     votes: Counter = Counter(a.ref.what for a in complete)  # type: ignore[union-attr]
+    # a range and its first verse are the same verse: their mentions count together, and the
+    # range is what the class is about ('22 to 25', afterwards 'text 22')
+    ranges = [a for a in complete if a.ref.range_end is not None]  # type: ignore[union-attr]
+    for r in {a.ref.what: a.ref for a in ranges}.values():  # type: ignore[union-attr]
+        single = replace(r, range_end=None).what  # type: ignore[type-var]
+        votes[r.what] += votes.pop(single, 0)  # type: ignore[union-attr]
     top = max(votes.values())
     for a in complete:
         if votes[a.ref.what] == top:  # type: ignore[union-attr]
