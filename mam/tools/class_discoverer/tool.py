@@ -236,6 +236,18 @@ def decide(data: dict[str, Any]) -> dict[str, Any]:
                     f"{found['what']} is not ({heard:.0%}). The filename is kept."
                 ],
             }
+        if found["confirmed"] and not file_match.get("confirmed"):
+            # the speaker names the verse and vedabase.io confirms it (translation or chanted
+            # Sanskrit), the filename's verse is not heard: the recording wins (decided
+            # 2026-12-05). A value a person confirmed is still flagged by the Renamer.
+            return {
+                "action": "name",
+                "sure": True,
+                "reasons": [
+                    f"The recording announces {found['what']} and vedabase.io confirms it; "
+                    f"the filename's {file_what} is not heard. The filename is corrected."
+                ],
+            }
         return {
             "action": "review",
             "sure": False,

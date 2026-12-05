@@ -164,8 +164,15 @@ def test_decide_keeps_a_filename_that_agrees():
     assert discoverer.decide({"found": FOUND, "file": "BG-2-51"})["action"] == "keep"
 
 
-def test_decide_flags_a_different_verse():
+def test_decide_corrects_a_filename_verse_that_is_not_heard():
     got = discoverer.decide({"found": FOUND, "file": "BG-2-54"})
+    assert got["action"] == "name" and got["sure"] and "BG-2-54" in got["reasons"][0]
+
+
+def test_decide_flags_a_different_verse_when_both_are_heard():
+    data = {"found": FOUND, "file": "BG-2-54",
+            "file_match": {"match": {"share": 0.5, "confirmed": True}}}  # fmt: skip
+    got = discoverer.decide(data)
     assert got["action"] == "review" and "BG-2-54" in got["reasons"][0]
 
 
@@ -300,8 +307,19 @@ def test_job_keeps_a_filename_that_agrees(prepared):
         assert s.scalar(select(m.Job).where(m.Job.tool == "renamer")) is None
 
 
+def test_job_corrects_a_filename_verse_that_is_not_heard(prepared):
+    rid, _ = prepared(translation_texts(), "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
+    out = run(rid)
+    assert out.state == "done", out.summary
+    with session_scope() as s:
+        job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
+        assert job.params["evidence"]["what"] == "BG-2-51"
+        assert s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer")) is None
+
+
 def test_job_flags_a_different_verse(prepared):
-    rid, copy = prepared(translation_texts(), "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
+    # announced, but its translation is not read: not confirmed, and the filename's is not heard
+    rid, copy = prepared([ANNOUNCE], "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
     out = run(rid)
     assert out.state == "review"
     with session_scope() as s:
@@ -313,20 +331,20 @@ def test_job_flags_a_different_verse(prepared):
 
 
 def test_review_approval_queues_the_renamer(prepared):
-    rid, _ = prepared(translation_texts(), "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
+    rid, _ = prepared([ANNOUNCE], "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
     run(rid)
     with session_scope() as s:
         review = s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer"))
         msg = discoverer.decide_review(
             s, review, action="use_transcript", what=None, operator="tester", note=None
         )
-        assert "BG-2-51" in msg and review.outcome == "approved"
+        assert "BG-2-51" in msg and review.outcome == "edited"  # the filename was recommended
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
         assert job.params["evidence"]["what"] == "BG-2-51"
 
 
 def test_review_rejects_a_typed_non_verse(prepared):
-    rid, _ = prepared(translation_texts(), "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
+    rid, _ = prepared([ANNOUNCE], "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
     run(rid)
     with session_scope() as s:
         review = s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer"))
@@ -393,7 +411,7 @@ def test_review_page_and_approval_through_the_portal(prepared):
 
     from mam.manager.app import create_app
 
-    rid, _ = prepared(translation_texts(), "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
+    rid, _ = prepared([ANNOUNCE], "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
     run(rid)
     with session_scope() as s:
         review_id = s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer")).id
@@ -415,7 +433,7 @@ def test_review_page_and_approval_through_the_portal(prepared):
         )
         assert done.status_code == 303
     with session_scope() as s:
-        assert s.get(m.Review, review_id).outcome == "approved"
+        assert s.get(m.Review, review_id).outcome == "edited"
         assert s.get(m.MediaFile, rid).status == "Queued"  # the Renamer is next
         assert s.scalar(select(m.Job).where(m.Job.tool == "renamer")) is not None
 
