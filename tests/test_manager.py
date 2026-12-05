@@ -1119,8 +1119,8 @@ def test_settings_page_options_autosave(client):
     assert "Random check rate" not in page.text and "Transcription workers" in page.text
     ok = client.post("/settings/option/operator_name", data={"value": "Edwin Test"})
     assert "saved" in ok.text
-    bad = client.post("/settings/option/vedabase_delay_s", data={"value": "3"})
-    assert "At least 10" in bad.text
+    bad = client.post("/settings/option/vedabase_delay_s", data={"value": "0.5"})
+    assert "saved" not in bad.text
     assert "Recorder file name prefixes" in page.text
     assert (
         "saved"

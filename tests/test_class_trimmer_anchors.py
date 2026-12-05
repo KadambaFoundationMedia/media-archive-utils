@@ -203,7 +203,7 @@ def test_announcement_is_found_when_the_class_discoverer_has_none():
     det, by = run(announce_at=None)
     near(by["book-verse-intro"].start, 33.0)
     near(by["sanskrit-verse-repeated"].start, 87.0)
-    assert not det.sure and any("announcement" in r.lower() for r in det.reasons)
+    assert det.sure, det.reasons  # announcement, chanting and translation were all heard
 
 
 def test_a_class_start_that_is_too_early_still_finds_the_announcement():

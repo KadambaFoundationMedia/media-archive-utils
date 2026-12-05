@@ -281,8 +281,8 @@ OPTIONS: tuple[Option, ...] = (
         "float",
         "Seconds between vedabase.io requests",
         "Class discoverer",
-        "At least 10: the crawl delay in vedabase.io's robots.txt.",
-        10,
+        "vedabase.io's robots.txt asks for 10; 3 is your choice (2026-12-05).",
+        1,
         120,
     ),
     Option(

@@ -19,7 +19,7 @@ def test_values_are_checked():
     assert parse_option(OPTION_BY_KEY["transcribe_words"], "on") is True
     assert parse_option(OPTION_BY_KEY["transcribe_languages"], "EN, nl") == "en,nl"
     for key, bad in (
-        ("vedabase_delay_s", "5"),  # never faster than robots.txt allows
+        ("vedabase_delay_s", "0.5"),  # at least one second
         ("workers_cpu", "x"),
         ("transcribe_languages", "english"),
         ("operator_name", " "),
