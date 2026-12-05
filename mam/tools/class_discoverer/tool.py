@@ -11,6 +11,7 @@ Decisions (Edwin, 2026-11-21, see SPEC.md section 4):
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections import Counter
@@ -96,6 +97,24 @@ def filename_verse(record: m.MediaFile) -> VerseRef | None:
     return None
 
 
+PREFIX_RE = re.compile(
+    r"(?<![A-Za-z])(?P<book>BG|SB)[-_. ]*(?P<a>\d{1,2})(?:[-_. ]+(?P<b>\d{1,2}))?(?![\d])"
+)
+
+
+def filename_prefix(record: m.MediaFile) -> tuple[str | None, tuple[int, ...]]:
+    """The book and the first numbers a filename names without a complete verse (`SB 3` is
+    canto 3, `BG 6` chapter 6), to narrow the search by what is said."""
+    proposal = (record.meta or {}).get("proposal") or {}
+    for text in (proposal.get("what"), record.current_name, Path(record.original_path or "").name):
+        found = PREFIX_RE.search(text or "")
+        if found:
+            nums = tuple(int(n) for n in (found.group("a"), found.group("b")) if n)
+            limit = {"BG": 1, "SB": 2}[found.group("book")]
+            return found.group("book"), nums[:limit]
+    return None, ()
+
+
 def source_audio(record: m.MediaFile, *, dry_run: bool) -> Path:
     path = Path(record.processed_path) if record.processed_path else None
     if path is not None and path.exists():
@@ -159,6 +178,7 @@ def discover(
     file_ref: VerseRef | None,
     client: VedabaseClient,
     listen_sanskrit: Listen | None = None,
+    prefix: tuple[str | None, tuple[int, ...]] = (None, ()),
 ) -> dict[str, Any]:
     """The verse evidence, without side effects on files or the database (but fetching and
     caching the verse pages)."""
@@ -184,8 +204,9 @@ def discover(
     if best is None:
         # no verse named at all: the translation the speaker reads tells which verse it is
         # (every verse of the books in the vedabase.io cache is compared; decided 2026-12-05)
-        book = file_ref.book if file_ref is not None else None
-        got = find_verse(transcript, cached_verses(book), book)
+        book = file_ref.book if file_ref is not None else prefix[0]
+        numbers = prefix[1] if file_ref is None else ()
+        got = find_verse(transcript, cached_verses(book), book, numbers)
         if got is not None:
             best = Announcement(
                 got.ref.book,
@@ -537,7 +558,7 @@ def run_class_discoverer(ctx: JobContext) -> ToolOutcome:
     if run_settings.class_sanskrit_listen:
         listen_sanskrit = partial(chant.hear, audio, sha, settings=run_settings)
     try:
-        data = discover(transcript, file_ref, client, listen_sanskrit)
+        data = discover(transcript, file_ref, client, listen_sanskrit, filename_prefix(record))
         heard_sanskrit = data.pop("sanskrit_heard")
         report("Writing the verse and prayers", 0.98)
         written = write_sanskrit(transcript, data, heard_sanskrit, client, run_settings)
