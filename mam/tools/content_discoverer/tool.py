@@ -160,9 +160,14 @@ def cost_usd(settings: Settings, usage: dict[str, Any]) -> float | None:
 
 def shorten_title(session: Session, provider: Any, title: str, usage: dict[str, Any]) -> str:
     """Ask the model for a shorter version of a title that does not fit a filename (cached). The
-    original is kept when the answer is no better: it then goes to review as before."""
+    original is kept when the answer is no better or the request fails: it then goes to review,
+    and the themes and description already written are not lost."""
     cached = cached_reply(session, provider, P.SHORTEN_VERSION, P.SHORTEN_SYSTEM, title)
-    reply = cached or provider.complete(P.SHORTEN_SYSTEM, title, max_tokens=100)
+    try:
+        reply = cached or provider.complete(P.SHORTEN_SYSTEM, title, max_tokens=MAX_ANSWER_TOKENS)
+    except LLMError:
+        log.warning("The title could not be shortened; it is kept for review", exc_info=True)
+        return title
     short = reply.text.strip().splitlines()[0].strip().strip("\"'“”") if reply.text.strip() else ""
     if not short or not title_fits(short):
         return title

@@ -775,3 +775,68 @@ def test_the_prompt_keeps_the_words_the_speaker_used():
     assert "Words the speaker actually used are kept as spoken" in P.SYSTEM
     assert "idiomatic word pairings" in P.SYSTEM and 'never "swollen ego"' not in P.SYSTEM
     assert P.PROMPT_VERSION == "content-9"
+
+
+# ------------------------------------------- answers cut off at max_tokens (2026-12-05)
+LONG_TITLE = {
+    **GOOD,
+    "title": "The proud ego and the thick cloud over Krishna and every humble sincere devotee",
+}
+
+
+class CutOffShortening(FakeProvider):
+    """The first answer works; the request to shorten its title is cut off."""
+
+    def complete(self, system, user, *, max_tokens=None):
+        if system == P.SHORTEN_SYSTEM:
+            self.calls.append(user)
+            self.billed.append((100, 100))
+            raise LLMError("The model's answer was cut off (max_tokens)")
+        return super().complete(system, user)
+
+
+def test_a_failed_title_shortening_does_not_fail_the_job(prepared, monkeypatch):
+    rid, _ = prepared()
+    provider = CutOffShortening((json.dumps(LONG_TITLE),))
+    monkeypatch.setattr(content, "get_provider", lambda settings: provider)
+    out = run(rid)
+    # as for a shortening that is still too long: the original title goes to review
+    assert out.state == "review", out.summary
+    assert len(provider.calls) == 2
+    assert any("too long" in p for p in out.data["problems"])
+
+
+def test_every_request_leaves_the_model_room_to_think(prepared, monkeypatch):
+    """Thinking counts against max_tokens, so a small cap cuts the answer off."""
+    rid, _ = prepared()
+    limits = []
+
+    class Recording(FakeProvider):
+        def complete(self, system, user, *, max_tokens=None):
+            limits.append(max_tokens)
+            return super().complete(system, user)
+
+    provider = Recording((json.dumps(LONG_TITLE), "Cloud Over Krishna"))
+    monkeypatch.setattr(content, "get_provider", lambda settings: provider)
+    assert run(rid).state == "done"
+    assert len(limits) == 2 and all(limit is None or limit >= 16000 for limit in limits)
+
+
+def test_the_claude_provider_allows_16000_tokens_by_default(settings):
+    from types import SimpleNamespace
+
+    from mam.helpers.llm.claude import ClaudeProvider
+
+    seen = {}
+
+    def create(**kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(
+            stop_reason="end_turn",
+            content=[SimpleNamespace(type="text", text="ok")],
+            usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+        )
+
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    ClaudeProvider(get_settings(), client=client).complete("s", "u")
+    assert seen["max_tokens"] == 16000
