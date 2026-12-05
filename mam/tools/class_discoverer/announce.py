@@ -222,3 +222,79 @@ def best_announcement(found: list[Announcement]) -> tuple[Announcement | None, C
         if votes[a.ref.what] == top:  # type: ignore[union-attr]
             return a, votes
     return None, votes
+
+
+# ------------------------------------------------------- numbers without a book
+NUMBERS_WINDOW_S = 900.0  # the verse is named, if at all, at the beginning
+CHAPTERS = {"BG": 18, "SB": 12}  # the highest first number
+VERSES = 200  # no chapter or verse number is higher
+_BETWEEN = {"chapter", "text", "texts", "verse", "verses", "canto", "point", "number", "and"}
+
+
+def _number_runs(text: str) -> list[tuple[int, ...]]:
+    """Numbers said close together: '6.5', 'six, five', 'chapter six verse five'."""
+    tokens = tokenize(text)
+    runs: list[tuple[int, ...]] = []
+    run: list[int] = []
+    i = 0
+    while i < len(tokens):
+        if re.fullmatch(r"\d+(\.\d+)+", tokens[i]):
+            run += [int(n) for n in tokens[i].split(".")]
+            i += 1
+            continue
+        number = parse_number(tokens, i)
+        if number is not None:
+            run.append(number[0])
+            i = number[1]
+            continue
+        if not (run and tokens[i] in _BETWEEN):
+            if run:
+                runs.append(tuple(run))
+            run = []
+        i += 1
+    if run:
+        runs.append(tuple(run))
+    # said twice ('6.5. Okay, six, five') or run together ('six five six five')
+    return [r[: len(r) // 2] if len(r) % 2 == 0 and r[: len(r) // 2] == r[len(r) // 2 :] else r
+            for r in runs]  # fmt: skip
+
+
+def _reading(run: tuple[int, ...], book: str, file_ref: VerseRef | None) -> VerseRef | None:
+    """The verse a run of numbers could mean in a book. What was not said (the canto, the CC
+    lila) is taken from the filename's verse."""
+    same = file_ref if file_ref is not None and file_ref.book == book else None
+    if not run or any(not 1 <= n <= VERSES for n in run):
+        return None
+    if book == "BG":
+        if len(run) == 2 and run[0] <= CHAPTERS["BG"]:
+            return VerseRef("BG", run)
+    elif book == "SB":
+        if len(run) == 3 and run[0] <= CHAPTERS["SB"]:
+            return VerseRef("SB", run)
+        if len(run) == 2 and same is not None:
+            return VerseRef("SB", (same.numbers[0], *run))
+    elif same is not None and len(run) == 2:
+        return VerseRef(book, run, same.lila)
+    return None
+
+
+def number_candidates(
+    transcript: Transcript, file_ref: VerseRef | None, found: list[Announcement], limit: int = 6
+) -> list[tuple[VerseRef, float, str]]:
+    """(verse, seconds, what was said) the numbers near the beginning could mean, when the
+    speaker names no book with them ('Okay, six, five'). Only candidates: vedabase.io and the
+    recording must confirm one. The earliest come first."""
+    books = [file_ref.book] if file_ref else []
+    books += [a.book for a in found if a.start <= NUMBERS_WINDOW_S]
+    books = list(dict.fromkeys(books))
+    out: dict[str, tuple[VerseRef, float, str]] = {}
+    for seg in transcript.segments:
+        if seg.start > NUMBERS_WINDOW_S:
+            break
+        for run in _number_runs(seg.text):
+            for book in books:
+                ref = _reading(run, book, file_ref)
+                if ref is None or (file_ref is not None and ref.same_verse_as(file_ref)):
+                    continue
+                out.setdefault(ref.what, (ref, seg.start, seg.text.strip()[:200]))
+    return list(out.values())[:limit]

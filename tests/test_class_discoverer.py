@@ -183,7 +183,31 @@ def test_decide_flags_an_unconfirmed_verse():
 
 def test_decide_no_verse_heard():
     assert discoverer.decide({"found": None, "file": None})["action"] == "none"
-    assert discoverer.decide({"found": None, "file": "SB-1-2-3"})["action"] == "keep"
+    heard = {"match": {"share": 0.5, "confirmed": True}}
+    named = {"found": None, "file": "SB-1-2-3", "file_match": heard}
+    assert discoverer.decide(named)["action"] == "keep"
+
+
+def test_decide_flags_a_filename_verse_that_cannot_be_heard():
+    unheard = {"match": {"share": 0.0, "sanskrit": 0.46, "confirmed": False}}
+    got = discoverer.decide({"found": None, "file": "BG-14-6", "file_match": unheard})
+    assert got["action"] == "review" and not got["sure"] and "BG-14-6" in got["reasons"][0]
+
+
+def test_bare_numbers_find_the_verse_the_filename_has_wrong(monkeypatch):
+    # no book and no 'reading from': only the numbers, and the filename names another verse
+    said = fake_transcript("Okay, two, fifty-one.", page("bg-2-51").translation)
+    client = mock_client(monkeypatch, [])
+    data = discoverer.discover(said, VerseRef.from_what("BG-2-54"), client)
+    assert data["found"]["what"] == "BG-2-51" and data["found"]["from_numbers"]
+    assert discoverer.decide(data)["action"] == "name"
+    assert discoverer.class_start(data) == said.segments[0].start
+
+
+def test_bare_numbers_alone_confirm_nothing(monkeypatch):
+    said = fake_transcript("Okay, two, fifty-one.", "today we talk about friendship")
+    data = discoverer.discover(said, VerseRef.from_what("BG-2-54"), mock_client(monkeypatch, []))
+    assert data["found"] is None and discoverer.decide(data)["action"] == "review"
 
 
 # ------------------------------------------------------------------ transcriber

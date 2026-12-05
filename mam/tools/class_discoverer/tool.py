@@ -48,10 +48,12 @@ from mam.tools.class_discoverer.announce import (
     Announcement,
     best_announcement,
     find_announcements,
+    number_candidates,
     set_extra_words,
 )
 from mam.tools.class_discoverer.gain import apply_gain
 from mam.tools.class_discoverer.match import (
+    SANSKRIT_CONFIRM_SHARE,
     VerseMatch,
     match_translation,
 )
@@ -133,7 +135,7 @@ def _confirm(
             return False, None, f"{single.readable} is not on vedabase.io"
         got = match_translation(verse, segments, span)
         if heard is not None:  # the Sanskrit model's hearing of the chanting
-            share, at = chant.chant_score(verse, heard.around())
+            share, at = chant.chant_score(verse, heard.around(announced_at))
             if share >= chant.CHANT_CONFIRM or share > got.sanskrit:
                 got = replace(
                     got,
@@ -210,7 +212,26 @@ def discover(
             "match": match.to_dict() if match else None,
             "note": note,
         }
+    if not _confirmed(data):
+        # no confirmed verse yet: the speaker may have given only the numbers ('Okay, six,
+        # five'), or the filename may be wrong. Each reading is tried against the recording
+        for ref, at, said in number_candidates(transcript, file_ref, found):
+            exists, match, note = _confirm(client, ref, transcript, at, heard)
+            if exists and match and match.confirmed:
+                data["found"] = {
+                    "what": ref.what, "tag": ref.tag, "time": at, "excerpt": said, "heard": 1,
+                    "on_vedabase": True, "match": match.to_dict(), "note": "",
+                    "confirmed": True, "from_numbers": True,
+                }  # fmt: skip
+                break
     return data
+
+
+def _confirmed(data: dict[str, Any]) -> bool:
+    """The announced verse or the filename's is confirmed by the recording."""
+    found = data.get("found") or {}
+    named = (data.get("file_match") or {}).get("match") or {}
+    return bool(found.get("confirmed") or named.get("confirmed"))
 
 
 def decide(data: dict[str, Any]) -> dict[str, Any]:
@@ -220,12 +241,21 @@ def decide(data: dict[str, Any]) -> dict[str, Any]:
     if found is None:
         if file_what:
             fm = (data.get("file_match") or {}).get("match") or {}
-            note = (
-                "The filename's verse is heard in the recording."
-                if fm.get("confirmed")
-                else "No verse was announced; the filename's verse is kept (not confirmed)."
-            )
-            return {"action": "keep", "sure": True, "reasons": [note]}
+            if fm.get("confirmed"):
+                note = "The filename's verse is heard in the recording."
+                return {"action": "keep", "sure": True, "reasons": [note]}
+            # a verse in the filename that cannot be heard may well be wrong (BG 14.6 on a
+            # class on BG 6.5): a person looks (decided 2026-12-05)
+            return {
+                "action": "review",
+                "sure": False,
+                "reasons": [
+                    f"The filename's verse {file_what} is not heard in the recording (neither "
+                    f"its Sanskrit ({fm.get('sanskrit', 0):.0%}) nor its translation "
+                    f"({fm.get('share', 0):.0%})), and no other verse could be confirmed. "
+                    "Check which verse the class is on."
+                ],
+            }
         quality = data.get("quality") or {}
         if quality.get("unreliable") and not quality.get("lines"):
             return {
@@ -333,9 +363,14 @@ def took(t: dict[str, float]) -> str:
     )
 
 
-def class_start(announcements: list[dict[str, Any]], found: dict[str, Any] | None) -> float | None:
-    """When the verse was announced: recorded for the class-trimmer, nothing is cut here."""
-    return found["time"] if found else None
+def class_start(data: dict[str, Any]) -> float | None:
+    """When the verse was announced, else when its chanting is first heard: recorded for the
+    class-trimmer, nothing is cut here."""
+    if data["found"]:
+        return data["found"]["time"]
+    named = (data.get("file_match") or {}).get("match") or {}
+    chanted = named.get("confirmed") and named.get("sanskrit", 0) >= SANSKRIT_CONFIRM_SHARE
+    return named.get("sanskrit_at") if chanted else None
 
 
 def write_sanskrit(
@@ -530,7 +565,7 @@ def run_class_discoverer(ctx: JobContext) -> ToolOutcome:
         gain=gain,
         language=transcript.language,
         languages=languages,
-        class_start=class_start(data["announcements"], data["found"]),
+        class_start=class_start(data),
         transcript_cached=cached,
         segments=len(transcript.segments),
         timings=timings,

@@ -28,6 +28,8 @@ WORD_MATCH = 0.70  # a Sanskrit word of the synonyms as Whisper spells it
 SEARCH_S = 30 * 60.0
 ANNOUNCE_BEFORE_S, ANNOUNCE_AFTER_S = 30.0, 180.0
 UNANNOUNCED_S = 15 * 60.0
+NUMBERS_BEFORE_S = 20.0  # 'Okay, six, five' this soon before the chanting
+NUMBERS_WORDS = 10  # ... in a piece this short
 OBLATION_PAUSE_S = 2.0
 OBLATION_LOOKBACK_S = 30.0
 MAHA_WITHIN_S = 8 * 60.0
@@ -330,6 +332,31 @@ def announcement(
             break
         end = max(end, p.end)
     return start, end
+
+
+def chant_without_book(
+    sources: list[Text], verses: list[Verse], hint: float | None
+) -> float | None:
+    """When the verse is first chanted, for a speaker who names no book before it. At least two
+    hearings of its lines, so that a stray look-alike is not taken for the verse."""
+    lo = 0.0 if hint is None else max(0.0, hint - ANNOUNCE_BEFORE_S)
+    hi = UNANNOUNCED_S if hint is None else hint + ANNOUNCE_AFTER_S
+    starts = [c.start for c in find_chants(sources, verses, lo, hi) if len(c.heard) >= 2]
+    return min(starts, default=None)
+
+
+def spoken_numbers(text: Text, chant_start: float) -> tuple[float, float] | None:
+    """(start, end) of the verse numbers said just before the chanting ('Okay, six, five')."""
+    for p in reversed(text.pieces):
+        if p.start >= chant_start - 0.5 or len(p.words) > NUMBERS_WORDS:
+            continue
+        if p.end < chant_start - NUMBERS_BEFORE_S:
+            break
+        tokens = tokenize(p.text)
+        numbers = sum(parse_number(tokens, i) is not None for i in range(len(tokens)))
+        if numbers >= 2 or (numbers and set(normalize_words(p.text)) & _VERSE_WORD):
+            return p.start, min(p.end, chant_start)
+    return None
 
 
 def mantra(text: Text, before: float, reach: float) -> tuple[float, float] | None:

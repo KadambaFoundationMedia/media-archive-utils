@@ -29,6 +29,8 @@ These mark the end of the kirtan in a combined recording (from the kirtan-splitt
 - "First canto, chapter nine" - book and verse introduction (canto, chapter and verse numbers vary)
 - "Bhagavad-gita as it is, chapter" - book and verse introduction
 
+Some classes have none of these: the speaker only says the verse numbers ("Okay, six, five") or starts chanting. The chanted verse then marks the start of the class (decided 2026-12-05).
+
 ## Common phrases sections to trim
 These start sections that are removed when editing (see editing-standard.md):
 - "Om namo bhagavate vasudeva ajam" / "Jaya jaya sri caitanya" - introduction mantra

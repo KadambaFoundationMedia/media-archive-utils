@@ -101,11 +101,10 @@ class Heard:
     verse: list[Stream]  # overlapping windows after the announcement
     start: float = 0.0  # where the announcement is (0 without one)
 
-    def around(self) -> list[Stream]:
-        """What counts as evidence for the announced verse: only what is near it."""
-        lo, hi = span(self.start or None)
-        near = [s for s in self.whole if s.times and lo <= s.times[0] <= hi]
-        return near + self.verse
+    def around(self, announced_at: float | None) -> list[Stream]:
+        """What counts as evidence for a verse named at that time: only what is near it."""
+        lo, hi = span(announced_at)
+        return [s for s in self.everything() if s.times and lo <= s.times[0] <= hi]
 
     def everything(self) -> list[Stream]:
         return self.whole + self.verse
@@ -320,7 +319,7 @@ def verse_lines(verse: Verse) -> list[str]:
 
 def chant_score(verse: Verse, streams: Sequence[Stream]) -> tuple[float, float | None]:
     """(share, seconds): how much of the verse is heard within one minute, each line weighed by
-    its length, and where that minute starts."""
+    its length, and when the first line of it is clearly heard there."""
     lines = verse_lines(verse)
     sizes = [len(skeleton(line)) for line in lines]
     if sum(sizes) < MIN_VERSE_SOUNDS:
@@ -333,7 +332,8 @@ def chant_score(verse: Verse, streams: Sequence[Stream]) -> tuple[float, float |
                  range(len(lines))]  # fmt: skip
         share = sum(h * size for h, size in zip(heard, sizes, strict=True)) / sum(sizes)
         if share > best:
-            best, at = share, anchor
+            clear = [o.start for o in near if o.likeness >= LEAST_LIKENESS]
+            best, at = share, min(clear, default=anchor)
     return best, at
 
 

@@ -130,7 +130,7 @@ def test_an_unconfirmed_verse_is_never_written_but_prayers_are():
 
 def test_chanting_far_from_the_announcement_is_no_evidence():
     late = chant.Heard(streams("verse"), [], start=2000.0)
-    assert chant.chant_score(SB_3_1_21, late.around())[0] == 0.0
+    assert chant.chant_score(SB_3_1_21, late.around(2000.0))[0] == 0.0
     chanted = [(40.0, "tatratha susrava suhrd vinastim vanam yatha venuja vahni samsrayam")]
     assert match_translation(SB_3_1_21, chanted, sanskrit_span=chant.span(None)).sanskrit > 0.3
     assert match_translation(SB_3_1_21, chanted, sanskrit_span=chant.span(2000.0)).sanskrit == 0.0

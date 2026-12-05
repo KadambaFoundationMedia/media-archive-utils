@@ -1,7 +1,13 @@
 import pytest
 
 from mam.helpers.transcriber import Segment, Transcript
-from mam.tools.class_discoverer.announce import best_announcement, find_announcements, read_window
+from mam.helpers.vedabase import VerseRef
+from mam.tools.class_discoverer.announce import (
+    best_announcement,
+    find_announcements,
+    number_candidates,
+    read_window,
+)
 from mam.tools.class_discoverer.numbers import parse_number, tokenize
 
 
@@ -148,3 +154,21 @@ def test_extra_words_for_other_languages():
         assert ref is None
     finally:
         announce.set_extra_words()
+
+
+@pytest.mark.parametrize(
+    "text,file,expected",
+    [
+        ("6.5.", "BG-14-6", ["BG-6-5"]),
+        ("Okay, six, five. Okay, six, five.", "BG-14-6", ["BG-6-5"]),
+        ("Chapter six, verse five", "BG-14-6", ["BG-6-5"]),
+        ("1, 19, 31", "SB-1-1-1", ["SB-1-19-31"]),
+        ("chapter 19, text 31", "SB-1-1-1", ["SB-1-19-31"]),
+        ("In 2008 we had one idea", "BG-14-6", []),
+        ("six, five", None, []),
+    ],
+)
+def test_numbers_without_a_book(text, file, expected):
+    said = Transcript([Segment(100.0, 105.0, text)], "en", "x", "1", "m", None, "x")
+    got = number_candidates(said, VerseRef.from_what(file), [])
+    assert [ref.what for ref, _, _ in got] == expected
