@@ -132,8 +132,8 @@ def test_chanting_far_from_the_announcement_is_no_evidence():
     late = chant.Heard(streams("verse"), [], start=2000.0)
     assert chant.chant_score(SB_3_1_21, late.around())[0] == 0.0
     chanted = [(40.0, "tatratha susrava suhrd vinastim vanam yatha venuja vahni samsrayam")]
-    assert match_translation(SB_3_1_21, chanted, near=(0.0, 900.0)).sanskrit > 0.3
-    assert match_translation(SB_3_1_21, chanted, near=(1900.0, 2600.0)).sanskrit == 0.0
+    assert match_translation(SB_3_1_21, chanted, sanskrit_span=chant.span(None)).sanskrit > 0.3
+    assert match_translation(SB_3_1_21, chanted, sanskrit_span=chant.span(2000.0)).sanskrit == 0.0
 
 
 def test_ctc_decoding_and_front_end():

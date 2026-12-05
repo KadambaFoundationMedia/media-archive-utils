@@ -31,8 +31,9 @@ log = logging.getLogger(__name__)
 # the verse is chanted, and repeated, right after the announcement
 WINDOW_S = 200.0
 WINDOW_LENGTH_S, WINDOW_STEP_S = 6.0, 2.0  # short overlapping windows hear more than pieces do
-BEFORE_S, AFTER_S = 60.0, 600.0  # chanting this far around the announcement counts for the verse
-UNANNOUNCED_S = 900.0
+# only chanting this close to the announcement counts for the verse; without one, the opening
+BEFORE_S, AFTER_S = 30.0, 300.0
+UNANNOUNCED_S = 600.0
 
 # A verse is confirmed by its chanting when this share of its lines (by length) is heard within
 # CHANT_SPAN_S. Measured on eight classes against twelve verse pages (2026-12-05): the right
@@ -67,6 +68,13 @@ def romanize(text: str) -> str:
     return "".join(_SOUNDS.get(c) or ("a" if "ऀ" <= c <= "ॿ" else c) for c in text)
 
 
+def span(announced_at: float | None) -> tuple[float, float]:
+    """(from, to) seconds where the announced verse is chanted."""
+    if announced_at is None:
+        return 0.0, UNANNOUNCED_S
+    return announced_at - BEFORE_S, announced_at + AFTER_S
+
+
 # ------------------------------------------------------------------- listening
 @dataclass
 class Stream:
@@ -95,8 +103,7 @@ class Heard:
 
     def around(self) -> list[Stream]:
         """What counts as evidence for the announced verse: only what is near it."""
-        lo = self.start - BEFORE_S
-        hi = self.start + AFTER_S if self.start else UNANNOUNCED_S
+        lo, hi = span(self.start or None)
         near = [s for s in self.whole if s.times and lo <= s.times[0] <= hi]
         return near + self.verse
 

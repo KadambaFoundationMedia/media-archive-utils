@@ -118,20 +118,20 @@ def _confirm(
     client: VedabaseClient,
     ref: VerseRef,
     transcript: Transcript,
-    near: float = 0.0,
+    announced_at: float | None = None,
     heard: chant.Heard | None = None,
 ) -> tuple[bool, VerseMatch | None, str]:
     """(page exists, how well the verse's translation was heard, note) for the first and last
     verse of `ref`. A verse that is not on vedabase.io is a mishearing."""
     segments = [(s.start, s.text) for s in transcript.segments]
+    span = chant.span(announced_at)  # where the verse is chanted
     best: VerseMatch | None = None
     verses = ref.verses()
     for single in {verses[0], verses[-1]}:
         verse = client.fetch(single)
         if verse is None:
             return False, None, f"{single.readable} is not on vedabase.io"
-        window = (near - chant.BEFORE_S, near + chant.AFTER_S if near else chant.UNANNOUNCED_S)
-        got = match_translation(verse, segments, window)
+        got = match_translation(verse, segments, span)
         if heard is not None:  # the Sanskrit model's hearing of the chanting
             share, at = chant.chant_score(verse, heard.around())
             if share >= chant.CHANT_CONFIRM or share > got.sanskrit:
@@ -166,11 +166,10 @@ def discover(
         "file": file_ref.what if file_ref else None,
         "quality": transcript_quality(transcript.segments, transcript.fallback),
     }
-    near = best.start if best else 0.0
     heard: chant.Heard | None = None
     if listen_sanskrit is not None:
         try:
-            heard = listen_sanskrit(near)
+            heard = listen_sanskrit(best.start if best else 0.0)
         except JobCancelled:
             raise
         except MamError as exc:  # the transcript alone still tells most verses
@@ -179,7 +178,7 @@ def discover(
     data["sanskrit_heard"] = heard
     if best is not None and best.ref is not None:
         heard_times = votes[best.ref.what]
-        exists, match, note = _confirm(client, best.ref, transcript, near, heard)
+        exists, match, note = _confirm(client, best.ref, transcript, best.start, heard)
         if not (exists and match and match.confirmed):
             # the speaker may have corrected himself ('chapter 9 ... no, chapter 19'): the last
             # reading is tried first, the first reading is the alternative
@@ -187,7 +186,7 @@ def discover(
                 alt_ref = VerseRef.from_what(alt)
                 if alt_ref is None:
                     continue
-                a_exists, a_match, a_note = _confirm(client, alt_ref, transcript, near, heard)
+                a_exists, a_match, a_note = _confirm(client, alt_ref, transcript, best.start, heard)
                 if a_exists and a_match and a_match.confirmed:
                     best = replace(best, ref=alt_ref)
                     exists, match, note = a_exists, a_match, a_note
@@ -204,7 +203,8 @@ def discover(
             "confirmed": exists and bool(match and match.confirmed),
         }
     if file_ref is not None:
-        exists, match, note = _confirm(client, file_ref, transcript, near, heard)
+        at = best.start if best else None
+        exists, match, note = _confirm(client, file_ref, transcript, at, heard)
         data["file_match"] = {
             "on_vedabase": exists,
             "match": match.to_dict() if match else None,

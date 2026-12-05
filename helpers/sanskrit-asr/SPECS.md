@@ -10,7 +10,7 @@ Decided 2026-12-05 (Edwin asked for better Sanskrit transcription). Whisper writ
 ## What it is used for (class discoverer, `chant.py`)
 - **Listening:** the whole recording cut at the speaker's pauses, and the 200 s after the verse announcement once more in 6 s windows every 2 s. What was heard is kept in the work folder (`class-discoverer/sanskrit/`), so a re-run listens once. `CLASS_SANSKRIT_LISTEN=false` turns it off.
 - **Nothing the model hears is written itself.** It is compared with known texts, consonant by consonant (edit distance): the verse's lines on vedabase.io and the prayers in `docs/references/sanskrit-prayers.json`.
-- **Confirming a verse:** the share of its lines (weighed by length) heard within one minute, near the announcement (60 s before to 10 minutes after; the first 15 minutes without one). From 0.80 (`CHANT_CONFIRM`) the verse is confirmed.
+- **Confirming a verse:** the share of its lines (weighed by length) heard within one minute, near the announcement (30 s before to 5 minutes after; the first 10 minutes without one). From 0.80 (`CHANT_CONFIRM`) the verse is confirmed.
 - **Writing:** a line is written where it is heard when another line of the same verse or prayer is heard close by, when a long line is heard almost perfectly, or when a one-line mantra is heard well. It replaces what Whisper made of that moment. Verse lines only for a confirmed verse; prayers always.
 
 ## Limits

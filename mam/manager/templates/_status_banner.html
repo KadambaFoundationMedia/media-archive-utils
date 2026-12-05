@@ -2,8 +2,13 @@
    which tool is doing what, whichever way the page was reached. It asks again every second while
    there is work and every 5 s when idle, so it also appears when work is queued elsewhere. #}
 <div id="status-banner" hx-get="/nav/status" hx-swap="outerHTML"
-     hx-trigger="every {{ 1 if activity.running or activity.waiting else 5 }}s">
-  {% if activity.running or activity.waiting %}
+     hx-trigger="every {{ 1 if activity.running or activity.waiting or reset.state == 'running' else 5 }}s">
+  {% if reset.state == "running" %}
+  <div class="alert alert-info d-flex align-items-center gap-2" role="status">
+    <span class="spinner-border spinner-border-sm flex-shrink-0" aria-hidden="true"></span>
+    <div class="fw-semibold">Reset: {{ reset.step }} ({{ reset.percent }}%)</div>
+  </div>
+  {% elif activity.running or activity.waiting %}
   <div class="alert alert-info d-flex align-items-center gap-2" role="status">
     <span class="spinner-border spinner-border-sm flex-shrink-0" aria-hidden="true"></span>
     <span class="flash-stop flex-shrink-0"><button type="button" class="btn-stop" hx-post="/jobs/cancel" hx-swap="none" aria-label="Stop processing" data-bs-toggle="tooltip" data-bs-title="Stop processing"><i class="fa-solid fa-circle-stop"></i></button></span>
