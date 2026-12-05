@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Class discoverer: when no verse is announced, said as numbers or read as a translation, the verse is found by its chanted Sanskrit: the consonants the Sanskrit model heard in the first 15 minutes are compared with every verse in the cache (a quick pass, then line by line), and the verse must be confirmed by its chanting and clearly beat the next one.
 - Class discoverer: the verse search by what is said also needs at least 8 matching three-word sequences, so a few everyday phrases cannot name a verse (CC Adi 2.113 at 4 of 13); `SB 3,1` in a filename narrows the search like `SB 3.1`.
 - Class discoverer: the search for a verse by what is said ignores the maha-mantra words (a translation that quotes the mantra matched ordinary chanting, e.g. CC Antya 9.56 at 56%), needs a translation of some length, and is narrowed by a canto or chapter the filename names without a verse (`SB 3`, `BG 6`).
 - Vedabase helper: new command `uv run mam vedabase-epubs <folder>` reads the verses (Sanskrit, synonyms, translation) of Prabhupada's `bg.epub`, `sb-canto-*.epub` and `cc-*.epub` into the verse cache, so SB and CC verses can be found by what is said without crawling vedabase.io. Verses already cached are kept; a cached "not found" (a verse range has no page on vedabase.io) is replaced. The search can be narrowed to a canto or chapter.
