@@ -40,6 +40,8 @@ def set_extra_words(chapter: str = "", verse: str = "") -> None:
 
 
 LILA_RE = re.compile(r"\b(adi|madhya|antya)\b")
+# 'the 14th chapter, ... text 22' is read as 'chapter 14, ... text 22'
+ORDINAL_PART_RE = re.compile(r"\b(\d{1,3})(?:st|nd|rd|th)[\s\-]+(chapter|canto|kanto)\b", re.I)
 NOISE = {"number", "no", "the", "is", "it", "its", "of", "in"}
 
 
@@ -118,7 +120,7 @@ def _range_end(tokens: list[str], keyword_pos: int, first: int) -> int | None:
 
 def read_window(book: str, text: str) -> tuple[VerseRef | None, dict[str, Any], str | None]:
     """The verse numbers spoken around a book name: (complete ref, what was heard, issue)."""
-    tokens = tokenize(text)
+    tokens = tokenize(ORDINAL_PART_RE.sub(r"\2 \1", text))
     lower = text.lower()
     heard: dict[str, Any] = {}
     # 'Bhagavad-gita 2.51' / 'SB 3.6.6' written as digits

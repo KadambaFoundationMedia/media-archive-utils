@@ -145,14 +145,18 @@ def _confirm(
     heard: chant.Heard | None = None,
 ) -> tuple[bool, VerseMatch | None, str]:
     """(page exists, how well the verse's translation was heard, note) for the first and last
-    verse of `ref`. A verse that is not on vedabase.io is a mishearing."""
+    verse of `ref`. A first verse that is not on vedabase.io is a mishearing; the last verse of
+    a range may have no page of its own, because texts explained together share one page
+    (BG 14.22-25)."""
     segments = [(s.start, s.text) for s in transcript.segments]
     span = chant.span(announced_at)  # where the verse is chanted
     best: VerseMatch | None = None
     verses = ref.verses()
-    for single in {verses[0], verses[-1]}:
+    for single in dict.fromkeys((verses[0], verses[-1])):
         verse = client.fetch(single)
         if verse is None:
+            if single != verses[0]:
+                continue
             return False, None, f"{single.readable} is not on vedabase.io"
         got = match_translation(verse, segments, span)
         if heard is not None:  # the Sanskrit model's hearing of the chanting

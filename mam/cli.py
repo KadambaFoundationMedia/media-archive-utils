@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.table import Table
 
 from mam.config import get_settings
+from mam.errors import MamError
 from mam.logging import setup_logging
 
 app = typer.Typer(help="Media Archive Manager tools and helpers.", no_args_is_help=True)
@@ -343,7 +344,10 @@ def serve(
 
 
 def _run_tool_cli(tool: str, path: Path, dry_run: bool) -> None:
-    """Queue `tool` for a file or folder, run the queue until it is empty, print the results."""
+    """Queue `tool` for a file or folder, run those jobs until done and print the results.
+
+    The media manager may be running on the same database: only the jobs of these files are run
+    here, and a file it still has a job for is refused."""
     import time
 
     from sqlalchemy import func, select
@@ -351,7 +355,7 @@ def _run_tool_cli(tool: str, path: Path, dry_run: bool) -> None:
     from mam.helpers.local_db import models as m
     from mam.helpers.local_db import session_scope
     from mam.helpers.local_db.repo import register_original
-    from mam.manager.queue import JobQueue, enqueue
+    from mam.manager.queue import JobQueue, enqueue, own_jobs
     from mam.manager.scanner import scan_folder
 
     _ready_db()
@@ -368,21 +372,31 @@ def _run_tool_cli(tool: str, path: Path, dry_run: bool) -> None:
         else:
             record = register_original(session, path)
             ids = [record.id] if record else []
+        active = m.Job.state.in_(("queued", "running"))
+        if session.scalar(select(m.Job.id).where(active, own_jobs(set(ids))).limit(1)):
+            raise MamError(
+                "The media manager still has a job queued or running for this file. "
+                "Wait until it is done, or stop it there."
+            )
         jobs = enqueue(session, tool, ids, dry_run=dry_run)
-    queue = JobQueue()
+    if not jobs:
+        console.print("Nothing to do: no job was queued.")
+        return
+    queue = JobQueue(only_files=set(ids))
     queue.start()
     while True:
         with session_scope() as session:
-            left = session.scalar(
-                select(func.count(m.Job.id)).where(m.Job.state.in_(("queued", "running")))
-            )
+            left = session.scalar(select(func.count(m.Job.id)).where(active, own_jobs(set(ids))))
         if not left:
             break
         time.sleep(0.5)
     queue.stop()
     with session_scope() as session:
         rows = session.scalars(
-            select(m.Job).where(m.Job.tool == tool).order_by(m.Job.id.desc()).limit(jobs)
+            select(m.Job)
+            .where(m.Job.tool == tool, own_jobs(set(ids)))
+            .order_by(m.Job.id.desc())
+            .limit(jobs)
         ).all()
         for job in reversed(rows):
             line = job.result["summary"] if job.result else job.error.splitlines()[0]
