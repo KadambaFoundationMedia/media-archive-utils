@@ -467,7 +467,7 @@ def test_discover_tries_the_first_reading_when_the_correction_is_not_confirmed(m
 
     tried = []
 
-    def fake_confirm(client, ref, transcript):
+    def fake_confirm(client, ref, transcript, chanted=None):
         tried.append(ref.what)
         ok = ref.what == "SB-1-9-31"  # only the first reading is really heard
         return True, VerseMatch(0.9 if ok else 0.0, 3.0 if ok else None, ok), ""
@@ -591,3 +591,13 @@ def test_empty_transcript_says_nothing_was_heard_and_a_master_is_skipped():
     assert not out["sure"] and "empty" in out["reasons"][0] and "0%" not in out["reasons"][0]
     assert not_a_class(m.MediaFile(meta={"master_of": 6})) is not None
     assert not_a_class(m.MediaFile(meta={})) is None
+
+
+def test_a_rerun_that_needs_no_review_closes_the_old_one(prepared):
+    rid, _ = prepared(translation_texts(), "2011-01-01_KKS_BG-2-51.mp3", what="BG-2-51")
+    with session_scope() as s:
+        s.add(m.Review(media_file_id=rid, tool="class-discoverer", reason="old", proposal={}))
+    assert run(rid).state == "done"
+    with session_scope() as s:
+        review = s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer"))
+        assert review.outcome == "superseded"
