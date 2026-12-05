@@ -17,7 +17,7 @@ SURE_CONTRAST = 0.2  # speech after the cut is at least this much above the kirt
 SURE_MUSIC_SHARE = 0.8  # a sure kirtan is at least this much music
 SURE_KIRTAN_ONLY_SHARE = 0.9  # a recording with no speech must be this clearly music
 MIN_KIRTAN_S = 90.0  # a shorter lead-in is announcements, not a kirtan
-PLAUSIBLE_KIRTAN_S = (180.0, 2100.0)  # 3 to 35 minutes
+PLAUSIBLE_KIRTAN_S = (180.0, 7200.0)  # 3 minutes to 2 hours; the Settings page sets it
 CLASS_MIN_SPEECH_S = 20.0  # a speech run needs this long to start a class
 MIN_CLASS_S = 180.0  # less speech than this after the music is a spoken ending, not a class
 SPEECH_AT = 0.10  # smoothed speech probability from which a second counts as speech
@@ -281,6 +281,7 @@ def detect(
     silences: list[tuple[float, float]] | None = None,
     mantra: str | None = None,
     sound: Any = None,
+    plausible: tuple[float, float] = PLAUSIBLE_KIRTAN_S,
 ) -> Decision:
     silences = silences or []
     start = lead_in(silences)
@@ -435,7 +436,7 @@ def detect(
         score += 0.15
         reasons.append("The cut is inside a silence.")
     score += 0.10 * max(0.0, min(1.0, (music_share - 0.5) / 0.4))
-    lo, hi = PLAUSIBLE_KIRTAN_S
+    lo, hi = plausible
     if lo <= kirtan_seconds <= hi:
         score += 0.10
     else:

@@ -98,14 +98,17 @@ def analyse(
     info = probe(audio)
     mantra = phrases.RADHA_MADHAVA  # the one kirtan sung in full before a class (2026-11-24)
     settings = settings or get_settings()
+    plausible = (settings.kirtan_min_minutes * 60.0, settings.kirtan_max_minutes * 60.0)
     found = run_analysis(audio, info.duration, settings)
-    decision = detect(found.speech, info.duration, found.silences, mantra, found.sound)
+    decision = detect(found.speech, info.duration, found.silences, mantra, found.sound, plausible)
     if not found.complete:
         if decision.mode == "split" and decision.sure:
             decision.features["analysed_seconds"] = len(found.speech)  # the rest cannot matter
         else:  # not clear-cut: analyse the whole recording, so a review has all the evidence
             found = run_analysis(audio, info.duration, settings, early_stop=False)
-            decision = detect(found.speech, info.duration, found.silences, mantra, found.sound)
+            decision = detect(
+                found.speech, info.duration, found.silences, mantra, found.sound, plausible
+            )
     return decision, info.duration
 
 
