@@ -43,16 +43,22 @@ def _heard(transcript: Transcript) -> tuple[set[tuple[str, ...]], list[tuple[flo
 
 
 def find_verse(
-    transcript: Transcript, verses: list[tuple[VerseRef, Verse]], book: str | None = None
+    transcript: Transcript,
+    verses: list[tuple[VerseRef, Verse]],
+    book: str | None = None,
+    prefix: tuple[int, ...] = (),
 ) -> Found | None:
     """The verse whose translation is heard (at least CONFIRM_SHARE of it, and clearly more
-    than any other verse), or None."""
+    than any other verse), or None. `prefix` narrows the search to the verses that begin with
+    these numbers (the canto, or canto and chapter, a filename names without a verse)."""
     heard, per_segment = _heard(transcript)
     if not heard:
         return None
     scored: list[tuple[float, VerseRef, set]] = []
     for ref, verse in verses:
         if book and ref.book != book:
+            continue
+        if prefix and tuple(ref.numbers[: len(prefix)]) != prefix:
             continue
         wanted = ngrams(normalize_words(verse.translation))
         if not wanted:
