@@ -40,6 +40,9 @@ def test_bar_colors():
 
 
 def test_header_bars_show_what_is_available(client, monkeypatch):
+    from mam.helpers.local_db.app_settings import set_option
+
+    set_option("show_resources", "on")
     monkeypatch.setattr(
         "mam.manager.resources.snapshot",
         lambda: {"cpu": 12.0, "memory": 70.0, "memory_free": 30.0, "gpu": None, "temp": None},
@@ -47,3 +50,12 @@ def test_header_bars_show_what_is_available(client, monkeypatch):
     html = client.get("/nav/resources").text
     assert "CPU" in html and "Memory" in html and "GPU" not in html and "temperature" not in html
     assert "bg-success" in html and "bg-warning" in html
+
+
+def test_header_bars_off_by_default_nothing_measured(client, monkeypatch):
+    def boom():
+        raise AssertionError("must not measure while the bars are off")
+
+    monkeypatch.setattr("mam.manager.resources.snapshot", boom)
+    assert client.get("/nav/resources").text.strip() == ""
+    assert "/nav/resources" not in client.get("/").text

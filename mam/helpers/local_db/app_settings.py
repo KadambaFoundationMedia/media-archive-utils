@@ -419,6 +419,13 @@ OPTIONS: tuple[Option, ...] = (
         "The worker counts below are the most it will use.",
     ),
     Option(
+        "show_resources",
+        "bool",
+        "Show CPU, GPU and memory in the top bar",
+        "General",
+        "Off: the bars are hidden and the page no longer asks for them.",
+    ),
+    Option(
         "workers_ml",
         "int",
         "Transcription workers",

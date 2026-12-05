@@ -7,6 +7,7 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+- Media manager: the CPU, GPU, memory and temperature bars in the top bar are off by default. The Settings option *Show CPU, GPU and memory in the top bar* (General) turns them on; while off they are hidden, the page does not ask for them and nothing is measured for them.
 - Class discoverer: chanted Sanskrit only confirms a verse when heard near the announcement, so a chance resemblance later in the class cannot rename a file.
 - Class discoverer: the chanted verse is listened to a second time as Hindi, which hears Sanskrit far better; it confirms more verses, and the lines of a confirmed verse are written in the transcript with vedabase.io's spelling instead of the garbled text (adds about 1 to 2 minutes per class). A re-run that needs no review closes the older review.
 - Content discoverer: a long class (over about 25 minutes of speech) is read part by part: the model writes notes per part, then the title, themes and description from the notes. A failed title shortening no longer fails the job.

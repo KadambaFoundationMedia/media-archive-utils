@@ -39,8 +39,10 @@
         <li class="nav-item"><a class="nav-link" href="/settings"><i class="fa-solid fa-gear me-1"></i>Settings</a></li>
         <li class="nav-item d-flex align-items-center ms-md-2"><a class="btn btn-primary btn-sm" href="/import"><i class="fa-solid fa-folder-plus me-1"></i>Add media</a></li>
       </ul>
+      {% if show_resources %}
       <div class="navbar-text me-2 py-1 d-flex align-items-center" id="nav-resources"
            hx-get="/nav/resources" hx-trigger="load, every 3s" hx-swap="innerHTML"></div>
+      {% endif %}
       <div class="navbar-text me-3 py-1 small" id="nav-usage"
            hx-get="/nav/usage" hx-trigger="load, every 10s" hx-swap="innerHTML"></div>
       <div class="navbar-text me-3 py-1">{% with switch_id='nav' %}{% include "_baserow_switch.html" %}{% endwith %}</div>

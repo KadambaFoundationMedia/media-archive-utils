@@ -26,3 +26,11 @@ def test_values_are_checked():
     ):
         with pytest.raises(ValueError):
             parse_option(OPTION_BY_KEY[key], bad)
+
+
+def test_show_resources_option_is_off_by_default_and_a_bool():
+    from mam.helpers.local_db.app_settings import OPTION_BY_KEY, option_value
+
+    option = OPTION_BY_KEY["show_resources"]
+    assert option.kind == "bool" and option.group == "General"
+    assert option_value(option) is False

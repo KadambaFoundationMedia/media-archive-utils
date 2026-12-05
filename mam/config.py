@@ -160,6 +160,8 @@ class Settings(BaseSettings):
     workers_io: int = 4
     # CPU and copy workers scale between 1 and the numbers above with the machine's load
     autoscale_workers: bool = True
+    # the CPU, GPU, memory and temperature bars in the header (off: hidden and not measured)
+    show_resources: bool = False
 
     @model_validator(mode="before")
     @classmethod
