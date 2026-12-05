@@ -88,9 +88,16 @@ def test_a_short_kirtan_is_sure_but_a_very_long_one_is_not():
     short = detect(
         profile(150, CLASS_S), 250, [], None, sound(146, 104)
     )  # the SB 3.6.6 sample: 2.5 min
-    long = detect(profile(3000, CLASS_S), 3150, [], None, sound(2996, 154))
+    long = detect(profile(8000, CLASS_S), 8150, [], None, sound(7996, 154))
     assert short.mode == "split" and short.sure
     assert long.mode == "split" and not long.sure
+
+
+def test_a_kirtan_of_an_hour_is_normal_and_the_limit_is_a_setting():
+    hour = detect(profile(3600, CLASS_S), 3750, [], None, sound(3596, 154))
+    assert hour.mode == "split" and hour.sure
+    limited = detect(profile(3600, CLASS_S), 3750, [], None, sound(3596, 154), (180.0, 2100.0))
+    assert limited.mode == "split" and not limited.sure
 
 
 def test_a_small_contrast_is_not_sure():
@@ -285,7 +292,7 @@ def test_almost_no_sound_is_unclear():
 
 def test_unusually_long_kirtan_lowers_the_score():
     normal = detect(profile(450, CLASS_S), 600, [(448, 452)], phrases.RADHA_MADHAVA)
-    long = detect(profile(3000, CLASS_S), 3150, [(2998, 3002)], phrases.RADHA_MADHAVA)
+    long = detect(profile(8000, CLASS_S), 8150, [(7998, 8002)], phrases.RADHA_MADHAVA)
     assert long.score < normal.score
 
 

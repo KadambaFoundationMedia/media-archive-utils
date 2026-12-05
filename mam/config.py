@@ -152,6 +152,9 @@ class Settings(BaseSettings):
     analysis_in_processes: bool = True
     # stop analysing a recording once the class is found (the cut cannot change after that)
     analysis_early_stop: bool = True
+    # the usual length of a kirtan before a class, in minutes: another length is flagged
+    kirtan_min_minutes: int = 3
+    kirtan_max_minutes: int = 120
     workers_io: int = 4
     # CPU and copy workers scale between 1 and the numbers above with the machine's load
     autoscale_workers: bool = True
