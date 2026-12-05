@@ -6,6 +6,7 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+- Content discoverer: a long class (over about 25 minutes of speech) is read part by part: the model writes notes per part, then the title, themes and description from the notes. A failed title shortening no longer fails the job.
 - Class discoverer: "the third canto, first chapter, text 21" was read as canto 1 (the `first` after `canto` was taken as the canto), so `SB-3-1-21` was flagged against a made-up `SB-1-1-21`; an ordinal before the word is now its number. A verse the speaker announces and vedabase.io confirms (translation or chanted Sanskrit) now corrects a filename whose verse is not heard in the recording, without a review; both heard, or neither, still goes to review.
 - Content discoverer: a long class no longer fails with "The model's answer was cut off"; the answer limit is 16000 tokens (thinking counts towards it).
 - Kirtan splitter: the usual length of a kirtan is now two settings, shortest and longest (default 3 and 120 minutes; it was 3 to 35), so long kirtans before a class are no longer sent to review for their length alone.
