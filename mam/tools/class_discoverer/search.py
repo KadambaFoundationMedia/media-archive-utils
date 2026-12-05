@@ -90,6 +90,7 @@ GRAM = 5  # consonants per sequence in the first pass
 CANDIDATES = 12  # verses the first pass hands to the careful comparison
 FIRST_PASS_SHARE = 0.12
 CHANT_MARGIN = 0.10
+CHANT_NO_BOOK = 0.85  # without a book to narrow the search the chanting must be heard this well
 
 
 @dataclass
@@ -118,7 +119,9 @@ def find_verse_by_chant(
     from mam.tools.class_discoverer import chant
     from mam.tools.class_discoverer.match import skeleton
 
+    # the pauses listening and the closer one over the opening, which hears more of the chanting
     streams = [s for s in heard.whole if s.times and s.times[0] <= SEARCH_SECONDS]
+    streams += [s for s in heard.verse if s.times]
     heard_grams: set[str] = set()
     for stream in streams:
         heard_grams |= _grams(stream.sounds)
@@ -144,7 +147,8 @@ def find_verse_by_chant(
         likeness, at = chant.chant_score(verse, streams)
         scored.append((likeness, ref, at))
     scored.sort(key=lambda s: s[0], reverse=True)
-    if not scored or scored[0][0] < chant.CHANT_CONFIRM or scored[0][2] is None:
+    least = chant.CHANT_CONFIRM if book else max(chant.CHANT_CONFIRM, CHANT_NO_BOOK)
+    if not scored or scored[0][0] < least or scored[0][2] is None:
         return None
     likeness, ref, at = scored[0]
     runner = scored[1][0] if len(scored) > 1 else 0.0

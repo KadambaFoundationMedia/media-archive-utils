@@ -275,6 +275,7 @@ def discover(
             "match": match.to_dict() if match else None,
             "note": note,
             "confirmed": exists and bool(match and match.confirmed),
+            "by_chant": bool(best.partial.get("by_chant")),
         }
     if file_ref is not None:
         at = best.start if best else None
@@ -345,6 +346,18 @@ def decide(data: dict[str, Any]) -> dict[str, Any]:
             "action": "keep",
             "sure": True,
             "reasons": [f"The transcript confirms the filename's verse ({found['tag']})."],
+        }
+    if found.get("by_chant"):
+        # nothing was said or numbered: the chanting alone named this verse, which is a
+        # chance for a mistake the person should see before the file is renamed
+        return {
+            "action": "review",
+            "sure": False,
+            "reasons": [
+                f"No verse was announced, but the Sanskrit chanted in the recording matches "
+                f"{found['what']}. Listen to the start of the class and approve the verse if "
+                "it is right."
+            ],
         }
     if file_what:
         file_match = (data.get("file_match") or {}).get("match") or {}

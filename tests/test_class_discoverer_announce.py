@@ -250,4 +250,7 @@ def test_find_verse_by_chant():
     got = find_verse_by_chant(heard, verses)
     assert got is not None and got.ref.what == "SB-3-1-21" and got.start >= 99
     assert find_verse_by_chant(heard, verses, "BG") is None
+    # the closer listening of the opening counts too
+    close = Heard([], [Stream(sounds, [30.0 + i for i in range(len(sounds))])], 0.0)
+    assert find_verse_by_chant(close, verses, "SB").ref.what == "SB-3-1-21"
     assert find_verse_by_chant(Heard([], [], 0.0), verses) is None
