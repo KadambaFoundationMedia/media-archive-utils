@@ -6,6 +6,9 @@ a new tool or feature raises the minor number, a fix raises the patch number, an
 breaks stored data or commands raises the major number. Each entry names the component it touches.
 
 ## [Unreleased]
+
+- Media manager: the CPU, GPU, memory and temperature bars in the top bar are off by default. The Settings option *Show CPU, GPU and memory in the top bar* (General) turns them on; while off they are hidden, the page does not ask for them and nothing is measured for them.
+- Renamer: `_edited` (the mark of an audio-edited recording) is dropped from names instead of being read as a new place, so `..._BG-8-19-Sundayfeast_Sydney_edited` gives the place Sydney. A dropped word at the end of a name (`_unedited`, `_clean`) is never taken as the place.
 - Class discoverer: the second close listening also runs when the likely verse is heard less than a minute before the end of the first 200 s, because the verse runs past them (SB 3.6.6).
 - Class discoverer: when the first pass of the chant search hears a likely verse (60%) later than the first 200 s, the Sanskrit is listened to closely once more at that moment, so verses chanted late (SB 1.19.31, SB 3.6.6) are found too.
 - Class discoverer: the search by chanted Sanskrit also uses the closer listening of the opening (files 02 and 04 are found at 92% and 87%), asks for 85% when the filename names no book, and a verse found only by its chanting goes to review instead of renaming the file.

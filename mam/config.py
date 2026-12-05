@@ -142,7 +142,7 @@ class Settings(BaseSettings):
     # Class discoverer, Advanced: words that count like chapter / text in other languages
     words_chapter: str = ""
     words_verse: str = ""
-    noise_words: str = "hh,his,holiness,mp3,wav,stereo,jet,clean,copy,unedited"
+    noise_words: str = "hh,his,holiness,mp3,wav,stereo,jet,clean,copy,edited,unedited"
 
     operator_name: str = Field(default_factory=getpass.getuser)
 
@@ -160,6 +160,8 @@ class Settings(BaseSettings):
     workers_io: int = 4
     # CPU and copy workers scale between 1 and the numbers above with the machine's load
     autoscale_workers: bool = True
+    # the CPU, GPU, memory and temperature bars in the header (off: hidden and not measured)
+    show_resources: bool = False
 
     @model_validator(mode="before")
     @classmethod
