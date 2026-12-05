@@ -48,7 +48,7 @@ class ClaudeProvider:
             self._client = anthropic.Anthropic(api_key=key, timeout=self._settings.llm_timeout_s)
         return self._client
 
-    def complete(self, system: str, user: str, *, max_tokens: int = 16000) -> LLMReply:
+    def complete(self, system: str, user: str, *, max_tokens: int = 4000) -> LLMReply:
         import anthropic
 
         try:

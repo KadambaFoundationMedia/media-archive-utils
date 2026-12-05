@@ -79,9 +79,9 @@ def test_no_verse_trims_only_ambience_and_mantra():
     assert det.sections[0].end == 19.5
 
 
-def test_verse_not_announced_is_unsure():
+def test_a_verse_the_class_discoverer_did_not_note_is_found_here():
     det = detect_sections(golden_like(), 4010.0, verses=[VERSE], announce_at=None)
-    assert not det.sure
+    assert det.sure, det.reasons
 
 
 def test_remap_segments_moves_to_new_timeline():
@@ -101,3 +101,35 @@ def test_the_opening_mantra_as_whisper_spells_it(heard):
 
 def test_the_oblation_is_not_the_opening_mantra():
     assert not phrases.is_intro_mantra("tasmai sri gurave namah")
+
+
+def without_announcement(numbers: str | None):
+    """The speaker names no book: only the numbers (or nothing) before the chanting."""
+    segs = [s for s in golden_like() if "canto" not in s.text]
+    if numbers:
+        segs.insert(1, seg(62.0, 65.0, numbers))
+    return segs
+
+
+@pytest.mark.parametrize("numbers", ["Okay, one, thirty-one.", None])
+def test_the_chanting_shows_the_start_when_no_book_is_named(numbers):
+    det = detect_sections(without_announcement(numbers), 4010.0, verses=[VERSE], announce_at=None)
+    assert det.found["sanskrit-verse"] and det.found["translation"]
+    assert det.found["book-verse-intro"] == bool(numbers)
+    assert det.sure == bool(numbers), det.reasons
+    assert not any("announcement" in r for r in det.reasons)
+    kept = det.keep_ranges()[0][0]
+    assert abs(kept - (61.7 if numbers else 69.7)) < 0.5
+    assert not validate(det.sections, 4010.0)
+
+
+def test_a_verse_without_a_translation_keeps_everything_from_the_verse_on():
+    segs = [s for s in without_announcement("Okay, one, thirty-one.") if "beings" not in s.text]
+    segs = [s for s in segs if "Maitreya" not in s.text]
+    det = detect_sections(segs, 4010.0, verses=[VERSE], announce_at=None)
+    assert not det.sure and not det.found["translation"]
+    assert any("No English translation" in r for r in det.reasons)
+    assert det.keep_ranges()[-1][1] == 4010.0
+    assert abs(det.keep_ranges()[0][0] - 61.7) < 0.5
+    # nothing marks where repetitions end, so none is trimmed (BG 6.5 with a Czech translator)
+    assert all(x.keep for x in det.sections if x.label == "sanskrit-verse-repeated")

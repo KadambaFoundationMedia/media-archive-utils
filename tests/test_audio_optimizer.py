@@ -81,6 +81,39 @@ def test_normalize_uses_limiting_when_peaks_are_too_high(settings):
     assert result.after.true_peak <= TARGET_TP
 
 
+@pytest.mark.parametrize(
+    "before_peak, peaks, filters",
+    [
+        # the encoder pushes a pure gain over the ceiling: encoded again with the limiter
+        (1.2, [-0.6, -2.0], ["linear", "limit=0.7943"]),
+        # still over with the limiter: its ceiling goes down by the excess and a little more
+        (5.0, [-0.6, -1.4], ["limit=0.7943", "limit=0.7413"]),
+    ],
+)
+def test_normalize_encodes_again_when_the_result_peaks_over_the_ceiling(
+    tone, settings, monkeypatch, before_peak, peaks, filters
+):
+    from mam.helpers.audio_optimizer import loudness
+
+    used: list[str] = []
+    measured = [
+        loudness.Loudness(level, peak, 3.0, -28.0)
+        for level, peak in zip((-18.4, -18.1), peaks, strict=True)
+    ]
+    monkeypatch.setattr(loudness, "measure", lambda *a, **k: measured.pop(0))
+    monkeypatch.setattr(loudness, "_encode", lambda src, dst, f, *a: used.append(f))
+    result = loudness.normalize_whole(
+        tone,
+        settings.media_processed_files_path / "p.mp3",
+        before=loudness.Loudness(-15.1, before_peak, 3.0, -25.0),
+        dry_run=False,
+    )
+    assert [("linear" if "alimiter" not in f else f.split("alimiter=")[1][:12]) for f in used] == (
+        filters
+    )
+    assert result.mode == "dynamic" and result.qa_passed
+
+
 def test_normalize_refuses_to_write_into_originals(tone, settings):
     with pytest.raises(ReadOnlyViolation):
         normalize_whole(tone, settings.media_sample_files_path / "x.mp3", dry_run=False)

@@ -27,15 +27,17 @@ All recordings are from ISKCON temples, (the International Society for Krishna c
   - On Windows use whisper.cpp `whisper-cli` with the GGML large-v3-turbo model (see @ARCHITECTURE.md)
   - Reuse the shared transcript when the kirtan-splitter already transcribed this content (cached by content hash)
 - The audio-optimizer is only used here for the whole-recording gain. Audience-question gain is done by the class-trimmer.
-- When the transcript shows a different verse than the filename, keep the filename and flag the file for review (see @SPEC.md)
+- The announcement is also read when the chapter or canto is a digit ordinal ("the 14th chapter, ... text 22 to 25"). The first verse of an announced range must exist on vedabase.io; the last may have no page of its own, because texts explained together share one (BG 14.22-25). A filename with the first verse of an announced range is the same verse and stays as it is (decided 2026-12-05)
+- When the transcript shows a different verse than the filename: a confirmed announced verse corrects a filename verse that is not heard; otherwise keep the filename and flag the file for review (see @SPEC.md)
 - Use common phrases to determine timestamps @docs/references/recording-common-phrases.md
 - See @docs/references/verse-structure.md for the default verse structure
 - See @docs/references/editing-standard.md for insights into the recording and editing standards
 - Use @docs/references/sanskrit-glossary.json for sanskrit terms and matching words during transcription
+- Chanted verses and prayers are heard with a Sanskrit speech model, and the lines of a confirmed verse and of known prayers are written in the transcript (helpers/sanskrit-asr/SPECS.md, see @SPEC.md section 4, decided 2026-12-05)
 - Never present a guess as what was said: words Whisper was not sure of are written as `[unclear]` in the transcript file (see @SPEC.md section 5, decided 2026-12-01)
 
 ## Evidence and confidence
-- The filename always takes precedence over other evidence
+- The filename takes precedence over other evidence, except when the speaker announces another verse that vedabase.io confirms and the filename's verse is not heard (decided 2026-12-05, see @SPEC.md section 4)
 - The transcription can help confirm or enrich evidence and increase confidence
 
 ## Example file

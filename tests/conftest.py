@@ -39,6 +39,7 @@ def settings(tmp_path, monkeypatch):
         "BASEROW_TRAVEL_SCHEDULE_TABLE_ID": "2",
         "BASEROW_CATEGORY_TERMS_TABLE_ID": "3",
         "OPERATOR_NAME": "tester",
+        "CLASS_SANSKRIT_LISTEN": "false",  # no speech model in the tests
         "RENAMER_FLAG_NO_WHAT": "true",  # the review fixtures rely on a name with no WHAT
     }
     for key, value in env.items():

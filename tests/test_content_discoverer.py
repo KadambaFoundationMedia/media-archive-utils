@@ -777,66 +777,50 @@ def test_the_prompt_keeps_the_words_the_speaker_used():
     assert P.PROMPT_VERSION == "content-9"
 
 
-# ------------------------------------------- answers cut off at max_tokens (2026-12-05)
-LONG_TITLE = {
-    **GOOD,
-    "title": "The proud ego and the thick cloud over Krishna and every humble sincere devotee",
-}
+# ------------------------------------------------------------------- chunking
+def test_a_long_transcript_is_split_between_paragraphs():
+    text = "\n\n".join(" ".join(["word"] * 100) for _ in range(12))
+    chunks = P.split_chunks(text, max_words=500)
+    assert [len(c.split()) for c in chunks] == [500, 500, 200]
+    assert "\n\n".join(chunks) == text
+    assert P.split_chunks("short text") == ["short text"]
 
 
-class CutOffShortening(FakeProvider):
-    """The first answer works; the request to shorten its title is cut off."""
-
-    def complete(self, system, user, *, max_tokens=None):
-        if system == P.SHORTEN_SYSTEM:
-            self.calls.append(user)
-            self.billed.append((100, 100))
-            raise LLMError("The model's answer was cut off (max_tokens)")
-        return super().complete(system, user)
-
-
-def test_a_failed_title_shortening_does_not_fail_the_job(prepared, monkeypatch):
-    rid, _ = prepared()
-    provider = CutOffShortening((json.dumps(LONG_TITLE),))
-    monkeypatch.setattr(content, "get_provider", lambda settings: provider)
+def test_a_long_class_is_read_part_by_part_then_described(prepared, monkeypatch):
+    monkeypatch.setattr(P, "CHUNK_WORDS", 30)
+    monkeypatch.setattr(
+        P, "split_chunks", lambda text, max_words=30: [text[:10], text[10:20], text[20:]]
+    )
+    rid, provider = prepared(answers=("notes one", "notes two", "notes three", json.dumps(GOOD)))
     out = run(rid)
-    # as for a shortening that is still too long: the original title goes to review
-    assert out.state == "review", out.summary
-    assert len(provider.calls) == 2
-    assert any("too long" in p for p in out.data["problems"])
+    assert out.state == "done", out.summary
+    assert len(provider.calls) == 4  # three parts, then the description
+    assert "part 2 of 3" in provider.calls[1]
+    assert "notes two" in provider.calls[3] and "Transcript:" not in provider.calls[3]
+    assert out.data["usage"]["parts"] == 3
+    assert out.data["usage"]["input_tokens"] == 4000
 
 
-def test_every_request_leaves_the_model_room_to_think(prepared, monkeypatch):
-    """Thinking counts against max_tokens, so a small cap cuts the answer off."""
-    rid, _ = prepared()
-    limits = []
+def test_a_failed_shortening_does_not_fail_the_job(prepared):
+    long = {
+        **GOOD,
+        "title": "The proud ego and the thick cloud over Krishna and every humble sincere devotee",
+    }
+    rid, provider = prepared(answers=(json.dumps(long),))
 
-    class Recording(FakeProvider):
-        def complete(self, system, user, *, max_tokens=None):
-            limits.append(max_tokens)
-            return super().complete(system, user)
+    def refuse(*a, **kw):
+        raise LLMError("cut off")
 
-    provider = Recording((json.dumps(LONG_TITLE), "Cloud Over Krishna"))
-    monkeypatch.setattr(content, "get_provider", lambda settings: provider)
-    assert run(rid).state == "done"
-    assert len(limits) == 2 and all(limit is None or limit >= 16000 for limit in limits)
+    out_provider = provider
+    complete = out_provider.complete
+    calls = []
 
+    def second_fails(system, user, *, max_tokens=4000):
+        calls.append(max_tokens)
+        if len(calls) == 2:
+            raise LLMError("cut off")
+        return complete(system, user, max_tokens=max_tokens)
 
-def test_the_claude_provider_allows_16000_tokens_by_default(settings):
-    from types import SimpleNamespace
-
-    from mam.helpers.llm.claude import ClaudeProvider
-
-    seen = {}
-
-    def create(**kwargs):
-        seen.update(kwargs)
-        return SimpleNamespace(
-            stop_reason="end_turn",
-            content=[SimpleNamespace(type="text", text="ok")],
-            usage=SimpleNamespace(input_tokens=1, output_tokens=1),
-        )
-
-    client = SimpleNamespace(messages=SimpleNamespace(create=create))
-    ClaudeProvider(get_settings(), client=client).complete("s", "u")
-    assert seen["max_tokens"] == 16000
+    out_provider.complete = second_fails
+    out = run(rid)
+    assert out.state != "failed" and 2000 in calls

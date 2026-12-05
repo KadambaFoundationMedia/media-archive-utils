@@ -74,6 +74,7 @@ Built in two steps (decided 2026-11-30). Step one trims the sections above; the 
 - The finding rules and the second listening are described in SPEC.md section 4; the code is `anchors.py` (rules), `listen.py` (short pieces cut at pauses) and `sections.py` (assembly).
 - Tuning data: reviewed times only, in `tests/fixtures/golden.yaml` (`class_trimmer`, `class_trimmer_ending`). Transcripts and audio are private and never committed.
 - The golden standard is the Oslo class SB 1.19.31: it has every regular part.
+- A speaker who names no book before the verse: the class starts with the numbers said just before the chanting, else with the chanting. Without an English translation everything from the verse on is kept (@SPEC.md section 4, decided 2026-12-05).
 - Not covered yet: a filename that names only the first verse of a recording that chants a later one; classes whose opening is not in English; whisper.cpp (Windows) for the second listening is untested and slow, because the model is loaded for every piece.
 
 ## Trimming Sample 1

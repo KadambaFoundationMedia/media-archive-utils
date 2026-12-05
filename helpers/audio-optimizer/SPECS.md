@@ -22,6 +22,7 @@ Approved method (see @SPEC.md section 4):
 - Target `-18 LUFS +/-1 LU` with a `-1 dBTP` ceiling.
 - If the peaks allow it, apply a pure linear gain.
 - Otherwise apply the gain followed by a peak limiter running at 4x the sample rate, and re-encode once more if limiting cost loudness. Mark the result `dynamic` so it can be flagged for review.
+- The encoded file is measured. A lossy encoder can push the true peak above the ceiling even after a pure gain: the source is then encoded again with the limiter, and its ceiling is lowered if that is still too high (at most 3 encodes).
 - The kirtan-splitter runs first, so the whole-recording gain is measured on the class without the kirtan.
 
 ## Improve audibility of audience questions

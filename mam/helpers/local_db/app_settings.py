@@ -281,8 +281,8 @@ OPTIONS: tuple[Option, ...] = (
         "float",
         "Seconds between vedabase.io requests",
         "Class discoverer",
-        "At least 10: the crawl delay in vedabase.io's robots.txt.",
-        10,
+        "vedabase.io's robots.txt asks for 10; 3 is your choice (2026-12-05).",
+        1,
         120,
     ),
     Option(
@@ -417,6 +417,13 @@ OPTIONS: tuple[Option, ...] = (
         "General",
         "Starts more workers while the computer has spare CPU and memory, fewer when it is busy. "
         "The worker counts below are the most it will use.",
+    ),
+    Option(
+        "show_resources",
+        "bool",
+        "Show CPU, GPU and memory in the top bar",
+        "General",
+        "Off: the bars are hidden and the page no longer asks for them.",
     ),
     Option(
         "workers_ml",

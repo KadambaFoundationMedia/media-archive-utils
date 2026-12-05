@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
@@ -26,6 +27,10 @@ from tests.conftest import make_tone, run_approvals
 VERSE = Verse(
     transliteration="sutah pratyaksa-vaktrenasya kimcid atmano grhe tasmad bhagavan svayam",
     translation="The great sage Maitreya said that the Supreme Lord is the father of all beings",
+)
+OTHER_VERSE = Verse(
+    transliteration="kaccit puranau purusau svanabhya padmanuvrttyeha kilavatirnau",
+    translation="The original Personalities of Godhead incarnated at the request of Brahma",
 )
 CHANT = "sutah pratyaksa vaktrena asya kimcid atmano grhe tasmad bhagavan svayam"
 SEGMENTS = [
@@ -108,10 +113,8 @@ def test_undo_puts_the_untrimmed_copy_back(prepared):
 
 def test_unsure_result_opens_a_review_and_cuts_nothing(prepared, monkeypatch):
     rid, copy = prepared
-    with session_scope() as s:  # the announcement was not heard
-        record = s.get(m.MediaFile, rid)
-        record.meta = {"class_discoverer": {}}
-    out = run(rid)
+    monkeypatch.setattr(trimmer, "load_verses", lambda settings, record: [OTHER_VERSE])
+    out = run(rid)  # neither the chanting nor the translation of the verse is heard
     assert out.state == "review"
     assert probe(copy).duration > 299
     with session_scope() as s:
@@ -133,14 +136,13 @@ def test_refuses_a_file_outside_processed_files(prepared):
         )  # fmt: skip
 
 
-def test_review_page_renders_and_approves(prepared, reference, no_baserow):
+def test_review_page_renders_and_approves(prepared, reference, no_baserow, monkeypatch):
     from fastapi.testclient import TestClient
 
     from mam.manager.app import create_app
 
     rid, copy = prepared
-    with session_scope() as s:
-        s.get(m.MediaFile, rid).meta = {"class_discoverer": {}}
+    monkeypatch.setattr(trimmer, "load_verses", lambda settings, record: [OTHER_VERSE])
     run(rid)
     with TestClient(create_app(start_queue=False)) as client:
         page = client.get(f"/details/{rid}")
@@ -378,8 +380,8 @@ def test_a_wav_recording_without_an_mp3_is_trimmed_and_restored(prepared):
 
 def _pending(prepared):
     rid, copy = prepared
-    with session_scope() as s:  # the announcement was not heard: the result waits
-        s.get(m.MediaFile, rid).meta = {"class_discoverer": {}}
+    os.environ["CLASS_TRIM_WITHOUT_REVIEW"] = "false"  # the result waits (the fixture restores)
+    get_settings.cache_clear()
     run(rid)
     with session_scope() as s:
         review = s.scalar(select(m.Review).where(m.Review.tool == "class-trimmer"))

@@ -40,6 +40,8 @@ def set_extra_words(chapter: str = "", verse: str = "") -> None:
 
 
 LILA_RE = re.compile(r"\b(adi|madhya|antya)\b")
+# 'the 14th chapter, ... text 22' is read as 'chapter 14, ... text 22'
+ORDINAL_PART_RE = re.compile(r"\b(\d{1,3})(?:st|nd|rd|th)[\s\-]+(chapter|canto|kanto)\b", re.I)
 NOISE = {"number", "no", "the", "is", "it", "its", "of", "in"}
 
 
@@ -84,11 +86,18 @@ def _numbers_after(tokens: list[str], keywords: set[str]) -> list[tuple[str, int
         j = i + 1
         while j < len(tokens) and tokens[j] in NOISE:
             j += 1
+        # 'the third canto, first chapter': the ordinal before a keyword is its number, unless
+        # that word follows another keyword ('chapter first text ...')
+        before = tokens[i - 1] if i > 0 else ""
+        after_keyword = i > 1 and tokens[i - 2] in keywords
+        if before in ORDINALS and not after_keyword:
+            found.append((tok, ORDINALS[before], i))
+            continue
         number = parse_number(tokens, j)
         if number is not None:
             found.append((tok, number[0], i))
-        elif i > 0 and tokens[i - 1] in ORDINALS:  # 'first canto'
-            found.append((tok, ORDINALS[tokens[i - 1]], i))
+        elif before in ORDINALS:  # 'first canto'
+            found.append((tok, ORDINALS[before], i))
         elif i > 0 and tok in CANTO_WORDS and tokens[i - 1].isdigit():  # '3rd kanto'
             found.append((tok, int(tokens[i - 1]), i))
     return found
@@ -111,7 +120,7 @@ def _range_end(tokens: list[str], keyword_pos: int, first: int) -> int | None:
 
 def read_window(book: str, text: str) -> tuple[VerseRef | None, dict[str, Any], str | None]:
     """The verse numbers spoken around a book name: (complete ref, what was heard, issue)."""
-    tokens = tokenize(text)
+    tokens = tokenize(ORDINAL_PART_RE.sub(r"\2 \1", text))
     lower = text.lower()
     heard: dict[str, Any] = {}
     # 'Bhagavad-gita 2.51' / 'SB 3.6.6' written as digits
@@ -201,6 +210,46 @@ def find_announcements(
             ref, heard, issue = read_window(book, window)
             quoted = ref is not None and (marker_seen or seg.start > ANNOUNCE_WINDOW_S)
             out.append(Announcement(book, ref, heard, seg.start, window[:300], issue, quoted))
+    return out
+
+
+BARE_SECONDS = 360.0  # a bare 'six five' is only believed near the start
+BARE_FILLERS = {
+    "ok", "okay", "so", "yes", "text", "texts", "verse", "chapter", "number", "and", "is", "it",
+    "its", "the", "now", "then", "um", "uh", "yeah", "right", "alright", "again",
+}  # fmt: skip
+
+
+def bare_numbers(
+    transcript: Transcript, file_ref: VerseRef, *, max_seconds: float = BARE_SECONDS
+) -> list[Announcement]:
+    """Verses the speaker names with the numbers only ('Ok, six five.'), in the book of the
+    filename. Some speakers never say 'reading from ...' (decided 2026-12-05, after BG 6.5 was
+    announced as 'six five' on a file named BG 14.6). The result is only a candidate: it
+    counts when vedabase.io confirms it."""
+    need = len(file_ref.numbers)
+    out: list[Announcement] = []
+    for seg in transcript.segments:
+        if seg.start > max_seconds:
+            break
+        tokens = [t for t in tokenize(seg.text) if t not in BARE_FILLERS]
+        values: list[int] = []
+        i = 0
+        while i < len(tokens):
+            number = parse_number(tokens, i)
+            if number is None:
+                values = []
+                break
+            values.append(number[0])
+            i = number[1]
+        if len(values) != need or not all(0 < v < 1000 for v in values):
+            continue
+        ref = VerseRef(file_ref.book, tuple(values), file_ref.lila)
+        out.append(
+            Announcement(
+                file_ref.book, ref, {"bare": True}, seg.start, seg.text.strip()[:300], None, False
+            )
+        )
     return out
 
 

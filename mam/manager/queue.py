@@ -14,11 +14,11 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session, aliased
 
 from mam.config import Settings, get_settings
-from mam.errors import JobCancelled
+from mam.errors import JobCancelled, MamError
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.app_settings import tuned
 from mam.helpers.local_db.db import session_scope
@@ -70,6 +70,10 @@ def enqueue(
     A file whose earlier pipeline tool still has a review open is not queued: it waits for that
     review (SPEC.md section 4; a dry run is not blocked). The earlier tool's label is added to
     `waiting` for each such file."""
+    from mam.manager.maintenance import reset_task
+
+    if reset_task.running():
+        raise MamError("The media manager is being reset. Wait until it is done.")
     spec = TOOLS[tool]
     count = 0
     if not spec.per_file:
@@ -163,6 +167,12 @@ def review_blocking(session: Session, file_id: int, tool: str) -> str | None:
     return TOOLS[open_tool].label if open_tool in TOOLS else open_tool
 
 
+def own_jobs(file_ids: set[int]):
+    """The condition for the jobs of these files and of files derived from them."""
+    derived = select(m.MediaFile.id).where(m.MediaFile.parent_id.in_(file_ids))
+    return or_(m.Job.media_file_id.in_(file_ids), m.Job.media_file_id.in_(derived))
+
+
 class Worker(threading.Thread):
     def __init__(self, queue: JobQueue, pool: str, index: int) -> None:
         super().__init__(name=f"mam-{pool}-{index}", daemon=True)
@@ -187,7 +197,12 @@ class Worker(threading.Thread):
 
 
 class JobQueue:
-    def __init__(self, settings: Settings | None = None) -> None:
+    def __init__(
+        self, settings: Settings | None = None, *, only_files: set[int] | None = None
+    ) -> None:
+        # `only_files`: a command line run. It shares the database with a running media
+        # manager, so it works on these files (and files derived from them) and nothing else.
+        self.only_files = only_files
         self.settings = settings or get_settings()
         self.stopping = threading.Event()
         self.wakeup = threading.Event()
@@ -199,12 +214,13 @@ class JobQueue:
 
     # ------------------------------------------------------------- lifecycle
     def start(self) -> None:
-        with session_scope() as session:
-            session.execute(
-                update(m.Job)
-                .where(m.Job.state == "running")
-                .values(state="queued", started_at=None, step=None, progress=None)
-            )
+        if self.only_files is None:  # "running" jobs of a stopped media manager run again
+            with session_scope() as session:
+                session.execute(
+                    update(m.Job)
+                    .where(m.Job.state == "running")
+                    .values(state="queued", started_at=None, step=None, progress=None)
+                )
         pool_settings = tuned(self.settings)
         sizes = {
             "ml": pool_settings.workers_ml,
@@ -222,8 +238,9 @@ class JobQueue:
             self.limits = {pool: min(2, size) for pool, size in self.maximums.items()}
             scaler = threading.Thread(target=self._autoscale, name="mam-autoscale", daemon=True)
             scaler.start()
-        watcher = threading.Thread(target=self._watch_inbox, name="mam-inbox", daemon=True)
-        watcher.start()
+        if self.only_files is None:
+            watcher = threading.Thread(target=self._watch_inbox, name="mam-inbox", daemon=True)
+            watcher.start()
         log.info("Job queue started: %s", sizes)
 
     def stop(self, timeout: float = 5.0) -> None:
@@ -346,17 +363,18 @@ class JobQueue:
                 )
                 .exists()
             )
+            mine = [] if self.only_files is None else [own_jobs(self.only_files)]
             job_id = session.scalar(
                 select(m.Job.id)
-                .where(m.Job.pool == pool, m.Job.state == "queued", ~renaming)
+                .where(m.Job.pool == pool, m.Job.state == "queued", ~renaming, *mine)
                 .order_by(m.Job.id)
                 .limit(1)
             )
             if job_id is None:
                 return None
-            session.execute(
+            taken = session.execute(
                 update(m.Job)
-                .where(m.Job.id == job_id)
+                .where(m.Job.id == job_id, m.Job.state == "queued")  # not by another process
                 .values(
                     state="running",
                     started_at=now(),
@@ -365,7 +383,7 @@ class JobQueue:
                     progress=None,
                 )
             )
-            return job_id
+            return job_id if taken.rowcount else None
 
     def execute(self, job_id: int) -> None:
         with session_scope() as session:

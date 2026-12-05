@@ -17,6 +17,7 @@ from mam.helpers.transcriber.backends import cpp_segments
 from mam.helpers.vedabase import VedabaseClient, VerseRef, parse_verse_page
 from mam.manager.tools import JobContext
 from mam.tools.class_discoverer import tool as discoverer
+from mam.tools.class_discoverer.announce import find_announcements
 from mam.tools.class_discoverer.match import match_translation
 from tests.conftest import FIXTURES, make_tone
 
@@ -164,8 +165,15 @@ def test_decide_keeps_a_filename_that_agrees():
     assert discoverer.decide({"found": FOUND, "file": "BG-2-51"})["action"] == "keep"
 
 
-def test_decide_flags_a_different_verse():
+def test_decide_corrects_a_filename_verse_that_is_not_heard():
     got = discoverer.decide({"found": FOUND, "file": "BG-2-54"})
+    assert got["action"] == "name" and got["sure"] and "BG-2-54" in got["reasons"][0]
+
+
+def test_decide_flags_a_different_verse_when_both_are_heard():
+    data = {"found": FOUND, "file": "BG-2-54",
+            "file_match": {"match": {"share": 0.5, "confirmed": True}}}  # fmt: skip
+    got = discoverer.decide(data)
     assert got["action"] == "review" and "BG-2-54" in got["reasons"][0]
 
 
@@ -176,7 +184,13 @@ def test_decide_flags_an_unconfirmed_verse():
 
 def test_decide_no_verse_heard():
     assert discoverer.decide({"found": None, "file": None})["action"] == "none"
-    assert discoverer.decide({"found": None, "file": "SB-1-2-3"})["action"] == "keep"
+    heard = {"match": {"share": 0.5, "confirmed": True}}
+    got = discoverer.decide({"found": None, "file": "SB-1-2-3", "file_match": heard})
+    assert got["action"] == "keep"
+    # nothing announced and the filename's verse is not heard either: the filename may be wrong
+    unheard = {"match": {"share": 0.0, "confirmed": False}}
+    got = discoverer.decide({"found": None, "file": "BG-14-6", "file_match": unheard})
+    assert got["action"] == "review" and "BG-14-6" in got["reasons"][0]
 
 
 # ------------------------------------------------------------------ transcriber
@@ -300,8 +314,19 @@ def test_job_keeps_a_filename_that_agrees(prepared):
         assert s.scalar(select(m.Job).where(m.Job.tool == "renamer")) is None
 
 
+def test_job_corrects_a_filename_verse_that_is_not_heard(prepared):
+    rid, _ = prepared(translation_texts(), "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
+    out = run(rid)
+    assert out.state == "done", out.summary
+    with session_scope() as s:
+        job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
+        assert job.params["evidence"]["what"] == "BG-2-51"
+        assert s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer")) is None
+
+
 def test_job_flags_a_different_verse(prepared):
-    rid, copy = prepared(translation_texts(), "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
+    # announced, but its translation is not read: not confirmed, and the filename's is not heard
+    rid, copy = prepared([ANNOUNCE], "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
     out = run(rid)
     assert out.state == "review"
     with session_scope() as s:
@@ -313,20 +338,20 @@ def test_job_flags_a_different_verse(prepared):
 
 
 def test_review_approval_queues_the_renamer(prepared):
-    rid, _ = prepared(translation_texts(), "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
+    rid, _ = prepared([ANNOUNCE], "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
     run(rid)
     with session_scope() as s:
         review = s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer"))
         msg = discoverer.decide_review(
             s, review, action="use_transcript", what=None, operator="tester", note=None
         )
-        assert "BG-2-51" in msg and review.outcome == "approved"
+        assert "BG-2-51" in msg and review.outcome == "edited"  # the filename was recommended
         job = s.scalar(select(m.Job).where(m.Job.tool == "renamer"))
         assert job.params["evidence"]["what"] == "BG-2-51"
 
 
 def test_review_rejects_a_typed_non_verse(prepared):
-    rid, _ = prepared(translation_texts(), "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
+    rid, _ = prepared([ANNOUNCE], "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
     run(rid)
     with session_scope() as s:
         review = s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer"))
@@ -393,7 +418,7 @@ def test_review_page_and_approval_through_the_portal(prepared):
 
     from mam.manager.app import create_app
 
-    rid, _ = prepared(translation_texts(), "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
+    rid, _ = prepared([ANNOUNCE], "2008-01-04_KKS_BG-2-54.mp3", what="BG-2-54")
     run(rid)
     with session_scope() as s:
         review_id = s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer")).id
@@ -415,7 +440,7 @@ def test_review_page_and_approval_through_the_portal(prepared):
         )
         assert done.status_code == 303
     with session_scope() as s:
-        assert s.get(m.Review, review_id).outcome == "approved"
+        assert s.get(m.Review, review_id).outcome == "edited"
         assert s.get(m.MediaFile, rid).status == "Queued"  # the Renamer is next
         assert s.scalar(select(m.Job).where(m.Job.tool == "renamer")) is not None
 
@@ -449,7 +474,7 @@ def test_discover_tries_the_first_reading_when_the_correction_is_not_confirmed(m
 
     tried = []
 
-    def fake_confirm(client, ref, transcript):
+    def fake_confirm(client, ref, transcript, announced_at=None, heard=None):
         tried.append(ref.what)
         ok = ref.what == "SB-1-9-31"  # only the first reading is really heard
         return True, VerseMatch(0.9 if ok else 0.0, 3.0 if ok else None, ok), ""
@@ -573,3 +598,56 @@ def test_empty_transcript_says_nothing_was_heard_and_a_master_is_skipped():
     assert not out["sure"] and "empty" in out["reasons"][0] and "0%" not in out["reasons"][0]
     assert not_a_class(m.MediaFile(meta={"master_of": 6})) is not None
     assert not_a_class(m.MediaFile(meta={})) is None
+
+
+def test_a_rerun_that_needs_no_review_closes_the_old_one(prepared):
+    rid, _ = prepared(translation_texts(), "2011-01-01_KKS_BG-2-51.mp3", what="BG-2-51")
+    with session_scope() as s:
+        s.add(m.Review(media_file_id=rid, tool="class-discoverer", reason="old", proposal={}))
+    assert run(rid).state == "done"
+    with session_scope() as s:
+        review = s.scalar(select(m.Review).where(m.Review.tool == "class-discoverer"))
+        assert review.outcome == "superseded"
+
+
+def test_decide_sends_a_verse_found_only_by_its_chanting_to_review():
+    got = discoverer.decide({"found": FOUND | {"by_chant": True}, "file": None})
+    assert got["action"] == "review" and not got["sure"]
+    assert "chanted" in got["reasons"][0]
+    # the same verse as the filename needs no review
+    same = discoverer.decide({"found": FOUND | {"by_chant": True}, "file": "BG-2-51"})
+    assert same["action"] == "keep"
+
+
+# ------------------------------------------------------- an announced verse range
+def test_decide_keeps_a_filename_with_the_first_verse_of_an_announced_range():
+    """The range is not added to the filename (decided 2026-12-05)."""
+    found = {**FOUND, "what": "BG-14-22-25", "tag": "14.22-25"}
+    assert discoverer.decide({"found": found, "file": "BG-14-22"})["action"] == "keep"
+
+
+@pytest.mark.parametrize(
+    ("said", "what"),
+    [
+        # the BG 14.22-25 class (2013-07-02) as Whisper wrote it
+        ("So, we are reading from the Bhagavad Gita as it is from the 14th chapter, entitled "
+         "The Three Modes of Material Nature, text 22 to 25.", "BG-14-22-25"),
+        ("Srimad Bhagavatam, 3rd canto, 1st chapter, text 21", "SB-3-1-21"),
+        ("Bhagavad-gita, 2nd chapter, verse 51", "BG-2-51"),
+    ],
+)  # fmt: skip
+def test_a_chapter_said_as_a_digit_ordinal_is_read(said, what):
+    transcript = Transcript([Segment(7.0, 20.0, said, "en")], "en", "t", "1", "tiny", None, "cpu")
+    assert find_announcements(transcript)[0].ref.what == what
+
+
+def test_a_combined_verse_is_checked_on_its_first_verse(monkeypatch):
+    """vedabase.io has one page for texts explained together (BG 14.22-25): the last verse of
+    the range has no page of its own."""
+    client = mock_client(monkeypatch, [])
+    text = page("bg-2-51").translation
+    transcript = Transcript([Segment(30.0, 60.0, text, "en")], "en", "t", "1", "tiny", None, "cpu")
+    exists, match, note = discoverer._confirm(client, VerseRef.from_what("BG-2-51-99"), transcript)
+    assert exists and match.confirmed and note == ""
+    exists, _, note = discoverer._confirm(client, VerseRef.from_what("BG-2-99-100"), transcript)
+    assert not exists and "BG 2.99" in note

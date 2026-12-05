@@ -45,7 +45,7 @@ from mam.helpers.transcriber import (
     write_srt,
 )
 from mam.helpers.transcriber.unclear import marked_transcript
-from mam.helpers.vedabase import VedabaseClient, Verse
+from mam.helpers.vedabase import VedabaseClient, Verse, VerseRef
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
 from mam.tools.class_trimmer import anchors, focus, listen
@@ -119,7 +119,7 @@ def snap_sections(sections: list[Section], silences: list[tuple[float, float]]) 
 
 def load_verses(settings: Settings, record: m.MediaFile) -> list[Verse] | None:
     """The first and last verse page of the class's verse (cached; none when it has none)."""
-    ref = filename_verse(record)
+    ref = class_verse(record)
     if ref is None:
         return None
     client = VedabaseClient(settings)
@@ -130,6 +130,19 @@ def load_verses(settings: Settings, record: m.MediaFile) -> list[Verse] | None:
 
 def discovered(record: m.MediaFile) -> dict[str, Any]:
     return (record.meta or {}).get("class_discoverer") or {}
+
+
+def class_verse(record: m.MediaFile) -> VerseRef | None:
+    """The filename's verse; but while the recording confirms another verse and not the
+    filename's (the rename may still be queued), that one."""
+    data = discovered(record)
+    found = data.get("found") or {}
+    named = (data.get("file_match") or {}).get("match") or {}
+    if found.get("confirmed") and not named.get("confirmed"):
+        heard = VerseRef.from_what(found.get("what"))
+        if heard is not None:
+            return heard
+    return filename_verse(record)
 
 
 def listened(
