@@ -183,7 +183,13 @@ def test_decide_flags_an_unconfirmed_verse():
 
 def test_decide_no_verse_heard():
     assert discoverer.decide({"found": None, "file": None})["action"] == "none"
-    assert discoverer.decide({"found": None, "file": "SB-1-2-3"})["action"] == "keep"
+    heard = {"match": {"share": 0.5, "confirmed": True}}
+    got = discoverer.decide({"found": None, "file": "SB-1-2-3", "file_match": heard})
+    assert got["action"] == "keep"
+    # nothing announced and the filename's verse is not heard either: the filename may be wrong
+    unheard = {"match": {"share": 0.0, "confirmed": False}}
+    got = discoverer.decide({"found": None, "file": "BG-14-6", "file_match": unheard})
+    assert got["action"] == "review" and "BG-14-6" in got["reasons"][0]
 
 
 # ------------------------------------------------------------------ transcriber

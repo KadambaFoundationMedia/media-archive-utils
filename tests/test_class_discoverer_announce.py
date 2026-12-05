@@ -1,7 +1,13 @@
 import pytest
 
 from mam.helpers.transcriber import Segment, Transcript
-from mam.tools.class_discoverer.announce import best_announcement, find_announcements, read_window
+from mam.tools.class_discoverer.announce import (
+    bare_numbers,
+    best_announcement,
+    find_announcements,
+    read_window,
+)
+from mam.helpers.vedabase import VerseRef
 from mam.tools.class_discoverer.numbers import parse_number, tokenize
 
 
@@ -148,3 +154,21 @@ def test_extra_words_for_other_languages():
         assert ref is None
     finally:
         announce.set_extra_words()
+
+
+def test_bare_numbers_are_read_in_the_filenames_book():
+    """BG 6.5 announced as 'Ok, six five.' on a file named BG 14.6 (2008-04, Czech class)."""
+    t = tr("Hare Krishna", "Ok, six five.", "Today we speak about the mind")
+    got = bare_numbers(t, VerseRef.from_what("BG-14-6"))
+    assert [a.ref.what for a in got] == ["BG-6-5"]
+    got = bare_numbers(tr("Ok 6.5"), VerseRef.from_what("BG-14-6"))
+    assert [a.ref.what for a in got] == []  # one dotted token is not two numbers
+    # talk that merely contains numbers is no announcement
+    assert not bare_numbers(
+        tr("We were six people and five came late"), VerseRef.from_what("BG-14-6")
+    )
+    # an SB filename needs three numbers
+    got = bare_numbers(
+        tr("third canto, first chapter, twenty one"), VerseRef.from_what("SB-3-1-20")
+    )
+    assert [a.ref.what for a in got] == []

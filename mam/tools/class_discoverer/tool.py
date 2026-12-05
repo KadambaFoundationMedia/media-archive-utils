@@ -46,6 +46,7 @@ from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer import chant
 from mam.tools.class_discoverer.announce import (
     Announcement,
+    bare_numbers,
     best_announcement,
     find_announcements,
     set_extra_words,
@@ -169,6 +170,17 @@ def discover(
         "file": file_ref.what if file_ref else None,
         "quality": transcript_quality(transcript.segments, transcript.fallback),
     }
+    bare_tried = False
+    if best is None and file_ref is not None:
+        # no 'reading from ...': the speaker may only say the numbers ('Ok, six five')
+        candidates = bare_numbers(transcript, file_ref)
+        if candidates:
+            best, votes = best_announcement(candidates)
+            bare_tried = best is not None
+            if best is not None:
+                data["announcements"] = [a.to_dict() for a in candidates[:10]] + data[
+                    "announcements"
+                ]
     pieces: list[tuple[float, float, str]] = []
     if listen_chant is not None and (best is not None or file_ref is not None):
         try:
@@ -197,6 +209,9 @@ def discover(
                     best = replace(best, ref=alt_ref)
                     exists, match, note = a_exists, a_match, a_note
                     break
+        if bare_tried and not (exists and match and match.confirmed):
+            best = None  # numbers that vedabase.io does not confirm are not an announcement
+    if best is not None and best.ref is not None:
         data["found"] = {
             "what": best.ref.what,
             "tag": best.ref.tag,
@@ -226,12 +241,23 @@ def decide(data: dict[str, Any]) -> dict[str, Any]:
     if found is None:
         if file_what:
             fm = (data.get("file_match") or {}).get("match") or {}
-            note = (
-                "The filename's verse is heard in the recording."
-                if fm.get("confirmed")
-                else "No verse was announced; the filename's verse is kept (not confirmed)."
-            )
-            return {"action": "keep", "sure": True, "reasons": [note]}
+            if fm.get("confirmed"):
+                return {
+                    "action": "keep",
+                    "sure": True,
+                    "reasons": ["The filename's verse is heard in the recording."],
+                }
+            # nothing announced and the filename's verse is not heard either: the filename
+            # may be wrong (decided 2026-12-05, BG 14.6 named for a class on BG 6.5)
+            return {
+                "action": "review",
+                "sure": False,
+                "reasons": [
+                    f"No verse was announced and the filename's verse {file_what} is not heard "
+                    "in the recording (neither its translation nor its Sanskrit). "
+                    "The filename may be wrong. Listen to the start of the class."
+                ],
+            }
         quality = data.get("quality") or {}
         if quality.get("unreliable") and not quality.get("lines"):
             return {
