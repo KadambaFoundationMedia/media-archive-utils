@@ -2,8 +2,8 @@
 matched to a verse by what is said (decided 2026-12-05, after a class on BG 6.5 with no
 announcement of the book).
 
-Fetching is as polite as for single verses (one page per `vedabase_delay_s`, at least 10 s), so
-Bhagavad-gita (700 verses) takes about two hours once. The command is `mam vedabase-corpus bg`;
+Fetching is as polite as for single verses (one page per `vedabase_delay_s`, 3 s by default), so
+Bhagavad-gita (700 verses) takes about 35 minutes once. The command is `mam vedabase-corpus bg`;
 it can be stopped and run again, pages already cached are skipped.
 """
 

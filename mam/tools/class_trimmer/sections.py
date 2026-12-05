@@ -33,6 +33,8 @@ BEFORE_CLASS_S = 1.0  # the trim after the oblations ends this long before the c
 MIN_END_TRIM = 0.5
 MIN_REPEAT = 10.0  # shorter repetitions of the verse are left alone
 LONG_VERSE_S = 100.0  # a chanting this long without a recognised repeat is looked at
+REPEAT_REACH_S = 300.0  # without a translation, repeats later than this after the first chanting
+# are lines quoted in the class, not the verse repeated (BG 6.5 trimmed 29 min, 2026-12-05)
 MAX_TRIMMED_SHARE = 0.40  # more than this goes to review
 MANTRA_REACH_S = 180.0  # the opening mantra is this close to the announcement
 
@@ -235,13 +237,22 @@ def _verse_class(
     heard_pauses: bool,
     voice: anchors.Voice | None = None,
 ) -> Detection | None:
-    """None when no announcement of a verse is heard at all."""
+    """None when neither an announcement of the verse nor its chanting is heard."""
     announced = anchors.announcement(segs, text, announce_at)
+    sources = [text, anchors.Text(anchors.from_segments(segs))]
+    # not every speaker says 'Reading from ...' (decided 2026-12-05): then the chanting of the
+    # verse shows where the class starts, with the numbers said just before it when there are
+    chanted = anchors.chant_without_book(sources, verses, announce_at)
+    introduced = True
+    if chanted is not None and (announced is None or announced[0] > chanted):
+        numbers = anchors.spoken_numbers(text, chanted)
+        introduced = numbers is not None
+        announced = numbers or (text.piece_start(chanted, 0.0), text.piece_start(chanted, 0.0))
     if announced is None:
         return None
     ann_start, ann_end = announced
     found = {
-        "book-verse-intro": True,
+        "book-verse-intro": introduced,
         "sanskrit-verse": False,
         "synonyms": False,
         "translation": False,
@@ -250,15 +261,12 @@ def _verse_class(
     }
     reasons: list[str] = []
     unsure = False
-    if announce_at is None:
-        unsure = True
+    if not introduced:
         reasons.append(
-            "The class discoverer noted no announcement of the verse; it was found here. "
-            "Check where the introduction starts."
+            "No introduction was heard before the verse: the class starts with its chanting."
         )
 
     # the translation (spoken "translation", else its text), then what comes before and after
-    sources = [text, anchors.Text(anchors.from_segments(segs))]
     limit = ann_end + anchors.SEARCH_S
     spoken, marker = None, None
     for v in verses:
@@ -295,12 +303,17 @@ def _verse_class(
     else:
         unsure = True
         reasons.append("The chanting of the Sanskrit verse was not heard.")
+        if announce_at is None:
+            reasons.append("Check where the introduction starts.")
     if translation is not None:
         found["translation"] = True
         found["synonyms"] = synonym_start is not None
     else:
         unsure = True
-        reasons.append("The English translation of the verse was not heard.")
+        reasons.append(
+            "No English translation of the verse was heard (not read, or only in another "
+            "language): everything after the verse is kept."
+        )
     if (
         repeat_start is None
         and chant_start is not None
@@ -317,7 +330,15 @@ def _verse_class(
         if synonym_start is not None:
             repeat_end = synonym_start
         else:  # never trim what may be the synonyms: stop after the last line of the verse
-            before = [x for x in chant.heard if translation is None or x < translation]
+            before = [
+                x
+                for x in chant.heard
+                if (
+                    x < translation
+                    if translation is not None
+                    else x <= chant.start + REPEAT_REACH_S
+                )
+            ]
             last = max(before, default=None)
             repeat_end = repeat_start if last is None else _piece_end(text, last)
             if verse.synonyms:
@@ -373,7 +394,10 @@ def _verse_class(
     elif chant_start is not None and tr_start is not None:
         add(sections[-1].end, syn_start or tr_start, "sanskrit-verse-speaker", True)
     if tr_start is None:
-        add(sections[-1].end, duration, "purport-and-class", True)
+        if chant and sections and sections[-1].label != "sanskrit-verse-repeated":
+            last = max(x for x in chant.heard if x <= chant.start + LONG_VERSE_S)
+            add(sections[-1].end, _piece_end(text, last), "sanskrit-verse-speaker", True)
+        add(sections[-1].end if sections else 0.0, duration, "purport-and-class", True)
     else:
         add(sections[-1].end, tr_start, "synonyms", True)
         purport = anchors.find_purport(sources, verse, translation)
