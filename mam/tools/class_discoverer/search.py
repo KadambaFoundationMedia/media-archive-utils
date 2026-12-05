@@ -13,6 +13,14 @@ from mam.tools.class_discoverer.match import CONFIRM_SHARE, N, ngrams, normalize
 
 SEARCH_SECONDS = 900.0  # the translation is read in the first quarter of an hour
 MARGIN = 0.10  # the best verse must beat the next one by this much
+MIN_GRAMS = 6  # a translation with fewer distinctive three-word sequences is too short to tell
+# The maha-mantra is chanted in every class, so a translation that quotes it (CC Antya 9.56)
+# matched ordinary chanting at 56%; these words are left out of the comparison (2026-12-05).
+MANTRA_WORDS = {"hare", "krishna", "krsna", "rama"}
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in normalize_words(text) if w not in MANTRA_WORDS]
 
 
 @dataclass
@@ -30,7 +38,7 @@ def _heard(transcript: Transcript) -> tuple[set[tuple[str, ...]], list[tuple[flo
     for seg in transcript.segments:
         if seg.start > SEARCH_SECONDS or is_section_marker(seg.text):
             break
-        segs.append((seg.start, normalize_words(seg.text)))
+        segs.append((seg.start, _words(seg.text)))
     heard: set[tuple[str, ...]] = set()
     per_segment: list[tuple[float, set]] = []
     for i, (start, words) in enumerate(segs):
@@ -60,8 +68,8 @@ def find_verse(
             continue
         if prefix and tuple(ref.numbers[: len(prefix)]) != prefix:
             continue
-        wanted = ngrams(normalize_words(verse.translation))
-        if not wanted:
+        wanted = ngrams(_words(verse.translation))
+        if len(wanted) < MIN_GRAMS:
             continue
         hit = wanted & heard
         scored.append((len(hit) / len(wanted), ref, hit))

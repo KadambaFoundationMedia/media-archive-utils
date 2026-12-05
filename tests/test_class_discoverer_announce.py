@@ -197,3 +197,31 @@ def test_find_verse_by_what_is_read():
     got = find_verse(t, verses, "BG")
     assert got and got.ref.what == "BG-6-5"  # the quotation after 'Purport' does not count
     assert find_verse(tr("Nothing about a verse here"), verses) is None
+
+
+def _t(segments):
+    return Transcript(segments, "en", "test", None, "m", None, "cpu")
+
+
+def test_search_ignores_the_maha_mantra_and_narrows_by_prefix():
+    from mam.helpers.vedabase import Verse, VerseRef
+    from mam.tools.class_discoverer.search import find_verse
+
+    mantra = "Hare Krishna Hare Krishna Krishna Krishna Hare Hare Hare Rama Hare Rama Rama Rama"
+    verses = [
+        (VerseRef("CC", (9, 56), "Antya"), Verse(translation=mantra)),
+        (
+            VerseRef("SB", (3, 1, 21)),
+            Verse(
+                translation="the great sage heard of the death of his "
+                "relatives at the place of pilgrimage and went away"
+            ),
+        ),
+    ]
+    t = _t([Segment(0.0, 9.0, mantra), Segment(10.0, 20.0, mantra)])
+    assert find_verse(t, verses) is None
+    said = verses[1][1].translation
+    t = _t([Segment(0.0, 9.0, said)])
+    assert find_verse(t, verses).ref.what == "SB-3-1-21"
+    assert find_verse(t, verses, "SB", (3,)).ref.what == "SB-3-1-21"
+    assert find_verse(t, verses, "SB", (4,)) is None
