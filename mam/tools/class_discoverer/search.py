@@ -90,6 +90,7 @@ GRAM = 5  # consonants per sequence in the first pass
 CANDIDATES = 12  # verses the first pass hands to the careful comparison
 FIRST_PASS_SHARE = 0.12
 CHANT_MARGIN = 0.10
+HINT_LIKENESS = 0.60  # a verse this well heard in the first pass says where to listen closely
 CHANT_NO_BOOK = 0.85  # without a book to narrow the search the chanting must be heard this well
 
 
@@ -105,28 +106,27 @@ def _grams(sounds: str) -> set[str]:
     return {sounds[i : i + GRAM] for i in range(len(sounds) - GRAM + 1)}
 
 
-def find_verse_by_chant(
+def _ranked(
     heard,
     verses: list[tuple[VerseRef, Verse]],
-    book: str | None = None,
-    prefix: tuple[int, ...] = (),
-) -> Chanted | None:
-    """The verse whose Sanskrit is chanted in the first quarter of an hour (decided 2026-12-05,
-    Edwin: find the verse in the Sanskrit as well as the translation). A first pass counts the
-    consonant sequences every verse shares with what the Sanskrit model heard; the best few are
-    then compared line by line (`chant.chant_score`). The best verse must be confirmed by its
-    chanting and clearly beat the next one."""
+    book: str | None,
+    prefix: tuple[int, ...],
+    close: bool = True,
+) -> list[tuple[float, VerseRef, float | None]]:
+    """(likeness, verse, seconds) of the verses chanted best, best first. `close` adds the
+    closer listening of the opening to the pause-cut listening of the whole recording."""
     from mam.tools.class_discoverer import chant
     from mam.tools.class_discoverer.match import skeleton
 
     # the pauses listening and the closer one over the opening, which hears more of the chanting
     streams = [s for s in heard.whole if s.times and s.times[0] <= SEARCH_SECONDS]
-    streams += [s for s in heard.verse if s.times]
+    if close:
+        streams += [s for s in heard.verse if s.times]
     heard_grams: set[str] = set()
     for stream in streams:
         heard_grams |= _grams(stream.sounds)
     if not heard_grams:
-        return None
+        return []
     first: list[tuple[float, VerseRef, Verse]] = []
     for ref, verse in verses:
         if book and ref.book != book:
@@ -147,6 +147,38 @@ def find_verse_by_chant(
         likeness, at = chant.chant_score(verse, streams)
         scored.append((likeness, ref, at))
     scored.sort(key=lambda s: s[0], reverse=True)
+    return scored
+
+
+def chant_hint(
+    heard,
+    verses: list[tuple[VerseRef, Verse]],
+    book: str | None = None,
+    prefix: tuple[int, ...] = (),
+) -> float | None:
+    """Where in the recording a verse is probably chanted (60% heard in the pause-cut listening
+    alone), so the closer listening can be done there (decided 2026-12-05: SB 1.19.31 is chanted
+    at 12 minutes, SB 3.6.6 at 2:30, after the 200 s that are listened to closely at first)."""
+    scored = _ranked(heard, verses, book, prefix, close=False)
+    if scored and scored[0][0] >= HINT_LIKENESS and scored[0][2] is not None:
+        return scored[0][2]
+    return None
+
+
+def find_verse_by_chant(
+    heard,
+    verses: list[tuple[VerseRef, Verse]],
+    book: str | None = None,
+    prefix: tuple[int, ...] = (),
+) -> Chanted | None:
+    """The verse whose Sanskrit is chanted in the first quarter of an hour (decided 2026-12-05,
+    Edwin: find the verse in the Sanskrit as well as the translation). A first pass counts the
+    consonant sequences every verse shares with what the Sanskrit model heard; the best few are
+    then compared line by line (`chant.chant_score`). The best verse must be confirmed by its
+    chanting and clearly beat the next one."""
+    from mam.tools.class_discoverer import chant
+
+    scored = _ranked(heard, verses, book, prefix)
     least = chant.CHANT_CONFIRM if book else max(chant.CHANT_CONFIRM, CHANT_NO_BOOK)
     if not scored or scored[0][0] < least or scored[0][2] is None:
         return None

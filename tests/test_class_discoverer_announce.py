@@ -254,3 +254,20 @@ def test_find_verse_by_chant():
     close = Heard([], [Stream(sounds, [30.0 + i for i in range(len(sounds))])], 0.0)
     assert find_verse_by_chant(close, verses, "SB").ref.what == "SB-3-1-21"
     assert find_verse_by_chant(Heard([], [], 0.0), verses) is None
+
+
+def test_chant_hint_says_where_a_late_verse_is_chanted():
+    from mam.helpers.vedabase import Verse
+    from mam.tools.class_discoverer.chant import Heard, Stream
+    from mam.tools.class_discoverer.match import skeleton
+    from mam.tools.class_discoverer.search import chant_hint
+
+    two = (
+        "tatrātha śuśrāva suhṛd-vinaṣṭiṁ\nvanaṁ yathā veṇuja-vahni-saṁśrayam\n"
+        "snātvā prabhāse tam avāpya sāgaram"
+    )
+    verses = [(VerseRef("SB", (3, 1, 21)), Verse(transliteration=two))]
+    sounds = skeleton(two)
+    late = Heard([Stream(sounds, [740.0 + i for i in range(len(sounds))])], [], 0.0)
+    assert 730 <= chant_hint(late, verses) <= 760
+    assert chant_hint(Heard([], [], 0.0), verses) is None

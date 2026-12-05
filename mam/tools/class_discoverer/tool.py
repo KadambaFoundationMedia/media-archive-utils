@@ -59,7 +59,7 @@ from mam.tools.class_discoverer.match import (
     VerseMatch,
     match_translation,
 )
-from mam.tools.class_discoverer.search import find_verse, find_verse_by_chant
+from mam.tools.class_discoverer.search import chant_hint, find_verse, find_verse_by_chant
 
 log = logging.getLogger(__name__)
 TOOL = "class-discoverer"
@@ -230,12 +230,26 @@ def discover(
     data["sanskrit_heard"] = heard
     if best is None and heard is not None:
         # nothing said or numbered: the verse chanted tells which verse it is
-        chanted = find_verse_by_chant(
-            heard,
-            cached_verses(file_ref.book if file_ref is not None else prefix[0]),
-            file_ref.book if file_ref is not None else prefix[0],
-            prefix[1] if file_ref is None else (),
-        )
+        chant_book = file_ref.book if file_ref is not None else prefix[0]
+        chant_numbers = prefix[1] if file_ref is None else ()
+        verses = cached_verses(chant_book)
+        chanted = find_verse_by_chant(heard, verses, chant_book, chant_numbers)
+        if chanted is None and listen_sanskrit is not None:
+            # a verse chanted later than the first 200 s: listen closely where the first
+            # pass hears a likely verse
+            hint = chant_hint(heard, verses, chant_book, chant_numbers)
+            if hint is not None and not (heard.start <= hint <= heard.start + chant.WINDOW_S):
+                try:
+                    closer = listen_sanskrit(max(0.0, hint - 10.0))
+                except JobCancelled:
+                    raise
+                except MamError as exc:
+                    log.warning("The Sanskrit could not be heard again: %s", exc)
+                    closer = None
+                if closer is not None:
+                    heard = closer
+                    data["sanskrit_heard"] = heard
+                    chanted = find_verse_by_chant(heard, verses, chant_book, chant_numbers)
         if chanted is not None:
             best = Announcement(
                 chanted.ref.book,
