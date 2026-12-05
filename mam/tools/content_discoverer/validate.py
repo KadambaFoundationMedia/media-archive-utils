@@ -7,6 +7,9 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import Any
+
+from mam.tools.content_discoverer.places import mentions
 
 MAX_TOPICS = 5
 MAX_TOPIC_WORDS = 2
@@ -165,11 +168,11 @@ def check_description(raw: object, problems: list[str]) -> str:
     return "\n\n".join(paragraphs)
 
 
-def check_facts(description: str, facts: dict[str, str], problems: list[str]) -> None:
-    """The description names the recording's place and year when they are known."""
-    low = description.lower()
+def check_facts(description: str, facts: dict[str, Any], problems: list[str]) -> None:
+    """The description names the recording's place and year when they are known. The place may
+    be spelled any way (`facts["place_spellings"]`, diacritics ignored)."""
     place = facts.get("place")
-    if place and place.lower() not in low:
+    if place and not mentions(description, facts.get("place_spellings") or [place]):
         problems.append(f"The description does not mention the place ({place})")
     year = facts.get("year")
     if year and year not in description:
@@ -177,7 +180,7 @@ def check_facts(description: str, facts: dict[str, str], problems: list[str]) ->
 
 
 def check(
-    data: dict, broad: frozenset[str] = frozenset(), facts: dict[str, str] | None = None
+    data: dict, broad: frozenset[str] = frozenset(), facts: dict[str, Any] | None = None
 ) -> Content:
     problems: list[str] = []
     dropped: list[str] = []

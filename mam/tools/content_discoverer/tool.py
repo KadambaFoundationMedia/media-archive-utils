@@ -37,6 +37,7 @@ from mam.helpers.vedabase import VedabaseClient, VerseRef
 from mam.manager.tools import JobContext, ToolOutcome
 from mam.tools.class_discoverer.tool import filename_verse, not_a_class
 from mam.tools.content_discoverer import prompt as P
+from mam.tools.content_discoverer.places import spellings
 from mam.tools.content_discoverer.spelling import fix_content, terms_in
 from mam.tools.content_discoverer.validate import (
     Content,
@@ -47,6 +48,7 @@ from mam.tools.content_discoverer.validate import (
     usable,
     youtube_description,
 )
+from mam.tools.renamer.knowledge import reference_if_ready
 
 # The answer limit counts the model's thinking too; a long class needs room (4000 cut one off,
 # seen 2026-12-05 on an 80 minute class). It is only a ceiling: the answer itself is short.
@@ -221,6 +223,9 @@ def ask(
     check_facts = {k: v for k, v in (facts or {}).items() if k in ("place", "year")}
     if check_facts.get("place"):
         check_facts["place"] = check_facts["place"].split(",")[0].strip()
+        check_facts["place_spellings"] = spellings(
+            check_facts["place"], glossary, reference_if_ready()
+        )
     usage: dict[str, Any] = {"model": provider.model, "cached": False}
     last_problem = ""
     start_counting(session)
