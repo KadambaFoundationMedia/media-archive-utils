@@ -7,6 +7,8 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+- Media manager: saving a converted MP3 on the file page no longer fails with "database is locked". Save renamed the WAV master through its database session and then tagged the file through a second one, which waited 30 s and failed. Save now commits before tagging and writing Baserow.
+
 - Media manager: the file page of a converted MP3 no longer says "the extension must stay .mp3" and blocks Save: the form started from the WAV's saved name (`.wav`). Its filename now always takes the file's real extension.
 
 - Media manager / Renamer / MP3 maker: converting a folder of WAVs no longer fails with "database is locked". The Renamer, running on a converted MP3 that has a WAV master, kept a database write open while it tagged the file through a second connection, so it waited 30 s, failed, and blocked every other job meanwhile (9 of 15 conversions and all their Renamer runs failed on 2026-12-06). The MP3 maker also removes a half-made MP3 when it fails, so a retry is not refused.

@@ -373,6 +373,7 @@ def save(
         origin=origin,
     )
     masters.follow_rename(session, record, placed.dst, tool="manual-edit", settings=settings)
+    session.commit()  # the master's rename wrote here; tags and Baserow use other sessions
     row_id = _clean(values.get("baserow_row_id"))
     title, tag = _clean(values.get("title")), _clean(values.get("tag"))
     row = _media_row(ref, row_id)
