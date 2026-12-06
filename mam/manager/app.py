@@ -410,7 +410,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
         """Delete files from the list: their processed copies go to the Trash."""
         from mam.helpers.file_organizer.trash import delete_file
 
-        deleted, skipped, to_trash = 0, [], 0
+        deleted, skipped, to_trash, rows = 0, [], 0, 0
         with session_scope() as session:
             if form.get("scope") == "all":
                 flt = queries.FileFilter.from_params(form, default_status="__all")
@@ -423,6 +423,7 @@ def create_app(start_queue: bool = True) -> FastAPI:
                     continue
                 result = delete_file(session, record, dry_run=dry_run)
                 to_trash += bool(result.trashed)
+                rows += result.baserow.endswith("deleted") and "would" not in result.baserow
                 if result.deleted:
                     deleted += 1
                 elif not dry_run:
@@ -430,10 +431,14 @@ def create_app(start_queue: bool = True) -> FastAPI:
         if dry_run:
             msg = (
                 f"Preview: {len(ids)} file(s) would be deleted "
-                f"({to_trash} copies moved to the Trash)"
+                f"({to_trash} copies moved to the Trash, and their Baserow rows deleted when the "
+                "writes switch is on)"
             )
         else:
-            msg = f"Deleted {deleted} file(s): the copies in processed-files went to the Trash"
+            msg = (
+                f"Deleted {deleted} file(s): removed from the media manager, the copies in "
+                f"processed-files went to the Trash, {rows} Baserow row(s) deleted"
+            )
             if skipped:
                 msg += f"; {len(skipped)} not deleted ({skipped[0]})"
         notify(request)
@@ -454,7 +459,10 @@ def create_app(start_queue: bool = True) -> FastAPI:
             return RedirectResponse(f"/details/{file_id}?error={result.message}", status_code=303)
         notify(request)
         return RedirectResponse(
-            f"/?msg=File deleted: {result.message}. The original was not touched.", status_code=303
+            f"/?msg=File deleted: {result.message}."
+            + (f" {result.baserow}." if result.baserow else "")
+            + " The original was not touched.",
+            status_code=303,
         )
 
     # ----------------------------------------------------------- file detail

@@ -132,8 +132,5 @@
     {% else %}
       <button class="btn btn-success btn-sm edit-save" type="submit" data-bs-toggle="tooltip" data-bs-title="Renames the copy in processed-files and writes the media row when Baserow writes is on, unless you chose 'Do not create row'. Originals are never changed." {% if edit_problems %}disabled{% endif %}><i class="fa-solid fa-floppy-disk me-1"></i>Save</button>
     {% endif %}
-    {% if f.status != 'Deleted' %}
-    <button class="btn btn-outline-danger btn-sm ms-auto" type="submit" formaction="/details/{{ f.id }}/delete" formnovalidate id="delete-file" data-bs-toggle="tooltip" data-bs-title="Move the copy in processed-files to the Trash. The original and the Baserow row are not touched." onclick="return confirm('Delete this file?\n\nThe copy in processed-files goes to the Trash and can be put back from there. The original and the Baserow row are not touched.')"><i class="fa-solid fa-trash-can me-1"></i>Delete</button>
-    {% endif %}
   </div>
 </form>

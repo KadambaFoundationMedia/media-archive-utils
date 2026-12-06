@@ -1001,11 +1001,10 @@ def test_delete_moves_the_copy_to_the_trash_and_keeps_the_original(
     assert trashed == [copy]
     assert original.exists()
     with session_scope() as s:
-        record = s.get(m.MediaFile, file_id)
-        assert record.status == "Deleted" and record.processed_path is None
+        assert s.get(m.MediaFile, file_id) is None  # gone from the media manager
         assert s.scalars(select(m.FileEvent).where(m.FileEvent.action == "delete")).one()
-        assert enqueue(s, "renamer", [file_id], dry_run=False) == 0  # not processed again
-    assert "Deleted" in client.get("/?status=__all").text
+        assert s.scalars(select(m.FileEvent).where(m.FileEvent.action == "delete_record")).one()
+    assert "R09_0004.MP3" not in client.get("/?status=__all").text
 
 
 def test_delete_from_the_details_page_closes_a_pending_review(
@@ -1015,15 +1014,54 @@ def test_delete_from_the_details_page_closes_a_pending_review(
     monkeypatch.setattr("mam.helpers.file_organizer.trash._send_to_trash", trashed.append)
     file_id, copy = _renamed_copy(client, settings)
     page = client.get(f"/details/{file_id}").text
-    assert f'formaction="/details/{file_id}/delete"' in page
+    assert f'action="/details/{file_id}/delete"' in page and "Dangerous" in page
     response = client.post(f"/details/{file_id}/delete", follow_redirects=False)
     assert response.status_code == 303 and trashed == [copy]
     with session_scope() as s:
-        assert s.get(m.MediaFile, file_id).status == "Deleted"
-        assert not s.scalars(select(m.Review).where(m.Review.outcome == "pending")).all()
-    # a second delete is refused, not repeated
-    client.post(f"/details/{file_id}/delete")
+        assert s.get(m.MediaFile, file_id) is None
+        assert not s.scalars(select(m.Review)).all()
+    # a second delete finds nothing, so nothing is trashed again
+    assert client.post(f"/details/{file_id}/delete").status_code == 404
     assert len(trashed) == 1
+
+
+def test_delete_also_deletes_the_linked_baserow_row_when_writes_are_on(
+    client, archive, reference, no_baserow, settings, monkeypatch
+):
+    from mam.helpers.file_organizer import trash
+    from mam.helpers.local_db.app_settings import set_baserow_writes
+
+    monkeypatch.setattr(trash, "_send_to_trash", lambda path: None)
+    file_id, _copy = _renamed_copy(client, settings)
+    deleted = []
+
+    class FakeClient:
+        media_table = 7
+
+        def __init__(self, *_a, **_k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            pass
+
+        def delete_row(self, table, row, **_k):
+            deleted.append((table, row))
+
+    monkeypatch.setattr("mam.helpers.baserow.BaserowClient", FakeClient)
+    with session_scope() as s:
+        s.get(m.MediaFile, file_id).baserow_row_id = 4321
+    # writes switch off: the row stays and the message says so
+    with session_scope() as s:
+        note, ok = trash._baserow_step(s, s.get(m.MediaFile, file_id), settings, apply=True)
+    assert ok and "switch is off" in note and not deleted
+    set_baserow_writes(True)
+    client.post(f"/details/{file_id}/delete")
+    assert deleted == [(7, 4321)]
+    with session_scope() as s:
+        assert s.get(m.MediaFile, file_id) is None
 
 
 def test_delete_never_touches_a_file_outside_processed_files(
@@ -1043,7 +1081,7 @@ def test_delete_never_touches_a_file_outside_processed_files(
     client.post("/actions", data={"tool": "__delete", "ids": [file_id], "mode": "run"})
     assert not trashed and original.exists()
     with session_scope() as s:
-        assert s.get(m.MediaFile, file_id).status == "Not processed"
+        assert s.get(m.MediaFile, file_id).status == "Not processed"  # refused: still there
 
 
 def test_running_job_shows_live_progress_in_list_jobs_and_details(client, archive, monkeypatch):
