@@ -42,6 +42,40 @@ def _queue(session: Session, review: m.Review, tool: str, params: dict) -> Queue
     return Queued(review.tool, pipeline)
 
 
+def _as_proposed(review: m.Review, record: m.MediaFile) -> list[tuple[str, str]]:
+    """The form the details page would post when the person approves without changing anything.
+    Tools whose approval is a judgement (cuts, a verse choice) are not offered."""
+    items: list[tuple[str, str]] = [("action", "approve"), ("next", "/reviews")]
+    proposal = review.proposal or {}
+    if review.tool == "renamer":
+        from mam.tools.renamer.editing import initial_values
+
+        for key, value in initial_values(record).items():
+            if isinstance(value, (list, tuple, set)):
+                items += [(key, str(v)) for v in value]
+            elif value is not None and not isinstance(value, dict):
+                items.append((key, str(value)))
+        return items
+    if review.tool == "content-discoverer":
+        topics = proposal.get("topics") or []
+        items += [
+            ("topics", ", ".join(topics) if isinstance(topics, list) else str(topics)),
+            ("title", str(proposal.get("title") or "")),
+            ("description", str(proposal.get("description") or "")),
+        ]
+        return items
+    if review.tool == "kirtan-splitter":
+        from mam.tools.kirtan_splitter.detect import format_time
+
+        if proposal.get("split_at") is None or not proposal.get("mantra"):
+            raise MamError("no cut is proposed")
+        return items + [
+            ("split_at", format_time(proposal["split_at"])),
+            ("mantra", str(proposal["mantra"])),
+        ]
+    raise MamError("this tool's review needs a person's look (open it)")
+
+
 def register_review_routes(app: FastAPI, render, notify) -> None:
     @app.get("/reviews", response_class=HTMLResponse)
     def reviews_page(request: Request, show: str = "pending"):
@@ -77,6 +111,44 @@ def register_review_routes(app: FastAPI, render, notify) -> None:
         # Every review lives on the details page.
         suffix = f"?error={error}" if error else ""
         return RedirectResponse(f"/details/{record.id}{suffix}", status_code=303)
+
+    @app.post("/reviews/approve-selected")
+    def approve_selected(request: Request, form: Posted):
+        """Approve several open reviews at once, each as proposed (decided 2026-12-06)."""
+        from urllib.parse import parse_qs, urlparse
+
+        from starlette.datastructures import FormData
+
+        ids = [int(v) for v in form.getlist("review") if str(v).isdigit()]
+        if not ids:
+            return RedirectResponse("/reviews?msg=Nothing selected", status_code=303)
+        approved, held = 0, []
+        for review_id in ids:
+            with session_scope() as session:
+                review = session.get(m.Review, review_id)
+                if review is None or review.outcome != "pending":
+                    held.append(f"#{review_id}: already decided")
+                    continue
+                record = session.get(m.MediaFile, review.media_file_id)
+                name = (record.current_name or record.original_path or "").rsplit("/", 1)[-1]
+                try:
+                    items = _as_proposed(review, record)
+                except MamError as exc:
+                    held.append(f"{name}: {exc}")
+                    continue
+            with one_at_a_time():
+                done = _decide(request, review_id, FormData(items))
+            query = parse_qs(urlparse(done.headers["location"]).query)
+            if "error" in query:
+                held.append(f"{name}: {query['error'][0]}")
+            else:
+                approved += 1
+        msg = f"Approved {approved} of {len(ids)} review(s) as proposed"
+        if held:
+            msg += f". Not approved, open them to decide: {'; '.join(held[:3])}"
+            if len(held) > 3:
+                msg += f" and {len(held) - 3} more"
+        return RedirectResponse(f"/reviews?msg={msg}&live=1", status_code=303)
 
     @app.post("/review/{review_id}/decide")
     def review_decide(request: Request, review_id: int, form: Posted):

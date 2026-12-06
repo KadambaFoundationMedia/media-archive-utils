@@ -7,6 +7,8 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+- Media manager: the Review page has a checkbox per open review (and select all) and an **Approve selected** button that approves each ticked review as proposed. Renamer, Content discoverer and Kirtan splitter reviews are approved; a Class discoverer or Class trimmer review (a person's look is needed) or a review that fails its checks is left open and named in the message.
+
 - Media manager: a **Delete original** button in the Dangerous block of the file details page does what Delete does and also moves the original file to the Trash (with its own confirmation).
 
 - Waveform: the zoom has a minus and a plus button around the slider; each click zooms 10%. The page opens with the whole recording visible (100%), also on a cut review.

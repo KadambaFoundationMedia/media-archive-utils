@@ -336,6 +336,7 @@ Decided by Edwin on 2026-11-30. Built in `mam/tools/class_trimmer/`; in the Acti
   - The run buttons are at the top, with a "Last run" line showing the latest job's result and an "Open the review" button when a review is waiting.
   - While a job for the file is queued or running, the page shows it and reloads itself when the job finishes.
   - Times are shown in the computer's own time zone.
+- **Review page, bulk approve (decided 2026-12-06, Edwin):** every open review has a checkbox (plus select all) and **Approve selected** approves each ticked one exactly as the details page would with nothing changed (Renamer: the form's starting values; Content discoverer: the proposed topics, title and description; Kirtan splitter: the proposed cut and mantra). Class discoverer and Class trimmer reviews are judgements (a verse choice, cuts and gains) and are never bulk approved; a review that fails its checks, is being applied, or is already decided stays open and is named in the message. Each approval is the normal one: same checks, Baserow switch, pipeline resume.
 - **Review detail page:**
   - Edit each W (the date allows placeholders), with a live filename preview validated against the convention.
   - See the evidence for each field and pick from conflicting candidates. Each item says where it was found: the filename, a folder name, the embedded ID3 tags (with the tag text), other files in the folder, the Baserow media table, the travel schedule or a naming rule.

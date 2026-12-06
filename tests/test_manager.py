@@ -3,6 +3,7 @@
 import re
 import shutil
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1601,3 +1602,28 @@ def test_header_credit_icon_colors(client):
     with session_scope() as s:
         set_credit_alert(s, True)
     assert "credit-red" in client.get("/nav/usage").text
+
+
+def test_approve_selected_reviews_as_proposed(client, archive, reference, no_baserow, settings):
+    client.post("/import", data={"root": 0, "path": ""})
+    run_queue()
+    client.post("/actions", data={"tool": "renamer", "scope": "all"})
+    run_queue()
+    with session_scope() as s:
+        review = s.scalars(select(m.Review).where(m.Review.outcome == "pending")).one()
+        review_id = review.id
+    page = client.get("/reviews").text
+    assert f'name="review" value="{review_id}"' in page and "Approve selected" in page
+    nothing = client.post("/reviews/approve-selected", data={}, follow_redirects=False)
+    assert "Nothing selected" in unquote(nothing.headers["location"])
+    done = client.post(
+        "/reviews/approve-selected", data={"review": [review_id]}, follow_redirects=False
+    )
+    assert done.status_code == 303 and "Approved 1 of 1" in unquote(done.headers["location"])
+    with session_scope() as s:
+        assert s.get(m.Review, review_id).outcome in ("approved", "edited")
+    # already decided: reported, nothing breaks
+    again = client.post(
+        "/reviews/approve-selected", data={"review": [review_id]}, follow_redirects=False
+    )
+    assert "already decided" in unquote(again.headers["location"])
