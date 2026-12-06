@@ -351,3 +351,16 @@ def test_the_renamer_holds_no_database_lock_while_it_tags_a_file_with_a_master(
     assert not locked
     folder = settings.media_processed_files_path / "Srimad-bhagavatam"
     assert any("Dont-Waste-Time" in p.name for p in folder.glob("*.wav"))
+
+
+def test_form_filename_of_converted_mp3_takes_mp3_extension(tmp_path, reference):
+    from mam.helpers.local_db import models as m
+    from mam.tools.renamer.editing import initial_values
+
+    record = m.MediaFile(
+        original_path=str(tmp_path / "R09_0003.mp3"),
+        current_name="2007-MM-DD_KKS_Simhachalam-de-3.mp3",
+        kind="audio",
+        meta={"confirmed": {"final_name": "2007-MM-DD_KKS_Simhachalam-de-3.wav"}},
+    )
+    assert initial_values(record)["filename"].endswith(".mp3")
