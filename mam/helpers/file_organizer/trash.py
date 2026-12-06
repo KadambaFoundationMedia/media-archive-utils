@@ -18,7 +18,7 @@ from mam.config import Settings, get_settings
 from mam.errors import MamError
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.app_settings import operator_name
-from mam.helpers.local_db.repo import record_event, set_status
+from mam.helpers.local_db.repo import record_event
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +30,7 @@ class DeleteResult:
     deleted: bool
     trashed: Path | None
     message: str
+    baserow: str = ""
 
 
 def _send_to_trash(path: Path) -> None:
@@ -165,6 +166,68 @@ def trash_processed_copy(
     return path
 
 
+def _baserow_step(
+    session: Session, record: m.MediaFile, settings: Settings, *, apply: bool
+) -> tuple[str, bool]:
+    """Delete the linked Baserow row (decided 2026-12-06). Returns (note, ok).
+
+    Follows the Baserow writes switch. A row another file of the portal still uses is kept, and a
+    row that is already gone counts as done. A failure is `ok=False`: nothing else is deleted.
+    """
+    from mam.helpers.baserow import BaserowClient
+    from mam.helpers.local_db.app_settings import baserow_writes_enabled
+
+    row_id = record.baserow_row_id
+    if not row_id:
+        return "", True
+    shared = session.scalar(
+        select(m.MediaFile.id).where(
+            m.MediaFile.baserow_row_id == row_id,
+            m.MediaFile.id != record.id,
+            m.MediaFile.status.not_in(("Excluded", DELETED)),
+        )
+    )
+    if shared:
+        return f"Baserow row {row_id} kept: another file still uses it", True
+    if not baserow_writes_enabled():
+        return f"Baserow row {row_id} kept: the Baserow writes switch is off", True
+    if not apply:
+        return f"Baserow row {row_id} would be deleted", True
+    try:
+        with BaserowClient(settings) as client:
+            try:
+                client.delete_row(client.media_table, row_id, tool="media-manager", dry_run=False)
+            except MamError as error:
+                if "404" not in str(error):
+                    raise
+                return f"Baserow row {row_id} was already gone", True
+    except MamError as error:
+        return f"Baserow row {row_id} could not be deleted: {error}", False
+    return f"Baserow row {row_id} deleted", True
+
+
+def purge_record(session: Session, record: m.MediaFile) -> None:
+    """Remove the local record and what hangs on it. The write log and file events stay (for
+    undo and the history) but no longer point at the record; derived files lose their parent."""
+    from sqlalchemy import delete, update
+
+    fid = record.id
+    session.flush()
+    session.execute(
+        update(m.FileEvent).where(m.FileEvent.media_file_id == fid).values(media_file_id=None)
+    )
+    session.execute(
+        update(m.BaserowWriteLog)
+        .where(m.BaserowWriteLog.media_file_id == fid)
+        .values(media_file_id=None)
+    )
+    session.execute(update(m.MediaFile).where(m.MediaFile.parent_id == fid).values(parent_id=None))
+    for table in (m.FileAlias, m.StatusHistory, m.WEvidence, m.Review, m.Job):
+        session.execute(delete(table).where(table.media_file_id == fid))
+    session.delete(record)
+    session.flush()
+
+
 def delete_file(
     session: Session,
     record: m.MediaFile,
@@ -172,10 +235,11 @@ def delete_file(
     dry_run: bool = True,
     settings: Settings | None = None,
 ) -> DeleteResult:
-    """Move the processed copy of `record` to the Trash and mark the record `Deleted`."""
+    """Delete a file from the portal (decided 2026-12-06): its copy in processed-files goes to the
+    Trash, the linked Baserow row is deleted (when the writes switch is on), and the local record
+    is removed. Originals are never touched. A record that an older version only marked `Deleted`
+    is removed the same way."""
     settings = settings or get_settings()
-    if record.status == DELETED:
-        return DeleteResult(False, None, "Already deleted")
     busy = session.scalar(
         select(m.Job.id).where(
             m.Job.media_file_id == record.id, m.Job.state.in_(("queued", "running"))
@@ -188,19 +252,28 @@ def delete_file(
         trashed = processed_copy(record, settings)
     except ValueError as error:
         return DeleteResult(False, None, str(error))
+    baserow_note, ok = _baserow_step(session, record, settings, apply=not dry_run)
     if dry_run:
-        return DeleteResult(False, trashed, "Dry run: nothing deleted")
+        return DeleteResult(False, trashed, "Dry run: nothing deleted", baserow_note)
+    if not ok:
+        return DeleteResult(False, None, baserow_note, baserow_note)
 
     was_sole_copy = sole_copy(record)
-    trash_processed_copy(session, record, tool="media-manager", settings=settings)
-    for review in session.scalars(
-        select(m.Review).where(m.Review.media_file_id == record.id, m.Review.outcome == "pending")
-    ):
-        review.outcome = "deleted"
-        review.operator = operator_name()
-    set_status(session, record, DELETED, "media-manager", f"deleted by {operator_name()}")
-    log.info("Deleted file %s (%s)", record.id, record.current_name)
-    message = "Moved to the Trash" if trashed else "Marked as deleted"
+    name = record.current_name or Path(record.original_path or "").name
+    if record.status != DELETED:
+        trash_processed_copy(session, record, tool="media-manager", settings=settings)
+    record_event(
+        session,
+        action="delete_record",
+        tool="media-manager",
+        dry_run=False,
+        media_file_id=None,
+        src=record.original_path,
+        detail={"name": name, "by": operator_name(), "baserow": baserow_note},
+    )
+    log.info("Deleted file %s (%s); %s", record.id, name, baserow_note or "no Baserow row")
+    purge_record(session, record)
+    message = "Moved to the Trash" if trashed else "Removed from the media manager"
     if trashed and was_sole_copy:
         message += " (the Renamer had moved the original, so this was the only copy)"
-    return DeleteResult(True, trashed, message)
+    return DeleteResult(True, trashed, message, baserow_note)
