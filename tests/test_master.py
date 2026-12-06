@@ -364,3 +364,45 @@ def test_form_filename_of_converted_mp3_takes_mp3_extension(tmp_path, reference)
         meta={"confirmed": {"final_name": "2007-MM-DD_KKS_Simhachalam-de-3.wav"}},
     )
     assert initial_values(record)["filename"].endswith(".mp3")
+
+
+def test_saving_a_converted_mp3_holds_no_database_lock_while_it_tags(
+    client, settings, tone, reference, no_baserow, monkeypatch
+):  # noqa: F811
+    """Seen 2026-12-06: Save renamed the WAV master through its session, then tagged through a
+    second one: "database is locked" after 30 s."""
+    import sqlite3
+
+    from mam.tools.renamer import editing
+
+    tone.unlink()
+    root = settings.media_sample_files_path
+    make_wav(root / FOLDER / f"{STEM}.wav")
+    import_all(client)
+    with session_scope() as s:
+        file_id = next(iter(ids(s).values()))
+    run_renamer(client, [file_id])
+    client.post("/actions", data={"tool": "mp3-maker", "ids": [file_id]})
+    run_queue()
+
+    real, locked = editing.apply_tags, []
+
+    def probe_lock(*args, **kwargs):
+        con = sqlite3.connect(settings.local_db_path, timeout=0.2)
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            con.rollback()
+        except sqlite3.OperationalError:
+            locked.append(True)
+        finally:
+            con.close()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(editing, "apply_tags", probe_lock)
+    with session_scope() as s:
+        mp3 = s.scalars(select(m.MediaFile).where(m.MediaFile.derivation == "mp3")).one()
+        values = editing.initial_values(mp3)
+        values["filename"] = values["filename"].replace("_KKS_", "_KKS_Renamed-")
+        values["baserow_row_id"] = editing.SKIP_ROW
+        editing.save(s, mp3, values, "test")
+    assert not locked
