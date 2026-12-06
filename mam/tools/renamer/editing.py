@@ -281,6 +281,10 @@ def initial_values(record: m.MediaFile) -> dict[str, Any]:
         or record.current_name
         or Path(record.original_path or "").name
     )
+    ext = record_ext(record)
+    if ext and Path(filename).suffix.lower().lstrip(".") != ext:
+        # an MP3 made from a WAV inherits the WAV's saved name; the file is the MP3
+        filename = str(Path(filename).with_suffix(f".{ext}"))
     derived = parse_filename(filename, ref)
     title = source.get("title") or derived["title"]
     if source.get("what") and is_stem_title(title, record.original_path):
