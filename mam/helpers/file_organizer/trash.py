@@ -233,12 +233,14 @@ def delete_file(
     record: m.MediaFile,
     *,
     dry_run: bool = True,
+    delete_original: bool = False,
     settings: Settings | None = None,
 ) -> DeleteResult:
     """Delete a file from the portal (decided 2026-12-06): its copy in processed-files goes to the
     Trash, the linked Baserow row is deleted (when the writes switch is on), and the local record
     is removed. Originals are never touched. A record that an older version only marked `Deleted`
-    is removed the same way."""
+    is removed the same way. With `delete_original` (decided 2026-12-06, Edwin: "Delete original")
+    the original on the NAS goes to the Trash too, the one place a tool deletes an original."""
     settings = settings or get_settings()
     busy = session.scalar(
         select(m.Job.id).where(
@@ -252,11 +254,38 @@ def delete_file(
         trashed = processed_copy(record, settings)
     except ValueError as error:
         return DeleteResult(False, None, str(error))
+    original = None
+    if delete_original:
+        # the original, or the copy the postfix option renamed (a moved one is the processed copy)
+        for candidate in ((record.meta or {}).get("original_now"), record.original_path):
+            if candidate and Path(candidate).is_file():
+                original = Path(candidate)
+                break
+        if original is not None and any(
+            original.resolve().is_relative_to(root) for root in settings.managed_roots
+        ):
+            msg = f"Refusing to trash a file in processed-files: {original}"
+            return DeleteResult(False, None, msg)
     baserow_note, ok = _baserow_step(session, record, settings, apply=not dry_run)
     if dry_run:
         return DeleteResult(False, trashed, "Dry run: nothing deleted", baserow_note)
     if not ok:
         return DeleteResult(False, None, baserow_note, baserow_note)
+    if original is not None:
+        try:
+            _send_to_trash(original)
+        except Exception as error:  # noqa: BLE001 - read-only share, permissions
+            msg = f"The original could not be moved to the Trash: {error}"
+            return DeleteResult(False, None, msg)
+        record_event(
+            session,
+            action="delete_original",
+            tool="media-manager",
+            dry_run=False,
+            media_file_id=record.id,
+            src=original,
+            detail={"to": "trash", "by": operator_name()},
+        )
 
     was_sole_copy = sole_copy(record)
     name = record.current_name or Path(record.original_path or "").name
@@ -274,6 +303,8 @@ def delete_file(
     log.info("Deleted file %s (%s); %s", record.id, name, baserow_note or "no Baserow row")
     purge_record(session, record)
     message = "Moved to the Trash" if trashed else "Removed from the media manager"
+    if original is not None:
+        message += f"; the original {original.name} went to the Trash too"
     if trashed and was_sole_copy:
         message += " (the Renamer had moved the original, so this was the only copy)"
     return DeleteResult(True, trashed, message, baserow_note)

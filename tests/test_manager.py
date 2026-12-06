@@ -2,6 +2,7 @@
 
 import re
 import shutil
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -1023,6 +1024,25 @@ def test_delete_from_the_details_page_closes_a_pending_review(
     # a second delete finds nothing, so nothing is trashed again
     assert client.post(f"/details/{file_id}/delete").status_code == 404
     assert len(trashed) == 1
+
+
+def test_delete_original_also_trashes_the_original(
+    client, archive, reference, no_baserow, settings, monkeypatch
+):
+    trashed = []
+    monkeypatch.setattr("mam.helpers.file_organizer.trash._send_to_trash", trashed.append)
+    file_id, copy = _renamed_copy(client, settings)
+    with session_scope() as s:
+        original = Path(s.get(m.MediaFile, file_id).original_path)
+    assert original.exists()
+    page = client.get(f"/details/{file_id}").text
+    assert f'action="/details/{file_id}/delete-original"' in page and "Delete original" in page
+    response = client.post(f"/details/{file_id}/delete-original", follow_redirects=False)
+    assert response.status_code == 303
+    assert trashed == [original, copy]
+    with session_scope() as s:
+        assert s.get(m.MediaFile, file_id) is None
+        assert s.scalars(select(m.FileEvent).where(m.FileEvent.action == "delete_original")).one()
 
 
 def test_delete_also_deletes_the_linked_baserow_row_when_writes_are_on(

@@ -212,5 +212,11 @@
     </form>
     <span class="small text-body-secondary">Removes the file from the media manager, its copy from processed-files{% if f.baserow_row_id %} and Baserow row {{ f.baserow_row_id }}{% endif %}. The original stays.</span>
   </div>
+  <div class="card-body border-top d-flex flex-wrap align-items-center gap-3">
+    <form method="post" action="/details/{{ f.id }}/delete-original" class="m-0">
+      <button class="btn btn-danger btn-sm" type="submit" id="delete-original" data-bs-toggle="tooltip" data-bs-title="Delete this file everywhere, also the original" onclick="return confirm('Delete the ORIGINAL too?\n\nOriginal: {{ f.original_path|e }}\n\nIt goes to the Trash together with the copy in processed-files{% if f.baserow_row_id %} and Baserow row {{ f.baserow_row_id }} is deleted (when Baserow writes is on){% endif %}. The file is removed from the media manager.')"><i class="fa-solid fa-skull-crossbones me-1"></i>Delete original</button>
+    </form>
+    <span class="small text-body-secondary">Everything Delete does, and the original file goes to the Trash too.</span>
+  </div>
 </div>
 {% endblock %}

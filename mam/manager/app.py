@@ -447,21 +447,23 @@ def create_app(start_queue: bool = True) -> FastAPI:
         return RedirectResponse(f"{back}{sep}msg={msg}", status_code=303)
 
     @app.post("/details/{file_id}/delete")
+    @app.post("/details/{file_id}/delete-original")
     def delete_one(request: Request, file_id: int):
         from mam.helpers.file_organizer.trash import delete_file
 
+        with_original = request.url.path.endswith("/delete-original")
         with session_scope() as session:
             record = session.get(m.MediaFile, file_id)
             if record is None:
                 raise HTTPException(404)
-            result = delete_file(session, record, dry_run=False)
+            result = delete_file(session, record, dry_run=False, delete_original=with_original)
         if not result.deleted:
             return RedirectResponse(f"/details/{file_id}?error={result.message}", status_code=303)
         notify(request)
         return RedirectResponse(
             f"/?msg=File deleted: {result.message}."
             + (f" {result.baserow}." if result.baserow else "")
-            + " The original was not touched.",
+            + ("" if with_original else " The original was not touched."),
             status_code=303,
         )
 
