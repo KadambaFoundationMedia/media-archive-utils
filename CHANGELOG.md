@@ -178,7 +178,6 @@ breaks stored data or commands raises the major number. Each entry names the com
 - Removed the experimental "Improve the chanted verse" option (a second transcription pass on the chanted verse); the test on real recordings was mixed.
 - Other-language words for chapter and text can be added in the Advanced block of the Settings page, so a verse announced in Dutch, Spanish and so on can be read when the numbers are spoken as digits or English words. Accented letters in the transcript are no longer split.
 
-
 ### Media manager
 - Scanning and importing reads the fingerprints of new files several at a time, so a folder on the NAS is registered about 5 times faster (measured with 0.2 s per file read).
 - Reset keeps the values set on the Settings page; only the Baserow writes switch is turned off again.
@@ -199,7 +198,6 @@ breaks stored data or commands raises the major number. Each entry names the com
 ### Class discoverer
 - A recording in which no verse is heard now goes to review when the file's only WHAT or category is a general one (`Class`, `Various`, `Unknown`), instead of being marked Done.
 
-
 ### Media manager
 - Settings page: the non-secret options that were only in `.env` are now set there, with autosave: Class discoverer (glossary fix and prompt, word timestamps, chunk length and timeout, Whisper languages, delay between vedabase.io requests), Kirtan splitter (early stop, analysis in separate processes), Review (random check rate) and General (operator name, worker counts; the workers apply after a restart). The `.env` value is the starting value. `START_THRESHOLD` is removed (nothing read it).
 
@@ -213,7 +211,6 @@ breaks stored data or commands raises the major number. Each entry names the com
 ### Renamer
 - Bhajans are always Kirtan: `Radhastami-Bhajanas` is filed under Kirtan, not Radhastami (unless it is a combination: a verse first, or `with`/`and`/`plus` before the word).
 
-
 ### Media manager
 - The statuses `Queued <Tool>` and `Processing <Tool>` are merged into `Queued` and `Processing`; the tool is shown in the file list's job column.
 
@@ -224,7 +221,6 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ### Class discoverer
 - New Settings option "Improve the chanted verse" (off by default): after the verse is confirmed, the chanting is transcribed a second time with the verse's transliteration from vedabase.io as Whisper's prompt.
-
 
 ### Media manager
 - The Run and Preview buttons now have short tooltips ("Process file(s)" and "Preview mode. No files are changed") instead of the long explanation.
@@ -249,7 +245,6 @@ breaks stored data or commands raises the major number. Each entry names the com
 - A transcript now follows its audio: when the Renamer renames the copy or files it in another category folder (also after a Save in the portal), the transcript moves and is renamed with it.
 - Transcripts are saved in the matching category subfolder of `transcriptions/`, the same folder the audio copy has in processed-files.
 - A verse only counts as the class verse when it is announced in the first 10 minutes and before the Translation or Purport is read, so a verse quoted in the purport can no longer win.
-
 
 ### Media manager
 - Settings page: the "File list" block is now called **Filters** and has a new option **Default Show** (50, 100, 200 or 500). The file list's Show selector starts on it and Reset all returns to it. It saves by itself.
@@ -291,7 +286,6 @@ breaks stored data or commands raises the major number. Each entry names the com
 - Video recordings: the audio is extracted as mp3 first.
 - Common phrases are ignored for now (they need a transcript).
 
-
 ### Media manager
 - New **Delete**: "Delete (to the Trash)" in the Files Action menu (selected or all matching files, with a confirmation) and a **Delete** button on the file details page. The copy in processed-files is moved to the Trash (macOS Trash, Windows Recycle Bin), so it can be put back by hand. The original on the NAS and the Baserow row are never touched. The file stays in the list with the status `Deleted` and is not processed again; an open review on it is closed.
 - **Exclude** now cleans up: the original stays where it was imported, and a copy the Renamer already made in processed-files is moved to the Trash (the button warns first). The file stays in the list as `Excluded` and is not processed again.
@@ -309,7 +303,6 @@ breaks stored data or commands raises the major number. Each entry names the com
 ## [1.0.0] - 2026-11-01
 
 First approved release: the helpers, the media manager and the Renamer.
-
 
 ### Media manager
 - Web portal (`uv run mam serve`) with file list, filters, file page, reviews, jobs and settings.
