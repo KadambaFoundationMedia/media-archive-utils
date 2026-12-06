@@ -14,16 +14,18 @@ and lets the pipeline go on.
 from __future__ import annotations
 
 import logging
+import shutil
 from pathlib import Path
 
 from sqlalchemy import select
 
-from mam.errors import MamError
+from mam.errors import CorruptedMedia, MamError
 from mam.helpers import master as masters
+from mam.helpers import wav_repair
 from mam.helpers.audio_optimizer import probe
 from mam.helpers.local_db import models as m
 from mam.helpers.local_db.hashing import fingerprint, sha256
-from mam.helpers.local_db.repo import set_status
+from mam.helpers.local_db.repo import record_event, set_status
 from mam.helpers.progress import report
 from mam.manager.tools import JobContext, ToolOutcome
 
@@ -60,10 +62,18 @@ def run_mp3_maker(ctx: JobContext) -> ToolOutcome:
     mp3 = processed.with_suffix(".mp3")
     if mp3.exists():
         raise MamError(f"{mp3.name} already exists; the MP3 was not made")
+    diag = wav_repair.diagnose(processed, readable=_readable(processed))
     if ctx.dry_run:
-        return ToolOutcome(
-            "info", f"Would keep {processed.name} as the master and make {mp3.name} (320 kbps)"
+        fix = (
+            f"Would repair the damaged WAV ({diag.summary()}), then " if diag.damaged else "Would "
         )
+        return ToolOutcome(
+            "info",
+            f"{fix}keep {processed.name} as the master and make {mp3.name} (320 kbps)",
+        )
+    if diag.damaged:
+        report("Repairing the damaged WAV", 0.05)
+        _repair(ctx, record, processed, diag)
 
     ctx.session.commit()  # encoding takes a while; do not hold the database
     report("Converting to MP3", 0.1)
@@ -95,6 +105,58 @@ def run_mp3_maker(ctx: JobContext) -> ToolOutcome:
         {"made": True, "mp3": str(mp3), "master": str(processed), "mp3_file_id": mp3_id},
         status="Skipped",
     )
+
+
+def _readable(path: Path) -> bool:
+    try:
+        probe(path)
+    except CorruptedMedia:
+        return False
+    return True
+
+
+def repair_dir(settings) -> Path:
+    return settings.work_dir / "wav-repair"
+
+
+def _repair(ctx: JobContext, record: m.MediaFile, processed: Path, diag) -> None:
+    """Replace the damaged processed copy by a repaired one (decided 2026-12-06). The damaged
+    copy is kept in the work folder first, so nothing is lost; the original is never touched."""
+    settings = ctx.settings
+    kept = repair_dir(settings) / f"{record.id}-{processed.stat().st_size}-damaged.wav"
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    if kept.exists():
+        kept.unlink()
+    shutil.move(str(processed), str(kept))
+    try:
+        wav_repair.write_repaired(kept, processed, diag)
+        info = probe(processed)
+        if abs(info.duration - diag.duration_s) > masters.DURATION_MARGIN_S:
+            raise MamError(
+                f"The repaired WAV is {info.duration:.1f} s, expected {diag.duration_s:.1f} s"
+            )
+    except Exception:
+        processed.unlink(missing_ok=True)
+        shutil.move(str(kept), str(processed))  # put the damaged copy back
+        raise
+    stat = processed.stat()
+    record.size, record.mtime = stat.st_size, stat.st_mtime
+    record.fingerprint, record.sha256 = fingerprint(processed), sha256(processed)
+    record.meta = {
+        **(record.meta or {}),
+        "wav_repair": {
+            "kind": diag.kind,
+            "damaged_copy": str(kept),
+            "lead_removed_s": round(diag.lead_s, 1),
+            "format": [diag.rate, diag.channels, diag.bits],
+            "format_source": diag.format_source,
+        },
+    }
+    record_event(
+        ctx.session, action="repair_wav", tool=TOOL, dry_run=False, media_file_id=record.id,
+        src=kept, dst=processed, detail=record.meta["wav_repair"],
+    )  # fmt: skip
+    log.info("Repaired %s: %s", processed.name, diag.summary())
 
 
 def _free_original_path(session, wav_original: Path) -> str:
