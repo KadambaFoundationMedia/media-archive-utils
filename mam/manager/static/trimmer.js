@@ -74,7 +74,7 @@
         message: "",
         note: "",
         cutMuch: false,
-        zoomLevel: 4,
+        zoomLevel: 100,
         formatTime,
         labels: (name) => cfg.labels[name] || name,
 
@@ -486,13 +486,18 @@
         },
 
         zoom() {
-          if (ws) ws.zoom(Number(this.zoomLevel));
+          if (ws) ws.zoom(mamWave.pxFor(this.$refs.wave, this.duration, Number(this.zoomLevel)));
+        },
+
+        zoomStep(direction) {
+          this.zoomLevel = mamWave.nudgeLevel(this.zoomLevel, direction);
+          this.zoom();
         },
 
         zoomToBoundary() {
           const b = this.boundary(this.sel);
           if (!ws || b == null || this.status !== "ready") return;
-          this.zoomLevel = 40;
+          this.zoomLevel = mamWave.levelFor(this.$refs.wave, this.duration, 40);
           ws.zoom(40);
           // the waveform is drawn again after a zoom: scroll once it has its new width
           setTimeout(() => ws.setScrollTime(Math.max(0, b - 15)), 150);

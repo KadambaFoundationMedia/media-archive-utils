@@ -7,6 +7,8 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+- Waveform: the zoom has a minus and a plus button around the slider; each click zooms 10%. The page opens with the whole recording visible (100%), also on a cut review.
+
 ### MP3 maker
 - A damaged WAV is repaired first (new `mam/helpers/wav_repair.py`): a recording that lost its header (and its first minutes, as `R09_0019.WAV`) or has wrong chunk sizes no longer fails the later tools with "ffprobe cannot read". The empty start is left out, the damaged copy is kept in the work folder, the original is untouched.
 

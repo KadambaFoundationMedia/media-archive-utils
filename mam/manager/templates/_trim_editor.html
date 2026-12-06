@@ -42,8 +42,9 @@
             <i class="fa-solid fa-scissors"></i> Split
           </button>
           <div class="d-flex align-items-center gap-2 ms-auto">
-            <label class="text-body-secondary mb-0" for="zoom" data-bs-toggle="tooltip" data-bs-title="Zoom"><i class="fa-solid fa-magnifying-glass-plus"></i></label>
-            <input id="zoom" type="range" class="form-range" style="width: 9rem" min="1" max="300" step="1" x-model="zoomLevel" @input="zoom()">
+            <button type="button" class="btn btn-outline-secondary btn-sm" @click="zoomStep(-1)" aria-label="Zoom out" data-bs-toggle="tooltip" data-bs-title="Zoom out 10%"><i class="fa-solid fa-minus"></i></button>
+          <input id="zoom" type="range" class="form-range" style="width: 9rem" min="100" max="5000" step="1" x-model="zoomLevel" @input="zoom()" aria-label="Zoom">
+          <button type="button" class="btn btn-outline-secondary btn-sm" @click="zoomStep(1)" aria-label="Zoom in" data-bs-toggle="tooltip" data-bs-title="Zoom in 10%"><i class="fa-solid fa-plus"></i></button>
           </div>
         </div>
         <div class="d-flex flex-wrap align-items-center gap-2 mt-2" x-show="sel !== null">

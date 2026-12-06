@@ -72,6 +72,23 @@
   }
 
   // one waveform, the same on every page: wavesurfer.js with the regions and hover plugins
+  // zoom is a percentage: 100 shows the whole recording across the container
+  const ZOOM_MIN = 100;
+  const ZOOM_MAX = 5000;
+  function fitPx(container, duration) {
+    return Math.max(0.01, (container.clientWidth || 800) / Math.max(1, duration));
+  }
+  function pxFor(container, duration, level) {
+    return (fitPx(container, duration) * level) / 100;
+  }
+  function levelFor(container, duration, px) {
+    return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((px / fitPx(container, duration)) * 100)));
+  }
+  function nudgeLevel(level, direction) {
+    const next = direction > 0 ? Number(level) * 1.1 : Number(level) / 1.1;
+    return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(next)));
+  }
+
   function createWave(container, fileId, data, zoom) {
     const style = getComputedStyle(document.documentElement);
     const dark = document.documentElement.getAttribute("data-bs-theme") === "dark";
@@ -97,7 +114,7 @@
       duration: data.duration,
       height: 150,
       normalize: true,
-      minPxPerSec: zoom,
+      minPxPerSec: pxFor(container, data.duration, zoom),
       waveColor: dark ? "#938F99" : "#79747E",
       progressColor: dark ? "#D0BCFF" : "#6750A4",
       cursorColor: dark ? "#F2B8B5" : "#B3261E",
@@ -117,7 +134,7 @@
   }
 
   // shared with the class trimmer's editor (trimmer.js)
-  window.mamWave = { formatTime, parseTime, copyText, rgba, createWave, loadPeaks };
+  window.mamWave = { pxFor, levelFor, nudgeLevel, ZOOM_MIN, ZOOM_MAX, formatTime, parseTime, copyText, rgba, createWave, loadPeaks };
 
   document.addEventListener("alpine:init", () => {
     Alpine.data("cutEditor", (cfg) => ({
@@ -131,7 +148,7 @@
       now: 0,
       copied: false,
       cutProblem: "",
-      zoomLevel: 4,
+      zoomLevel: 100,
       mantra: cfg.mantra,
       review: !!cfg.review, // a Kirtan splitter review: the cut can be set; else the player only plays
       _ws: null,
@@ -178,14 +195,12 @@
         ws.once("decode", () => {
           this.status = "ready";
           if (this.cut != null) this._drawRegions();
-          this.zoomToCut();
         });
         // some browsers only fire 'ready' once the audio can play
         ws.once("ready", () => {
           if (this.status === "loading") {
             this.status = "ready";
             if (this.cut != null) this._drawRegions();
-            this.zoomToCut();
           }
         });
       },
@@ -298,13 +313,18 @@
       },
 
       zoom() {
-        if (this._ws) this._ws.zoom(Number(this.zoomLevel));
+        if (this._ws) this._ws.zoom(pxFor(this.$refs.wave, this.duration, Number(this.zoomLevel)));
+      },
+
+      zoomStep(direction) {
+        this.zoomLevel = nudgeLevel(this.zoomLevel, direction);
+        this.zoom();
       },
 
       zoomToCut() {
         if (!this._ws) return;
         if (this.cut == null) return;
-        this.zoomLevel = 40;
+        this.zoomLevel = levelFor(this.$refs.wave, this.duration, 40);
         this._ws.zoom(40);
         // the waveform is drawn again after a zoom: scroll once it has its new width
         setTimeout(() => this._ws && this._ws.setScrollTime(Math.max(0, this.cut - 15)), 150);
