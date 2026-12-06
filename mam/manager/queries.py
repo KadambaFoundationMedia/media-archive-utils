@@ -161,6 +161,9 @@ def all_statuses(present: dict[str, int] | None = None) -> list[str]:
 
     ordered = ["Not processed", QUEUED, PROCESSING]
     for name in PIPELINE_ORDER:
+        if name == "mp3-maker" and name in TOOLS:  # sets no status itself; its new MP3 has one
+            ordered.append(f"{TOOLS[name].label} Done")
+            continue
         if name in TOOLS and TOOLS[name].sets_status:
             label = TOOLS[name].label
             if name == "kirtan-splitter":  # it says what it found instead of "Done"
