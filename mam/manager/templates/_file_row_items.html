@@ -14,6 +14,7 @@
     <tr class="file-row{% if flt.sort == 'path' and ns.stripe is even %} stripe{% endif %}">
       <td><input class="form-check-input row-select" type="checkbox" name="ids" value="{{ f.id }}" aria-label="Select"></td>
       <td class="text-break">
+        {% if f.status not in ('Excluded', 'Deleted') %}<button type="button" class="btn-play" data-play="{{ f.id }}" aria-label="Play" data-bs-toggle="tooltip" data-bs-title="Play"><i class="fa-solid fa-circle-play"></i></button>{% endif %}
         <a href="/details/{{ f.id }}" class="fw-medium file-link">{{ f.original_path | basename }}</a>
         {% set files = multi.get(f.id) if multi else none %}
         {% if files %}{% set about = files | files_summary %}<span class="multi-file text-primary ms-1 text-nowrap" tabindex="0" role="img" aria-label="{{ about }}" data-bs-toggle="tooltip" data-bs-title="{{ about }}"><i class="fa-solid fa-layer-group"></i> <span class="small">{{ files | length }}</span></span>{% endif %}

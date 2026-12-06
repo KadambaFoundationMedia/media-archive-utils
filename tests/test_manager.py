@@ -423,6 +423,7 @@ def test_file_list_opens_on_all_files_until_settings_choose_a_default(
     client.post("/import", data={"root": 0, "path": ""})
     run_queue()
     assert "All files (2)" in client.get("/").text and "R09_0004.MP3" in client.get("/").text
+    assert client.get("/").text.count('class="btn-play"') == 2  # one play button per row
     client.post("/actions", data={"tool": "renamer", "scope": "all"})
     run_queue()
     page = client.get("/").text
