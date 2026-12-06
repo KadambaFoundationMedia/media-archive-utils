@@ -384,6 +384,9 @@ def save(
             title = row.title.strip()
         if row.tag and row.tag.strip() and not tag:
             tag = row.tag.strip()
+    # follow_rename wrote through this session; write_baserow and apply_tags write through their
+    # own connections, and SQLite would make them wait 30 s for this one, then "database is locked"
+    session.commit()
     skip_row = row_id == SKIP_ROW  # "Do not create row": the file is renamed, Baserow untouched
     data = {
         **old,
@@ -423,6 +426,7 @@ def save(
             record, data, placed.dst, settings, dry_run=False, live=writes
         )
     data["place_country"] = remember_place_country(place, cc, ref, write=writes)
+    session.commit()
     tagged = apply_tags(
         placed.dst, data, ref, dry_run=False, media_file_id=record.id, tool="manual-edit"
     )
