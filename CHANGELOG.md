@@ -7,6 +7,9 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+### Media manager
+- File list: every row has a play button (icon, tooltip "Play") that plays the file in the list without opening its page; one file plays at a time, the button turns into pause while it plays. WMA and video play through the same small mp3 preview as the waveform.
+
 ### Content discoverer
 - The place check accepts spelling variants and diacritics (`Vṛndāvana` for `Vrindavan`) and the place's Baserow aliases, so such descriptions no longer go to review.
 

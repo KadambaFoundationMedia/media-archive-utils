@@ -248,3 +248,53 @@ document.addEventListener("submit", (event) => {
     form.addEventListener("change", reopen);
   }, 0);
 });
+
+// Play button in the file list: one shared player, so only one file plays at a time.
+(() => {
+  let audio = null;
+  let current = null;
+  const mark = () => {
+    document.querySelectorAll(".btn-play").forEach((btn) => {
+      const on = current !== null && btn.dataset.play === current;
+      btn.classList.toggle("playing", on);
+      const icon = btn.querySelector("i");
+      if (icon) icon.className = on ? "fa-solid fa-circle-pause" : "fa-solid fa-circle-play";
+      const tip = on ? "Pause" : "Play";
+      btn.setAttribute("aria-label", tip);
+      btn.setAttribute("data-bs-title", tip);
+      btn.removeAttribute("title");
+      window.bootstrap?.Tooltip.getInstance(btn)?.setContent({ ".tooltip-inner": tip });
+    });
+  };
+  const failed = () => {
+    const btn = document.querySelector(`.btn-play[data-play="${current}"]`);
+    current = null;
+    mark();
+    if (btn) { btn.classList.add("play-failed"); btn.setAttribute("data-bs-title", "Cannot be played"); }
+  };
+  document.addEventListener("click", (event) => {
+    const btn = event.target.closest(".btn-play");
+    if (!btn) return;
+    event.preventDefault();
+    const id = btn.dataset.play;
+    if (!audio) {
+      audio = new Audio();
+      audio.preload = "none";
+      audio.addEventListener("ended", () => { current = null; mark(); });
+      audio.addEventListener("error", failed);
+    }
+    if (current === id) {
+      if (audio.paused) audio.play().catch(failed); else audio.pause();
+      current = audio.paused ? null : id;
+      mark();
+      return;
+    }
+    btn.classList.remove("play-failed");
+    audio.src = `/files/${id}/waveform/audio`;
+    current = id;
+    mark();
+    audio.play().catch(failed);
+  });
+  // The list refreshes itself while jobs run: show the playing row again afterwards.
+  document.body.addEventListener("htmx:afterSettle", mark);
+})();

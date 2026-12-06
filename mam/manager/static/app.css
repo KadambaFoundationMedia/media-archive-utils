@@ -298,3 +298,20 @@
 [data-bs-theme="dark"] .credit-lime { color: #c4e86a; }
 [data-bs-theme="dark"] .credit-orange { color: #ffb15c; }
 [data-bs-theme="dark"] .credit-red { color: #ffb4ab; }
+
+/* Play button in the file list (icon only, like the Stop icon) */
+.btn-play {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  background: none;
+  border: 0;
+  padding: 0 0.25rem 0 0;
+  line-height: 1;
+  font-size: 1.25rem;
+  color: var(--bs-primary);
+  cursor: pointer;
+}
+.btn-play:hover, .btn-play:focus-visible { transform: scale(1.12); }
+.btn-play.playing { color: var(--bs-success); }
+.btn-play.play-failed { color: var(--bs-secondary-color); }
