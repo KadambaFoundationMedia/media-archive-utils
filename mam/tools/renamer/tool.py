@@ -600,6 +600,10 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     if master_dst is not None:
         data["master"] = str(master_dst)
     if not ctx.dry_run:
+        # follow_rename / place_master may have written through this session; the tag step and
+        # the persist step below write through their own sessions, and SQLite would make them
+        # wait 30 s for this one (and every other job with them), then fail "database is locked".
+        ctx.session.commit()
         report("Writing the ID3 tags", safe_to_stop=False)
     tagged = apply_tags(
         final_dst, data, res.ref, dry_run=ctx.dry_run, media_file_id=record.id, tool=TOOL
@@ -617,6 +621,7 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
             proposal.notes.extend(d.warnings)
 
     if not ctx.dry_run:
+        ctx.session.commit()  # place_duplicates may have written; see above
         # Persist the new location at once, so a retry after a Baserow error renames in place.
         with session_scope() as s:
             s.execute(

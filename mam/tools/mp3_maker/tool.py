@@ -31,6 +31,7 @@ from mam.manager.tools import JobContext, ToolOutcome
 
 log = logging.getLogger(__name__)
 TOOL = "mp3-maker"
+CONVERT_DONE = "Convert to MP3 Done"
 
 
 def _nothing(summary: str) -> ToolOutcome:
@@ -86,8 +87,14 @@ def run_mp3_maker(ctx: JobContext) -> ToolOutcome:
             f"The MP3 is {wrote:.1f} s but the WAV is {master_length:.1f} s; it was removed"
         )
 
-    mp3_id = _new_recording(ctx, record, processed, mp3)
-    ctx.session.commit()
+    try:
+        mp3_id = _new_recording(ctx, record, processed, mp3)
+        ctx.session.commit()
+    except Exception:
+        # a failed job must not leave the MP3 behind: a retry would stop at "already exists"
+        ctx.session.rollback()
+        mp3.unlink(missing_ok=True)
+        raise
 
     # The Renamer tags the MP3 and writes audio_file_location and audio_wav_location; in a
     # pipeline the MP3's own row goes on with the next tool (the WAV row is finished).
@@ -205,7 +212,8 @@ def _new_recording(ctx: JobContext, wav: m.MediaFile, wav_path: Path, mp3: Path)
     session.flush()
     masters.set_master(record, wav_path, generated=True)
     # through the history, so a stopped job can restore it
-    set_status(session, record, wav.status, TOOL, f"made from {wav_path.name}")
+    # the status names the tool that was run (decided 2026-12-06), not the Renamer that follows
+    set_status(session, record, CONVERT_DONE, TOOL, f"made from {wav_path.name}")
     wav.baserow_row_id = None  # the row belongs to the MP3 now
     wav.meta = {**meta, "master_of": record.id}
     set_status(session, wav, "Skipped", TOOL, f"kept as the WAV master of {mp3.name}")
