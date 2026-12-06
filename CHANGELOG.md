@@ -9,6 +9,8 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ### MP3 maker
 - A damaged WAV is repaired first (new `mam/helpers/wav_repair.py`): a recording that lost its header (and its first minutes, as `R09_0019.WAV`) or has wrong chunk sizes no longer fails the later tools with "ffprobe cannot read". The empty start is left out, the damaged copy is kept in the work folder, the original is untouched.
+### Media manager
+- File list: every row has a play button (icon, tooltip "Play") that plays the file in the list without opening its page; one file plays at a time, the button turns into pause while it plays. WMA and video play through the same small mp3 preview as the waveform.
 
 ### Content discoverer
 - The place check accepts spelling variants and diacritics (`Vṛndāvana` for `Vrindavan`) and the place's Baserow aliases, so such descriptions no longer go to review.
