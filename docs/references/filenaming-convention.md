@@ -93,7 +93,7 @@ A file is always renamed with whatever is known. A WHO, WHAT or WHERE that is no
 
 ## Clashes and duplicates
 - Recordings from the same day are told apart by their WHAT (e.g. a morning SB class and an evening BG class).
-- If a different file already has the exact same name, add `-2`, `-3`, ... before the extension, e.g. `2018-01-09_KKS_SB-9-20-20_Vrindavan-in-2.mp3`. The file is flagged for review.
+- If a different file already has the exact same name, add `-2`, `-3`, ... before the extension, e.g. `2018-01-09_KKS_SB-9-20-20_Vrindavan-in-2.mp3`. The file is noted, not flagged: a review would block the later tools (decided 2026-12-09).
 - If a file with the same name and the same size already exists, save it with `_duplicate`, e.g. `2018-01-09_KKS_SB-9-20-20_Vrindavan-in_duplicate.mp3`.
 
 ## Correcting messy source names

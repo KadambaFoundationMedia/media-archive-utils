@@ -565,9 +565,12 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
         proposal.new_name = unique2
         unique, other = unique2, other2
     if other:
-        proposal.flags.append(
+        # A note, not a review (decided 2026-12-09, Edwin): files from one event or camp often
+        # share date, WHAT and place (two versions of one class), and a flag would only block
+        # the later tools, which tell them apart.
+        proposal.notes.append(
             f"Same name as another recording ({Path(other).name}); named {unique} instead. "
-            "Add a title or date that tells them apart."
+            "A later tool's title or verse tells them apart."
         )
         proposal.new_name = unique
     placed = organizer.organize(
