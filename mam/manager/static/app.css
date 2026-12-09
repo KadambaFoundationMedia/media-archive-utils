@@ -315,3 +315,33 @@
 .btn-play:hover, .btn-play:focus-visible { transform: scale(1.12); }
 .btn-play.playing { color: var(--bs-success); }
 .btn-play.play-failed { color: var(--bs-secondary-color); }
+
+/* Searchable, resettable dropdowns (static/combo.js; Material 3 colors through the Bootstrap variables) */
+.mam-combo { position: relative; display: block; min-width: 0; }
+.mam-combo.w-auto { display: inline-block; width: auto; }
+.input-group > .mam-combo { flex: 1 1 auto; width: 1%; }
+.input-group > .mam-combo > .mam-combo-btn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.mam-combo-native { position: absolute !important; opacity: 0; pointer-events: none; width: 1px; height: 1px; left: 0; bottom: 0; }
+.mam-combo-btn { text-align: left; display: block; width: 100%; padding-right: 3.2rem !important; cursor: pointer; }
+.mam-combo-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mam-combo-text.is-placeholder { color: var(--bs-secondary-color); }
+.mam-combo-reset {
+  position: absolute; top: 50%; right: 1.7rem; transform: translateY(-50%);
+  border: 0; background: transparent; color: var(--bs-secondary-color);
+  width: 1.4rem; height: 1.4rem; line-height: 1.4rem; padding: 0; border-radius: 50%; font-size: .8rem;
+}
+.mam-combo-reset:hover, .mam-combo-reset:focus-visible { background: var(--bs-secondary-bg); color: var(--bs-body-color); }
+.mam-combo-reset[hidden] { display: none; }
+.mam-combo-panel {
+  position: fixed; z-index: 2000; max-width: min(90vw, 28rem);
+  background: var(--bs-tertiary-bg); color: var(--bs-body-color);
+  border: 1px solid var(--bs-border-color); border-radius: 12px; padding: .4rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .3);
+}
+.mam-combo-search { margin-bottom: .3rem; }
+.mam-combo-list { max-height: 18rem; overflow-y: auto; }
+.mam-combo-item { padding: .3rem .6rem; border-radius: 8px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mam-combo-item.active, .mam-combo-item:hover { background: var(--bs-primary-bg-subtle); }
+.mam-combo-item.selected { font-weight: 600; }
+.mam-combo-group { padding: .3rem .6rem 0; font-size: .75rem; color: var(--bs-secondary-color); text-transform: uppercase; letter-spacing: .04em; }
+.mam-combo-none { padding: .3rem .6rem; color: var(--bs-secondary-color); }

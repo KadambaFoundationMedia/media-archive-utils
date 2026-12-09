@@ -722,15 +722,13 @@ def test_run_holds_the_baserow_row_while_there_is_no_what(
 
 def test_filters_have_clear_buttons(client):
     page = client.get("/").text
-    for target in ("q", "status", "category", "kind", "sort"):
-        assert f'data-target="{target}"' in page  # always visible
-    # dimmed (disabled) while there is nothing to clear; status clears to All files
+    assert 'data-target="q"' in page  # the search field has its own clear button
+    # the dropdown filters are reset by their combo x (static/combo.js), with these defaults
+    assert 'id="status" name="status" data-default="__all"' in page
+    assert 'id="sort" name="sort" data-default="path"' in page
+    # dimmed (disabled) while there is nothing to clear
     assert 'clear-filter" disabled data-target="q"' in page
-    assert 'clear-filter" disabled data-target="status"' in page  # default is All files
-    page = client.get("/", params={"status": "__review"}).text
-    assert 'clear-filter"  data-target="status" data-default="__all"' in page
     page = client.get("/", params={"status": "__all", "q": "SB", "folder": "/x/sample/2008"}).text
-    assert 'clear-filter" disabled data-target="status"' in page
     assert 'clear-filter"  data-target="q"' in page
     assert "Clear folder" in page
 
