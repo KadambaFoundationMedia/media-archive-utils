@@ -7,6 +7,8 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+- Media manager: every dropdown (file list filters, Action menu, Settings, file page and review forms) is now searchable and has a reset (x) button that puts it back to its default. One shared component, so new dropdowns get it automatically. The separate clear buttons of the select filters are gone; the x replaces them.
+
 - Media manager: Save on the file page no longer fails with "database is locked" (the rename's database write was left open while the tags were recorded through a second connection).
 
 - Media manager: saving a converted MP3 on the file page no longer fails with "database is locked". Save renamed the WAV master through its database session and then tagged the file through a second one, which waited 30 s and failed. Save now commits before tagging and writing Baserow.

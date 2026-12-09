@@ -49,6 +49,13 @@ document.addEventListener("click", (event) => {
   field.dispatchEvent(new Event("change", { bubbles: true }));
   syncClearButtons();
 });
+// Resetting the Sort dropdown also returns to ascending.
+document.addEventListener("combo-reset", (event) => {
+  if (event.target.id === "sort") {
+    const desc = document.getElementById("desc");
+    if (desc?.checked) { desc.checked = false; desc.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+});
 document.getElementById("filters")?.addEventListener("input", syncClearButtons);
 document.getElementById("filters")?.addEventListener("change", syncClearButtons);
 

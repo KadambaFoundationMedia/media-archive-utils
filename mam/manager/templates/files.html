@@ -13,7 +13,7 @@
   <div class="col-6 col-md-4 col-lg-2">
     <label class="form-label small mb-0" for="status">Status</label>
     <div class="input-group input-group-sm">
-    <select class="form-select" id="status" name="status">
+    <select class="form-select" id="status" name="status" data-default="{{ default_status }}">
       {% for value, label, n in [('__all', 'All files', facets.all), ('__review', 'Review', facets.review), ('__failed', 'Failed', facets.failed)] %}
       <option value="{{ value }}" {% if flt.status == value %}selected{% endif %}>{{ label }} ({{ n }})</option>
       {% endfor %}
@@ -21,7 +21,6 @@
         {% for s, n in facets.statuses %}<option value="{{ s }}" {% if flt.status == s %}selected{% endif %}>{{ s }} ({{ n }})</option>{% endfor %}
       </optgroup>
     </select>
-    <button type="button" class="btn btn-outline-secondary clear-filter" {% if flt.status == '__all' %}disabled{% endif %} data-target="status" data-default="__all" title="Clear status (show all files)" aria-label="Clear status (show all files)"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg-2">
@@ -31,7 +30,6 @@
       <option value="">All</option>
       {% for c in facets.categories %}<option value="{{ c }}" {% if flt.category == c %}selected{% endif %}>{{ c }}</option>{% endfor %}
     </select>
-    <button type="button" class="btn btn-outline-secondary clear-filter" {% if not flt.category %}disabled{% endif %} data-target="category" data-default="" title="Clear category" aria-label="Clear category"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg-1">
@@ -42,7 +40,6 @@
       <option value="audio" {% if flt.kind == 'audio' %}selected{% endif %}>Audio</option>
       <option value="video" {% if flt.kind == 'video' %}selected{% endif %}>Video</option>
     </select>
-    <button type="button" class="btn btn-outline-secondary clear-filter" {% if not flt.kind %}disabled{% endif %} data-target="kind" data-default="" title="Clear type" aria-label="Clear type"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg-1">
@@ -52,25 +49,23 @@
       <option value="">All</option>
       <option value="poor" {% if flt.audio == 'poor' %}selected{% endif %}>Poor</option>
     </select>
-    <button type="button" class="btn btn-outline-secondary clear-filter" {% if not flt.audio %}disabled{% endif %} data-target="audio" data-default="" title="Clear audio" aria-label="Clear audio"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </div>
   <div class="col-6 col-md-6 col-lg-2">
     <label class="form-label small mb-0" for="sort">Sort</label>
     <div class="input-group input-group-sm">
-      <select class="form-select" id="sort" name="sort">
+      <select class="form-select" id="sort" name="sort" data-default="path">
         {% for key, label in [('path','Path'),('date','Date'),('name','New name'),('status','Status'),('category','Category'),('updated','Updated')] %}
         <option value="{{ key }}" {% if flt.sort == key %}selected{% endif %}>{{ label }}</option>
         {% endfor %}
       </select>
       <input type="checkbox" class="btn-check" id="desc" name="desc" value="1" {% if flt.desc %}checked{% endif %}>
       <label class="btn btn-outline-secondary" for="desc" title="Descending"><i class="fa-solid fa-arrow-down-wide-short"></i></label>
-      <button type="button" class="btn btn-outline-secondary clear-filter" {% if flt.sort == 'path' and not flt.desc %}disabled{% endif %} data-target="sort" data-default="path" title="Clear sort (back to Path)" aria-label="Clear sort (back to Path)"><i class="fa-solid fa-xmark"></i></button>
     </div>
   </div>
   <div class="col-6 col-md-4 col-lg-1">
     <label class="form-label small mb-0" for="size">Show</label>
-    <select class="form-select form-select-sm" id="size" name="size" title="How many files to load at first and with each Load more">
+    <select class="form-select form-select-sm" id="size" name="size" data-default="{{ default_size }}" title="How many files to load at first and with each Load more">
       {% for n in page_sizes %}<option value="{{ n }}" {% if flt.size == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
     </select>
   </div>

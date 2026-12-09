@@ -56,7 +56,7 @@
       <div class="card-body">
         <label class="form-label small mb-1" for="default_status">Default Status filter{{ tip("The file list opens on this status, and Reset all returns to it. Default: All files.") }}</label>
         <div class="d-flex gap-2 align-items-center">
-          <select class="form-select form-select-sm w-auto" id="default_status" name="default_status"
+          <select class="form-select form-select-sm w-auto" id="default_status" name="default_status" data-default="__all"
                   hx-post="/settings/default-status" hx-trigger="change" hx-include="this"
                   hx-target="#saved-default-status" hx-swap="innerHTML">
             {% for value, label, group in status_choices %}
@@ -69,7 +69,7 @@
         </div>
         <label class="form-label small mb-1 mt-3" for="default_size">Default Show{{ tip("How many files the file list loads at first and with each Load more. The file list opens on this number, and Reset all returns to it. Default: 50.") }}</label>
         <div class="d-flex gap-2 align-items-center">
-          <select class="form-select form-select-sm w-auto" id="default_size" name="default_size"
+          <select class="form-select form-select-sm w-auto" id="default_size" name="default_size" data-default="50"
                   hx-post="/settings/default-size" hx-trigger="change" hx-include="this"
                   hx-target="#saved-default-size" hx-swap="innerHTML">
             {% for n in page_sizes %}<option value="{{ n }}" {% if default_size == n %}selected{% endif %}>{{ n }}</option>{% endfor %}

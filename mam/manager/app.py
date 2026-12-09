@@ -318,6 +318,8 @@ def create_app(start_queue: bool = True) -> FastAPI:
             flt=flt,
             facets=facets,
             page_sizes=queries.PAGE_SIZES,
+            default_status=default_status_setting(),
+            default_size=default_size_setting(),
             menu=menu_tools(),
         )
 
