@@ -108,6 +108,9 @@ class Proposal:
     new_place: dict[str, str] | None = None
     speakers: list[str] = field(default_factory=list)
     event: str | None = None  # the festival or event a parent folder names (for titles)
+    # The source name (`ZOOM0002`, `KKS168`) of a file whose name gives no WHAT of its own: the
+    # Renamer adds it to the WHAT when another recording would get the same name.
+    stand_in: str | None = None
 
     def to_dict(self, **extra: Any) -> dict[str, Any]:
         data = asdict(self)
@@ -347,6 +350,9 @@ class Resolver:
             new_place=new_place,
             speakers=speakers,
             event=self._folder_event(ctx),
+            stand_in=(
+                None if name.descriptive else re.sub(r"[^A-Za-z0-9]+", "-", path.stem).strip("-")
+            ),
         )
         self._kirtan_title(proposal)
         return proposal
@@ -656,6 +662,16 @@ class Resolver:
                 + ". The place is left open; choose it in the review."
             )
 
+    @staticmethod
+    def _country_named_in_place(name, visited: set[str]) -> str | None:
+        """The one country a country word in the WHERE text names (`Serbia-Summercamp` -> rs)."""
+        found = {
+            cc
+            for token in re.split(r"[\s_\-]+", name.where_raw or "")
+            if len(token) >= 4 and (cc := cc_for_name(token)) and cc in visited
+        }
+        return next(iter(found)) if len(found) == 1 else None
+
     def _country(self, name, ctx, place, when, media_row, notes, flags, ev) -> str | None:
         explicit = [(cc, raw) for cc, raw in name.ccs]
         place_cc = place.cc if place else None
@@ -682,6 +698,13 @@ class Resolver:
                         f"({country_name(valid_others[0])})."
                     )
                     return valid_others[0]
+                named = self._country_named_in_place(name, visited)
+                if named and named != chosen:
+                    notes.append(
+                        f"Corrected country code '{raw}' to '{named}' ({country_name(named)}): "
+                        f"the name says {name.where_raw}."
+                    )
+                    return named
                 if not is_valid_cctld(chosen):
                     flags.append(f"Unknown country code '{raw}'.")
                     return None

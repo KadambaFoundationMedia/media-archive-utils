@@ -122,7 +122,7 @@ Pipeline order: **renamer → mp3-maker → kirtan-splitter → class-discoverer
 - **The Renamer also flags a file when:**
   - the filename names another speaker (e.g. `SNS`, `BVS`) and not KKS, since WHO is always KKS
   - the country code contradicts a place that has no single country in Baserow and cannot be corrected safely. A code that contradicts a place Baserow knows with exactly one country (`Oslo_fi`, Oslo is in Norway) is corrected to the place's country without a review and noted in the Baserow `notes` (decided 2026-11-22)
-  - a different file already has the final name (it is saved with `-2`)
+  - a different file already has the final name (it is saved with `-2`), **except** a file whose own name gives no WHAT (`ZOOM0004`, `KKS168`, `R09_0003`): it takes its source name as a **stand-in title** instead (`2015-MM-DD_KKS_Vyasa-puja-ZOOM0004.mp3`) and is not flagged (decided 2026-12-09, Edwin: a flagged file cannot run the next tool, and 80% of the flags on a first batch of 332 files were these clashes). The first such file keeps the plain name; a later tool that finds the verse or title replaces the stand-in. Only a clash that remains (two files with the same WHAT) still gets `-2` and a flag
 - **Missing WHAT:** the file goes to `unprocessed-files/`, and later tools may fill in the WHAT.
 - **Dates:** European day-month-year is the default reading; other orders need supporting evidence. Dates in the ID3 title or date tag are taken as correct unless other evidence conflicts (a conflict with the folder name is flagged). See docs/references/filenaming-convention.md.
 - **More evidence used:**
@@ -404,7 +404,7 @@ The kirtan-splitter examples (`oslo-noi`, a kept `-2` index, `ZOOM0004` as a WHA
 - **Validation:** each segment is checked against known values: ISO country codes, `travel_schedule` places, Baserow categories and verse patterns.
 - **Auto-correct:** when exactly one valid correction exists, the tool applies it and records it in `notes`, for example `noi` → `no` (Norway, Oslo is in the travel schedule).
 - **Review:** when no correction exists or several do, the file is flagged.
-- **Meaningless parts dropped:** source indexes (`-2`) and device names (`ZOOM0004`, `R09_0003`) are removed from the new name, which follows the omit-unknown rule. The original name is always kept in the local DB and Baserow.
+- **Meaningless parts dropped:** source indexes (`-2`) and device names (`ZOOM0004`, `R09_0003`) are removed from the new name, which follows the omit-unknown rule, except as the stand-in title of a clashing file (section 4, Renamer flags). The original name is always kept in the local DB and Baserow.
 - **Learning:** corrections that reviewers make repeatedly (the same wrong token fixed the same way at least 3 times) are added as alias rules, so the same mistake is auto-corrected next time.
 
 ### KKS voice profile

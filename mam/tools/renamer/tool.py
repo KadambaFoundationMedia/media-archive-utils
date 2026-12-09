@@ -551,6 +551,19 @@ def run_renamer(ctx: JobContext) -> ToolOutcome:
     origin = Path(record.original_path)
     folder, _ = organizer.target_folder(folder_what, proposal.category, origin)
     unique, other = reserve_name(record.id, folder, proposal.new_name)
+    if other and proposal.stand_in:
+        # A recorder file (ZOOM0002) gives no WHAT of its own: its own name tells it apart from
+        # the others until a later tool finds the verse or title (decided 2026-12-09).
+        what = f"{proposal.what}-{proposal.stand_in}" if proposal.what else proposal.stand_in
+        named = build_name(proposal.when, what, proposal.where, proposal.ext)
+        unique2, other2 = reserve_name(record.id, folder, named)
+        proposal.notes.append(
+            f"Another recording had the name {Path(proposal.new_name).name}; the source name "
+            f"{proposal.stand_in} was added as a stand-in title. A later tool replaces it."
+        )
+        proposal.what = what
+        proposal.new_name = unique2
+        unique, other = unique2, other2
     if other:
         proposal.flags.append(
             f"Same name as another recording ({Path(other).name}); named {unique} instead. "

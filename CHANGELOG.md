@@ -7,6 +7,10 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+- Renamer: recorder files that would get the same name (`ZOOM0002`, `KKS168`, `R09_0003`) now take their source name as a stand-in title instead of `-2` plus a review, so they are no longer flagged and the next tool can run; the later tools replace it.
+
+- Renamer: a country code Baserow does not have (`Serbia-Summercamp_sr`: `sr` is Suriname) is corrected from the country word in the name (Serbia, `rs`) instead of flagged.
+
 - Media manager: every dropdown (file list filters, Action menu, Settings, file page and review forms) is now searchable and has a reset (x) button that puts it back to its default. One shared component, so new dropdowns get it automatically. The separate clear buttons of the select filters are gone; the x replaces them.
 
 - Media manager: Save on the file page no longer fails with "database is locked" (the rename's database write was left open while the tags were recorded through a second connection).

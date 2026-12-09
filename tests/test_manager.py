@@ -406,8 +406,13 @@ def test_recordings_never_share_a_proposed_name(
     with session_scope() as s:
         names = sorted(f.meta["proposal"]["final_name"] for f in s.scalars(select(m.MediaFile)))
         flags = [f.meta["proposal"]["flags"] for f in s.scalars(select(m.MediaFile))]
-    assert names == ["2008-MM-DD_KKS-2.mp3", "2008-MM-DD_KKS-3.mp3", "2008-MM-DD_KKS.mp3"]
-    assert sum(any("Same name as another recording" in f for f in fl) for fl in flags) == 2
+    # The first one keeps the plain name; the others take their source name as a stand-in
+    # title, so they are unique without a review (a flag would block the later tools).
+    assert len(set(names)) == 3 and "2008-MM-DD_KKS.mp3" in names
+    assert all(
+        n == "2008-MM-DD_KKS.mp3" or re.fullmatch(r"2008-MM-DD_KKS_STE-00\d\.mp3", n) for n in names
+    )
+    assert not any("Same name as another recording" in f for fl in flags for f in fl)
     copies = sorted(p.name for root in settings.managed_roots for p in root.rglob("*.mp3"))
     assert copies == ([] if dry_run else names)
 

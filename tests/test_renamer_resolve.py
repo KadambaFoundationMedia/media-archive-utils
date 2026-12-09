@@ -30,6 +30,7 @@ def tree(settings):
         "HH Kadamba Kanana Swami - SB 3.6.6 - Sweden - 27_8_15.mp3",
         "JANMASTAMI  LJUBLANA 2015/150905_0124_D.mp3",
         "Oslo/2011-08-28_KKS_Bhajans_Oslo_sr.mp3",
+        "Serbia-summercamp-6-13-jul-2012/2012-07-11_KKS-Maha-Mantra_Serbia-Summercamp_sr.mp3",
         "ambiguous/KKS_Lecture_03-04-11.mp3",
         "Sample files/vyasa puja 2015/R09_0008.MP3",
         "Sample files/vyasa puja 2015/Nama-rupa/ZOOM0001.MP3",
@@ -452,3 +453,18 @@ def test_matched_row_gives_its_title_and_tag(propose, media_rows):
     assert p.baserow_row_id == 930
     assert p.title == "Kirtans Oslo" and p.verse_tag == "7.8"
     assert any("Title taken from the Baserow row" in n for n in p.notes)
+
+
+def test_country_word_in_the_name_corrects_a_code_baserow_lacks(propose):
+    """`Serbia-Summercamp_sr` means Serbia (rs); sr is Suriname, which Baserow does not have."""
+    p = propose(
+        "Serbia-summercamp-6-13-jul-2012/2012-07-11_KKS-Maha-Mantra_Serbia-Summercamp_sr.mp3"
+    )
+    assert p.cc == "rs" and not any("country" in f.lower() for f in p.flags)
+    assert any("Corrected country code 'sr' to 'rs'" in n for n in p.notes)
+
+
+def test_recorder_file_has_a_stand_in_title(propose):
+    p = propose("Sample files/vyasa puja 2015/Nama-rupa/ZOOM0001.MP3")
+    assert p.stand_in == "ZOOM0001"
+    assert propose("Oslo/2011-08-28_KKS_Bhajans_Oslo_sr.mp3").stand_in is None
