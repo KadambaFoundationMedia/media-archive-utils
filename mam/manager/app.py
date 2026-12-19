@@ -711,6 +711,32 @@ def create_app(start_queue: bool = True) -> FastAPI:
         ]
         return render(request, "_resources.html", bars=shown)
 
+    @app.get("/nav/power", response_class=HTMLResponse)
+    def nav_power(request: Request):
+        """Mac Low Power Mode switch of the header (see _power_mode.html); empty elsewhere."""
+        from mam.helpers import power_mode
+
+        low = power_mode.low_power_mode()
+        if low is None:
+            return HTMLResponse("")
+        return render(request, "_power_mode.html", low=low, error="")
+
+    @app.post("/nav/power", response_class=HTMLResponse)
+    def nav_power_set(request: Request, form: Posted):
+        """Switch Low Power Mode (form field low=1 turns it on, 0 gives full power)."""
+        from mam.helpers import power_mode
+
+        want_low = form.get("low") == "1"
+        error = ""
+        try:
+            power_mode.set_low_power_mode(want_low)
+        except MamError as exc:
+            error = str(exc)
+        low = power_mode.low_power_mode()
+        if low is None:
+            return HTMLResponse("")
+        return render(request, "_power_mode.html", low=low, error=error)
+
     @app.get("/nav/usage", response_class=HTMLResponse)
     def nav_usage(request: Request):
         """Dollars and tokens spent on the Claude API so far (the header; see _api_usage.html)."""

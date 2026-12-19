@@ -1,0 +1,11 @@
+{# Header: Mac Low Power Mode. Click to switch (full power is faster for transcription and loudness). #}
+<form method="post" action="/nav/power" hx-post="/nav/power" hx-target="#nav-power" hx-swap="innerHTML" class="d-inline">
+  <input type="hidden" name="low" value="{{ '0' if low else '1' }}">
+  <button type="submit" class="btn btn-sm btn-outline-secondary power-mode-btn" data-bs-toggle="tooltip"
+          data-bs-title="{{ error or ('Low Power Mode is on. Click for full power' if low else 'Full power. Click for Low Power Mode') }}"
+          aria-label="Power mode">
+    {% if error %}<i class="fa-solid fa-triangle-exclamation text-danger"></i>
+    {% elif low %}<i class="fa-solid fa-battery-quarter text-warning"></i>
+    {% else %}<i class="fa-solid fa-bolt text-success"></i>{% endif %}
+  </button>
+</form>
