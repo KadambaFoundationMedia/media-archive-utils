@@ -7,6 +7,8 @@ breaks stored data or commands raises the major number. Each entry names the com
 
 ## [Unreleased]
 
+- Media manager: a power mode icon in the header (Mac only) shows and switches Low Power Mode, so processing can run at full power. Switching asks for the Mac password.
+
 - Renamer: a name that another recording already has (two versions of one class, files of one camp) gets `-2` and a note, no longer a review.
 
 - Renamer: recorder files that would get the same name (`ZOOM0002`, `KKS168`, `R09_0003`) now take their source name as a stand-in title instead of `-2` plus a review, so they are no longer flagged and the next tool can run; the later tools replace it.
